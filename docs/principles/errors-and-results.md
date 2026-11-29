@@ -65,10 +65,11 @@ public Result Cancel(string reason, DateTimeOffset now)
 
 var email = Email.Create(value);
 if (email.IsFailure) return email.Errors;      // проброс: все ошибки
-// return email.FirstError; — так НЕ пробрасывают: из N ошибок уедет одна
+// return email.FirstError; — не компилируется (KOTO002): из N ошибок уехала бы одна
 ```
 
-Результат нельзя отбрасывать: `order.Cancel(...);` отдельной строкой прячет отказ.
+Результат нельзя отбрасывать: `order.Cancel(...);` отдельной строкой прячет отказ и не компилируется (`KOTO001`).
+Обе проверки — анализаторы внутри пакета `Koto.Domain` (ADR-028).
 
 ## EnrichedError: что хендлер может добавить (Application)
 

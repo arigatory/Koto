@@ -16,7 +16,7 @@ public class AggregateAssertionsTests
     {
         var order = Order.Place();
 
-        order.Cancel("changed my mind");
+        order.Cancel("changed my mind").Should().BeSuccess();
 
         order.Should().HaveRaised<OrderCancelledDomainEvent>().Which.Reason.Should().Be("changed my mind");
     }
@@ -35,7 +35,7 @@ public class AggregateAssertionsTests
         var order = Order.Place();
         order.Should().HaveRaisedNothing();
 
-        order.Cancel("changed my mind");
+        order.Cancel("changed my mind").Should().BeSuccess();
         var act = () => order.Should().HaveRaisedNothing();
 
         act.Should().Throw<Exception>().WithMessage("*OrderCancelledDomainEvent*");
@@ -45,7 +45,7 @@ public class AggregateAssertionsTests
     public void A_rejected_operation_is_a_failure_that_raised_nothing()
     {
         var order = Order.Place();
-        order.Cancel("changed my mind");
+        order.Cancel("changed my mind").Should().BeSuccess();
         order.ClearDomainEvents();
 
         order.Cancel("again").Should().BeFailureWith<OrderAlreadyCancelled>();
@@ -58,7 +58,7 @@ public class AggregateAssertionsTests
         var order = Order.Place();
         order.Should().NotHaveRaised<OrderCancelledDomainEvent>();
 
-        order.Cancel("changed my mind");
+        order.Cancel("changed my mind").Should().BeSuccess();
         var act = () => order.Should().NotHaveRaised<OrderCancelledDomainEvent>();
 
         act.Should().Throw<Exception>().WithMessage("*OrderCancelledDomainEvent*");

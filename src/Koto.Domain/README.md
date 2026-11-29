@@ -137,7 +137,7 @@ Result<IReadOnlyList<OrderLine>> lines = Result.Traverse(dto.Lines, line => Orde
 ```
 
 `FirstError` is the headline of a failure — for a log line or a test. To pass a failure on, return
-`Errors`: returning `FirstError` would drop the rest.
+`Errors`: returning `FirstError` would drop the rest, and the compiler says so (`KOTO002`).
 
 `Result<T>` also has `Map`, `Bind`, `Tap`, `Ensure`, `Match` and their async forms for those who prefer chains.
 
@@ -173,11 +173,26 @@ public sealed class Account : EventSourcedAggregateRoot<AccountId>
 
 The base class is part of this package, so an event-sourced domain project references `Koto.Domain` only.
 
+## Analyzers
+
+The package carries two compiler checks. Every project that references a Koto package gets them; there is
+nothing to install.
+
+| Rule | Reported when | Write instead |
+|---|---|---|
+| `KOTO001` | A result is discarded: `order.Cancel(reason, now);` on a line of its own, with or without `await` | Return it or check it. `_ = order.Cancel(reason, now);` says it is dropped on purpose |
+| `KOTO002` | `FirstError` is returned as the failure: `return email.FirstError;` | `return email.Errors;` |
+
+Both are errors, not warnings: a refusal nobody reads is a bug. A result is anything that implements
+`IResultBase` — `Result`, `Result<T>`, `AppResult`, `AppResult<T>` — also inside a `Task` or a `ValueTask`.
+A project can lower a rule in its `.editorconfig`: `dotnet_diagnostic.KOTO001.severity = warning`.
+
 ## Upgrading
 
 From 0.4: `Error` became abstract and `Result<T>.Error` became `FirstError`. Within 0.5 (preview.2):
 `Result<Unit>` is `Result` and ends with `return Result.Ok;`, and `EventSourcedAggregateRoot<TId>` moved
-here from `Koto.EventSourcing.Marten`. The step-by-step guide with before/after code:
+here from `Koto.EventSourcing.Marten`. In preview.3 the [analyzers](#analyzers) start reporting discarded
+results and returned `FirstError`s as errors. The step-by-step guide with before/after code:
 [docs/migrations/0.4-to-0.5.md](https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md).
 
 ## License

@@ -8,6 +8,7 @@
     <Project Path="samples/Shop/Shop.Tests/Shop.Tests.csproj" />
   </Folder>
   <Folder Name="/src/">
+    <Project Path="src/Koto.Analyzers/Koto.Analyzers.csproj" />
     <Project Path="src/Koto.Api.AspNetCore/Koto.Api.AspNetCore.csproj" />
     <Project Path="src/Koto.Api.FastEndpoints/Koto.Api.FastEndpoints.csproj" />
     <Project Path="src/Koto.Application/Koto.Application.csproj" />
@@ -28,6 +29,7 @@
     <Project Path="tests/Fixtures/PureDomain/PureDomain.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/Koto.Analyzers.Tests/Koto.Analyzers.Tests.csproj" />
     <Project Path="tests/Koto.Api.AspNetCore.Tests/Koto.Api.AspNetCore.Tests.csproj" />
     <Project Path="tests/Koto.Api.FastEndpoints.Tests/Koto.Api.FastEndpoints.Tests.csproj" />
     <Project Path="tests/Koto.Application.Tests/Koto.Application.Tests.csproj" />

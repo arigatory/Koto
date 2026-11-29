@@ -3,7 +3,7 @@
   <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
 
   <PropertyGroup>
-    <Version>0.5.0-preview.2</Version>
+    <Version>0.5.0-preview.3</Version>
     <Authors>Ivan Panchenko</Authors>
     <Company>Ivan Panchenko</Company>
     <Copyright>Copyright © 2026 Ivan Panchenko</Copyright>
@@ -12,7 +12,7 @@
     <RepositoryUrl>https://github.com/arigatory/Koto</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageTags>ddd;cqrs;domain;microservices;dotnet</PackageTags>
-    <PackageReleaseNotes>0.5.0-preview.2 — a shorter happy path (ADR-027): Result / AppResult without Unit, domain errors and results convert into AppResult implicitly, EventSourcedAggregateRoot lives in Koto.Domain; Koto.Testing gets typed error assertions, event assertions on the aggregate, Layers checks and DomainMap. Nothing old is kept as a synonym: Unit, Result.Success(), AppResult.Success() and the no-argument Enrich() are removed, Enrich(map) became Enrich&lt;TError&gt;(fuller). Breaking for 0.4 and 0.5.0-preview.1 consumers; migration guide: https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md</PackageReleaseNotes>
+    <PackageReleaseNotes>0.5.0-preview.3 — the compiler keeps a refusal from getting lost (ADR-028): two analyzers ship inside Koto.Domain and reach every project that references a Koto package. KOTO001: a result is discarded (order.Cancel(reason, now); on a line of its own). KOTO002: FirstError is returned as the failure instead of Errors. Both are errors, so existing code may stop building; migration guide: https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md</PackageReleaseNotes>
 
     <!-- XML docs for IntelliSense -->
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
@@ -30,5 +30,13 @@
     <PublishRepositoryUrl>true</PublishRepositoryUrl>
     <EmbedUntrackedSources>true</EmbedUntrackedSources>
   </PropertyGroup>
+
+  <!-- A dependency of one Koto package on another lets analyzers through (NuGet hides them by default),
+       so the analyzers packed into Koto.Domain reach every project that references any Koto package. -->
+  <ItemDefinitionGroup>
+    <ProjectReference>
+      <PrivateAssets>contentfiles;build</PrivateAssets>
+    </ProjectReference>
+  </ItemDefinitionGroup>
 
 </Project>

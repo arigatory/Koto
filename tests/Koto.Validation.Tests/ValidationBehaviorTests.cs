@@ -210,7 +210,7 @@ public class ValidationBehaviorTests
             s.AddTransient<IValidator<CreateUserCmd>, CreateUserValidator>();
         });
 
-        await dispatcher.SendAsync<string>(new CreateUserCmd(""));
+        _ = await dispatcher.SendAsync<string>(new CreateUserCmd(""));
 
         called.Should().BeFalse();
     }
@@ -263,7 +263,7 @@ public class ValidationBehaviorTests
             s.AddTransient<IValidator<CreateUserCmd>, SlowValidatorB>();
         });
 
-        await dispatcher.SendAsync<string>(new CreateUserCmd("a@b.com"));
+        _ = await dispatcher.SendAsync<string>(new CreateUserCmd("a@b.com"));
 
         journal.Entries.Should().Equal("A:start", "A:end", "B:start", "B:end");
     }

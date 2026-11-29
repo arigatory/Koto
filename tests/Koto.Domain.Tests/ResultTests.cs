@@ -101,7 +101,7 @@ public class ResultTests
     public void Tap_executes_action_on_success()
     {
         var tapped = 0;
-        Result<int>.Success(7).Tap(x => tapped = x);
+        _ = Result<int>.Success(7).Tap(x => tapped = x);
 
         tapped.Should().Be(7);
     }
@@ -110,7 +110,7 @@ public class ResultTests
     public void Tap_does_not_execute_on_failure()
     {
         var tapped = false;
-        Result<int>.Failure(SomeError).Tap(_ => tapped = true);
+        _ = Result<int>.Failure(SomeError).Tap(_ => tapped = true);
 
         tapped.Should().BeFalse();
     }
@@ -195,7 +195,7 @@ public class ResultTests
     public async Task TapAsync_executes_on_success()
     {
         var tapped = 0;
-        await Result<int>.Success(9).TapAsync(x =>
+        _ = await Result<int>.Success(9).TapAsync(x =>
         {
             tapped = x;
             return Task.CompletedTask;
@@ -208,7 +208,7 @@ public class ResultTests
     public async Task TapAsync_does_not_execute_on_failure()
     {
         var executed = false;
-        await Result<int>.Failure(SomeError).TapAsync(_ =>
+        _ = await Result<int>.Failure(SomeError).TapAsync(_ =>
         {
             executed = true;
             return Task.CompletedTask;

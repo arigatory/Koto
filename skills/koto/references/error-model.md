@@ -110,7 +110,7 @@ Add to an error only when the handler knows something the domain does not:
 - A fuller error is a record deriving from `EnrichedError` that wraps its cause: `record MeetupFullWithAlternative(MeetupFull Cause, Guid AlternativeMeetupId) : EnrichedError(Cause)`. Give it no other `Error`-typed parameters. Once it exists, every `MeetupFull` must leave through it: `EnrichmentGuard` (Koto.Api.AspNetCore) throws in Development when a bare one reaches the response.
 - Success: `return dto;` (`AppResult<T>`), `return AppResult.Ok;` (`AppResult`).
 - `AppResult` is the final answer: `IsSuccess` / `IsFailure`, `Value`, `Errors`, `FirstError`, `Map`, `Match`, `MatchAsync`. No `Bind` / `Tap` / `Ensure` — build chains on the domain `Result<T>`.
-- Do not `return x.FirstError;` — it compiles and drops the other errors.
+- `return x.FirstError;` drops the other errors and does not compile (`KOTO002`): `return x.Errors;`.
 
 ## 4. Validation (Koto.Validation)
 
@@ -182,6 +182,14 @@ appResult.Should().HaveErrorForField("email");   // case-insensitive: the handle
 ## Migration
 
 Full guide with before/after code: `docs/migrations/0.4-to-0.5.md` in the Koto repo.
+
+### From 0.5.0-preview.2 to preview.3
+
+Nothing is removed; two analyzers arrive with the packages and report existing code as errors.
+
+1. `KOTO001` — a result is discarded (`order.Cancel(reason, now);`, `await dispatcher.SendAsync(command, ct);` on a line of its own) → return it or check `IsFailure`; in a test assert it (`.Should().BeSuccess()`); `_ = …` when it is dropped on purpose.
+2. `KOTO002` — `return x.FirstError;` / `return x.FirstError.ForField("email");` → `return x.Errors;` / `return x.Errors.ForField("email");`.
+3. In tests `((Action)(() => Email.Create(null!))).Should().Throw<…>()` drops a result → `Func<object>`. A call verified on an NSubstitute mock (`await mock.Received(1).SendAsync(…)`) is not reported.
 
 ### From 0.5.0-preview.1 to preview.2
 

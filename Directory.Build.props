@@ -8,4 +8,10 @@
          low/moderate transitive advisories (NU1901/NU1902) only warn. -->
     <WarningsNotAsErrors>$(WarningsNotAsErrors);NU1901;NU1902</WarningsNotAsErrors>
   </PropertyGroup>
+
+  <!-- Koto is checked by its own analyzers (KOTO001, KOTO002) the way a consumer of the packages is. -->
+  <ItemGroup Condition="'$(MSBuildProjectName)' != 'Koto.Analyzers' And '$(MSBuildProjectName)' != 'Koto.Analyzers.Tests'">
+    <ProjectReference Include="$(MSBuildThisFileDirectory)src/Koto.Analyzers/Koto.Analyzers.csproj"
+                      ReferenceOutputAssembly="false" OutputItemType="Analyzer" PrivateAssets="all" />
+  </ItemGroup>
 </Project>

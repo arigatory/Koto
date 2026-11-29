@@ -114,7 +114,7 @@ On the wire the chain is flat: `details = { "capacity": 8, "alternativeMeetupId"
 
 Errors found by a validator are bound to their field by the library (see `Koto.Validation`).
 
-Do not return `x.FirstError` — it is one error of several. Return `x.Errors`.
+Do not return `x.FirstError` — it is one error of several, and the compiler rejects it (`KOTO002`). Return `x.Errors`.
 
 ## Envelope — one shape for every transport
 

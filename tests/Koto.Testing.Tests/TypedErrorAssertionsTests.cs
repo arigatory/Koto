@@ -15,7 +15,7 @@ public class TypedErrorAssertionsTests
     private static Order CancelledOrder()
     {
         var order = Order.Place();
-        order.Cancel("changed my mind");
+        order.Cancel("changed my mind").Should().BeSuccess();
         return order;
     }
 

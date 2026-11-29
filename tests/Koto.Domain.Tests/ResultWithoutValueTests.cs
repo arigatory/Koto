@@ -49,9 +49,9 @@ public class ResultWithoutValueTests
     [Fact]
     public void Failure_rejects_null_and_an_empty_list()
     {
-        ((Action)(() => Result.Failure((Error)null!))).Should().Throw<ArgumentNullException>();
-        ((Action)(() => Result.Failure(Array.Empty<Error>()))).Should().Throw<ArgumentException>();
-        ((Action)(() => Result.Failure(ErrorList<Error>.Empty))).Should().Throw<ArgumentException>()
+        ((Func<object>)(() => Result.Failure((Error)null!))).Should().Throw<ArgumentNullException>();
+        ((Func<object>)(() => Result.Failure(Array.Empty<Error>()))).Should().Throw<ArgumentException>();
+        ((Func<object>)(() => Result.Failure(ErrorList<Error>.Empty))).Should().Throw<ArgumentException>()
             .WithMessage("*Errors of a successful result*");
     }
 

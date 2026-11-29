@@ -65,7 +65,7 @@ public class ResultMultiErrorTests
     {
         var seen = ErrorList<Error>.Empty;
 
-        Result<int>.Failure([ErrorA, ErrorB]).TapErrors(errors => seen = errors);
+        _ = Result<int>.Failure([ErrorA, ErrorB]).TapErrors(errors => seen = errors);
 
         seen.Should().HaveCount(2);
     }

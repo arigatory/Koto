@@ -45,8 +45,8 @@ public class AppResultTests
     [Fact]
     public void Guards_reject_null_value_and_empty_errors()
     {
-        ((Action)(() => AppResult<string>.Success(null!))).Should().Throw<ArgumentNullException>();
-        ((Action)(() => AppResult<string>.Failure(Array.Empty<EnrichedError>()))).Should().Throw<ArgumentException>();
+        ((Func<object>)(() => AppResult<string>.Success(null!))).Should().Throw<ArgumentNullException>();
+        ((Func<object>)(() => AppResult<string>.Failure(Array.Empty<EnrichedError>()))).Should().Throw<ArgumentException>();
     }
 
     [Fact]

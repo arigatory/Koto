@@ -32,7 +32,7 @@ public class AppResultWithoutValueTests
     [Fact]
     public void Failure_rejects_an_empty_list_and_FirstError_throws_on_success()
     {
-        ((Action)(() => AppResult.Failure(Array.Empty<EnrichedError>()))).Should().Throw<ArgumentException>();
+        ((Func<object>)(() => AppResult.Failure(Array.Empty<EnrichedError>()))).Should().Throw<ArgumentException>();
         ((Func<EnrichedError>)(() => AppResult.Ok.FirstError)).Should().Throw<InvalidOperationException>();
     }
 

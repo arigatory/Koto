@@ -1,0 +1,79 @@
+using Koto.Analyzers;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Diagnostics;
+
+namespace Koto.Analyzers.Tests;
+
+/// <summary>What the analyzer reported: the rule, the piece of code it points at, and the message.</summary>
+public sealed record Found(string Id, string Code, string Message, DiagnosticSeverity Severity);
+
+/// <summary>Compiles a piece of C# against the Koto assemblies and runs the Koto analyzers over it.</summary>
+internal static class Analyzed
+{
+    private const string Prelude = """
+        using System;
+        using System.Collections.Generic;
+        using System.Linq;
+        using System.Threading.Tasks;
+        using Koto.Application;
+        using Koto.Domain;
+        using NSubstitute;
+
+        public sealed record Refused() : Error("test.order.refused", "Refused.");
+
+        public sealed class Order
+        {
+            public Result Cancel() => Result.Ok;
+            public Result<int> Count() => 1;
+            public void Touch() { }
+        }
+
+        public interface IOrders
+        {
+            Task<AppResult> CancelAsync(Order order);
+            Task<AppResult<int>> CountAsync();
+            ValueTask<Result> CheckAsync();
+        }
+
+        """;
+
+    // Everything the test process itself runs on: the base class library, Koto.Domain, Koto.Application, NSubstitute.
+    private static readonly MetadataReference[] References =
+        [.. ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
+            .Split(Path.PathSeparator)
+            .Select(path => MetadataReference.CreateFromFile(path))];
+
+    /// <summary>Analyzes <paramref name="members"/> as the members of a class, next to a small order model.</summary>
+    public static Task<IReadOnlyList<Found>> Members(string members) =>
+        Source(Prelude + "public class Sample\n{\n" + members + "\n}\n");
+
+    /// <summary>Analyzes a whole source file.</summary>
+    public static async Task<IReadOnlyList<Found>> Source(string source, bool withKoto = true)
+    {
+        var references = withKoto
+            ? References
+            : [.. References.Where(r => !Path.GetFileName(r.Display!).StartsWith("Koto.", StringComparison.Ordinal))];
+        var compilation = CSharpCompilation.Create(
+            "Sample",
+            [CSharpSyntaxTree.ParseText(source)],
+            references,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+
+        var broken = compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
+        if (broken.Count > 0)
+            throw new InvalidOperationException("The sample does not compile:\n" + string.Join("\n", broken));
+
+        var diagnostics = await compilation
+            .WithAnalyzers([new ResultUsageAnalyzer()])
+            .GetAnalyzerDiagnosticsAsync();
+
+        return [.. diagnostics
+            .OrderBy(d => d.Location.SourceSpan.Start)
+            .Select(d => new Found(
+                d.Id,
+                d.Location.SourceTree!.GetText().ToString(d.Location.SourceSpan),
+                d.GetMessage(),
+                d.Severity))];
+    }
+}

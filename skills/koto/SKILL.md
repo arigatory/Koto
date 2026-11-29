@@ -12,14 +12,14 @@ description: |
   Koto.Domain or Koto.Application.
 metadata:
   skill-version: "0.5.1"
-  koto-version: "0.5.0-preview.2"
+  koto-version: "0.5.0-preview.3"
 ---
 
 # Koto — building blocks for .NET services whose domain reads like the specification
 
 Koto is a suite of 14 NuGet packages (MIT, `net10.0`) by arigatory: aggregates, value objects, results instead of exceptions, CQRS handlers, EF Core/Marten persistence, Wolverine/Kafka messaging, FastEndpoints + ASP.NET Core API layers.
 
-**Version line: 0.5.0-preview.2.** Install with `--prerelease` (`dotnet add package Koto.Domain --prerelease`) and keep every Koto package on the same version. Pre-1.0: minor and preview bumps carry breaking changes — read `docs/migrations/0.4-to-0.5.md` in the Koto repo before upgrading. This skill describes **0.5.0-preview.2**.
+**Version line: 0.5.0-preview.3.** Install with `--prerelease` (`dotnet add package Koto.Domain --prerelease`) and keep every Koto package on the same version. Pre-1.0: minor and preview bumps carry breaking changes — read `docs/migrations/0.4-to-0.5.md` in the Koto repo before upgrading. This skill describes **0.5.0-preview.3**.
 
 Sources of truth, in priority order:
 1. The sample service `samples/Shop` in the Koto repo (github.com/arigatory/Koto) — compiled and tested on every commit. When in doubt, write it the way the sample does.
@@ -81,8 +81,8 @@ These are the places where code written from memory of other libraries goes wron
 
 1. **Always-valid domain.** A value object or an aggregate has a private constructor and a static factory that can refuse: `Email.Create(string) → Result<Email>`, `Order.Place(...) → Result<Order>`. An invalid object cannot be constructed.
 2. **A refusal is a value, never an exception.** A domain operation returns `Result<T>`, or `Result` when it has no value to return. Fail by returning an error record (`return new OrderAlreadyCancelled(Id);`), succeed by returning the value or `Result.Ok`. There is no `Unit`: `Result<Unit>` and `Unit.Value` do not compile.
-3. **Use the result you were given.** `order.Cancel(reason, now)` returns a `Result`; return it or check `IsFailure`. A call whose result is dropped compiles, hides the refusal, and the change is committed anyway.
-4. **Pass every error on.** `if (x.IsFailure) return x.Errors;` — `Errors` is all of them. `FirstError` is the headline for a log line or a test; returning it drops the rest. Collect from several sources with `Result.Combine(a, b)`, from a collection with `Result.Traverse(items, Item.Create)`.
+3. **Use the result you were given.** `order.Cancel(reason, now)` returns a `Result`; return it or check `IsFailure`. A call whose result is dropped hides the refusal, so it does not compile (`KOTO001`); `_ = order.Cancel(reason, now);` drops it on purpose.
+4. **Pass every error on.** `if (x.IsFailure) return x.Errors;` — `Errors` is all of them. `FirstError` is the headline for a log line or a test; returning it drops the rest and does not compile (`KOTO002`). Collect from several sources with `Result.Combine(a, b)`, from a collection with `Result.Traverse(items, Item.Create)`.
 5. **Errors are types.** `Error` is abstract — `new Error("…", "…")` does not compile. Each error is a `sealed record X(...) : Error("context.entity.problem", "Message.")`, defined in the layer that detects it (domain rule → domain; "not found" → application). The code has at least three kebab-case segments, validated on construction. The record's properties are sent to the client as `details`. The HTTP status follows from the code: end it with `.not-found` for 404, put `.already-` in it for 409 (`shop.order.already-cancelled`); `shop.order-not-found` is **not** a 404.
 6. **Handlers return `AppResult`.** `ICommandHandler<TCommand>` → `Task<AppResult> HandleAsync(TCommand command, CancellationToken ct = default)`; `ICommandHandler<TCommand, TResult>` and `IQueryHandler<TQuery, TResult>` → `Task<AppResult<TResult>>`. `TResult` is the bare type (`ICommand<Guid>`, never `ICommand<Result<Guid>>`). The method is `HandleAsync`, not `Handle`. Success: `return dto;` or `return AppResult.Ok;`.
 7. **A domain outcome is the handler's answer as it is.** An error record, `x.Errors` and a whole `Result` / `Result<T>` convert implicitly into `AppResult`: `return new OrderNotFound(id);`, `return placed.Errors;`, `return order.Cancel(reason, now);`. Add to an error only when the handler knows more than the domain: `.ForField(nameof(command.Email))` (which request field), `.Enrich<MeetupFull>(full => new MeetupFullWithAlternative(full, alt.Id))` (a fuller typed error). There is no `.Enrich()` without arguments.

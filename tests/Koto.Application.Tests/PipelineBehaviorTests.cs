@@ -123,7 +123,7 @@ public class PipelineBehaviorTests
             s.AddSingleton<IPipelineBehavior<TheCmd, AppResult<int>>>(new SecondBehavior(tracker));
         });
 
-        await dispatcher.SendAsync<int>(new TheCmd(3));
+        _ = await dispatcher.SendAsync<int>(new TheCmd(3));
 
         tracker.Order.Should().ContainInOrder("first:before", "second:before", "second:after", "first:after");
     }
@@ -159,7 +159,7 @@ public class PipelineBehaviorTests
             s.AddTransient(typeof(IPipelineBehavior<,>), typeof(TypeCapturingBehavior<,>));
         });
 
-        await dispatcher.SendAsync<int>(new TheCmd(3));
+        _ = await dispatcher.SendAsync<int>(new TheCmd(3));
 
         tracker.Order.Should().ContainSingle().Which.Should().Be($"request-type:{nameof(TheCmd)}");
     }
@@ -190,7 +190,7 @@ public class PipelineBehaviorTests
             s.AddSingleton(typeof(IPipelineBehavior<,>), typeof(TransactionBehavior<,>));
         });
 
-        await dispatcher.SendAsync<int>(new TheCmd(1));
+        _ = await dispatcher.SendAsync<int>(new TheCmd(1));
 
         uow.Calls.Should().ContainInOrder("begin", "commit");
     }
@@ -206,7 +206,7 @@ public class PipelineBehaviorTests
             s.AddSingleton(typeof(IPipelineBehavior<,>), typeof(TransactionBehavior<,>));
         });
 
-        await dispatcher.QueryAsync<int>(new TheQuery(1));
+        _ = await dispatcher.QueryAsync<int>(new TheQuery(1));
 
         uow.Calls.Should().BeEmpty();
     }

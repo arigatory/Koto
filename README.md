@@ -458,6 +458,10 @@ public void Every_error_has_a_valid_and_unique_code() =>
 ```
 <!-- /snippet -->
 
+Two more guarantees come from the compiler and need no test. A result cannot be dropped —
+`order.Cancel(reason, now);` on a line of its own is the error `KOTO001` — and `FirstError` cannot be returned
+in place of all the errors (`KOTO002`). The analyzers arrive with the packages.
+
 And one more keeps a map of the domain — aggregates, operations, events, errors, use cases — generated
 from the code, so nobody maintains a specification next to it:
 [`samples/Shop/docs/domain-map.md`](samples/Shop/docs/domain-map.md).

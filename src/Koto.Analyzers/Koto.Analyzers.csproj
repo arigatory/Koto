@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- The compiler loads analyzers as netstandard2.0. -->
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <!-- Not a package of its own: the assembly ships inside Koto.Domain.nupkg (analyzers/dotnet/cs). -->
+    <IsPackable>false</IsPackable>
+    <IsRoslynComponent>true</IsRoslynComponent>
+    <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
+    <!-- RS2008 asks for analyzer release-tracking files; the release history lives in PLAN.md. -->
+    <NoWarn>$(NoWarn);RS2008</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 5.0.0 is the compiler of the first .NET 10 SDK: every project that can reference a net10.0 package has at least it. -->
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.0.0" PrivateAssets="all" />
+  </ItemGroup>
+
+</Project>

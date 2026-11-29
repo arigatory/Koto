@@ -16,7 +16,7 @@ public sealed class NonTransactionalCommandTests
         var uow = Substitute.For<IUnitOfWork>();
         var behavior = new TransactionBehavior<RegularCommand, AppResult<int>>(uow);
 
-        await behavior.HandleAsync(new RegularCommand(), () => Task.FromResult(AppResult<int>.Success(1)), default);
+        _ = await behavior.HandleAsync(new RegularCommand(), () => Task.FromResult(AppResult<int>.Success(1)), default);
 
         await uow.Received(1).BeginTransactionAsync(Arg.Any<CancellationToken>());
         await uow.Received(1).CommitAsync(Arg.Any<CancellationToken>());
