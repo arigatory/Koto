@@ -44,19 +44,19 @@ public class AppDbContext : KotoDbContext
 builder.Services.AddKotoEFCore<AppDbContext>(opts =>
     opts.UseNpgsql(builder.Configuration.GetConnectionString("Db")));
 
-// Wolverine setup — durable outbox (обязательно для доставки событий)
+// Wolverine setup — durable outbox (required for events to be delivered)
 builder.Host.UseWolverine(opts =>
 {
-    // Хендлеры вне entry assembly нужно включить в discovery явно:
+    // Handlers outside the entry assembly have to be added to discovery explicitly:
     opts.Discovery.IncludeAssembly(typeof(SomeHandler).Assembly);
 
-    // Durable outbox: конверты хранятся в Postgres сервиса
+    // Durable outbox: the envelopes are stored in the service's Postgres
     opts.PersistMessagesWithPostgresql(connectionString);   // WolverineFx.Postgresql
     opts.Policies.UseDurableOutboxOnAllSendingEndpoints();
 
     opts.UseEntityFrameworkCoreTransactions();
 
-    // Для сохранений ВНУТРИ Wolverine-хендлеров (консюмеры):
+    // For saves INSIDE Wolverine handlers (consumers):
     opts.PublishDomainEventsFromEntityFrameworkCore<IHasDomainEvents, IDomainEvent>(
         e => e.DomainEvents);
 });

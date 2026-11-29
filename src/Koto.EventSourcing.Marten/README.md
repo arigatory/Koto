@@ -102,15 +102,15 @@ Marten and `Koto.Infrastructure.EFCore` can share the same PostgreSQL instance. 
 ## Atomic multi-stream commits
 
 ```csharp
-// перевод: события в двух стримах + идемпотентный маркер — одна транзакция
+// a transfer: events in two streams + an idempotency marker — one transaction
 accounts.Append(from);
 accounts.Append(to);
 session.Store(new ProcessedOperation($"transfer:{operationId}"));
-await unitOfWork.CommitAsync(ct);   // MartenUnitOfWork, регистрируется AddKotoMarten (TryAddScoped)
+await unitOfWork.CommitAsync(ct);   // MartenUnitOfWork, registered by AddKotoMarten (TryAddScoped)
 ```
 
-`SaveAsync` остаётся одноагрегатным шорткатом (Append + commit). Uncommitted events агрегатов
-очищаются только после успешного коммита; `RollbackAsync` отбрасывает всё застейдженное.
+`SaveAsync` stays as the shortcut for one aggregate (`Append` + commit). The uncommitted events of the
+aggregates are cleared only after the commit succeeds; `RollbackAsync` discards everything that was staged.
 
 ## Upgrading from 0.4
 

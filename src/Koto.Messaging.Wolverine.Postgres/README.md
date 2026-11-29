@@ -55,7 +55,7 @@ MIT
 ```csharp
 builder.Host.UseWolverine(opts =>
 {
-    opts.UseKotoKafka(kafka, typeof(SomeHandler).Assembly)
+    opts.UseKotoKafka(kafka, "my-service", typeof(SomeHandler).Assembly)   // the consumer group is required
         .PublishIntegrationEvents(typeof(OrderPlacedV1).Assembly)
         .UseKotoDurableOutbox(connectionString); // envelopes in Postgres + EF transactions + domain event scraping
 });

@@ -83,23 +83,23 @@ builder.Host.UseWolverine(opts =>
     // transport + AutoProvision + explicit consumer group + correlation + discovery + retry policy
     opts.UseKotoKafka(kafkaConnectionString, "my-service", typeof(SomeHandler).Assembly)
         .PublishIntegrationEvents(typeof(OrderPlacedV1).Assembly);          // route by `public const string Topic`
-    // + opts.UseKotoDurableOutbox(pgConnectionString) из Koto.Messaging.Wolverine.Postgres
+    // + opts.UseKotoDurableOutbox(pgConnectionString) from Koto.Messaging.Wolverine.Postgres
 });
 ```
 
-Каждый `IIntegrationEvent` контрактной сборки обязан объявлять `public const string Topic = "service.event-name";` — тип без константы валит старт (fail fast вместо молчаливо потерянных событий).
+Every `IIntegrationEvent` of the contract assembly declares `public const string Topic = "service.event-name";`. A type without the constant stops the application at start — better than events lost in silence.
 
 ## Default consumer retry policy
 
-`UseKotoKafka` устанавливает дефолтную политику ошибок консюмеров (без неё Wolverine уводит
-сообщение в dead letter после первого же исключения):
+`UseKotoKafka` installs a default failure policy for consumers (without one Wolverine moves a message
+to the dead letter queue after its first exception):
 
-1. inline-повторы с паузами 200мс → 1с → 3с — гасят короткие гонки топиков
-   («событие-предпосылка ещё не обработано» — штатная ситуация при подписке на несколько топиков;
-   консюмер в этом случае просто бросает исключение);
-2. отложенные повторы через 10с → 30с → 60с (при durable inbox переживают рестарт);
-3. только затем — dead letter queue.
+1. inline retries after 200 ms → 1 s → 3 s — they absorb short races between topics ("the event this
+   one depends on has not been consumed yet" is routine when a service subscribes to several topics;
+   the consumer simply throws);
+2. scheduled retries after 10 s → 30 s → 60 s (with a durable inbox they survive a restart);
+3. only then the dead letter queue.
 
-Более специфичные политики сервиса (`opts.Policies.OnException<MyException>()...`) имеют приоритет
-над этим дефолтом. Паттерн консюмера: если обязательные предпосылки события ещё не готовы —
-бросайте исключение, чтобы сработал повтор; молчаливый `return` теряет данные навсегда.
+A more specific policy of the service (`opts.Policies.OnException<MyException>()...`) takes priority over
+this default. The pattern for a consumer: when something the event depends on is not there yet, throw,
+so that the retry happens; a silent `return` loses the data for good.
