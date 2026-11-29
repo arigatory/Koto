@@ -17,6 +17,7 @@ dotnet add package Koto.Validation
 |---|---|
 | `KotoValidators.MustBeValueObject<T, TSource, TValueObject>` | Validates a property by calling a domain factory (`Func<TSource, Result<TVO>>`) — any source type |
 | `KotoValidators.MustBeValueObjectOrNull<T, TSource, TValueObject>` | The same for a value that may be absent: `null` is fine, a value that is there must pass the factory |
+| `KotoValidators.MustBePresent` | The request must carry this value; a missing one is `general.value.is-required` — for what is not a value object, such as a list |
 | `KotoValidators.ListMustContainNumberOfItems` | Min/max count rule with `Errors.General.CollectionIsTooSmall/Large` |
 | `ValidationBehavior<TRequest, TResponse>` | Runs all validators for the request **sequentially** before the handler |
 | `ValidationRuleFailed` | The error for rules not backed by a domain factory (`validation.rule.failed`, `details.rule` = the rule's code) |
@@ -93,6 +94,14 @@ RuleFor(x => x.Age).MustBeValueObjectOrNull(Age.Create);       // the same for a
 A nullable type alone does not make a value optional: a missing `Phone` under `MustBeValueObject` is
 `general.value.is-required`. Nothing about optionality is hidden — not in the domain, not in the library:
 the name of the rule says it.
+
+What is not a value object — a list of lines, a nested object — is required the same way, with the same code:
+
+```csharp
+RuleFor(x => x.Lines).MustBePresent();   // missing → general.value.is-required; an empty list is the order's rule
+```
+
+`ListMustContainNumberOfItems` does not count a missing list; say it must be there with `MustBePresent()`.
 
 In the handler an optional value is parsed only when it is there:
 

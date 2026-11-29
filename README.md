@@ -261,7 +261,7 @@ if (lines.IsFailure) return lines.Errors.ForField(nameof(command.Lines));
 // An exception stops at the first broken rule. To report every bad line, catch them one by one.
 var lines = new List<OrderLine>();
 var broken = new List<ShopException>();
-foreach (var line in request.Lines ?? [])
+foreach (var line in request.Lines)
 {
     try
     {

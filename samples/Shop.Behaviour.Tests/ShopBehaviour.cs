@@ -129,6 +129,20 @@ public abstract class ShopBehaviour<TApp> : IDisposable
         reply.Errors[0].Details.GetProperty("customerId").GetGuid().Should().Be(stranger);
     }
 
+    // Lines left out of the request is the request's mistake; an empty list is the order's rule.
+    [Fact]
+    public async Task An_order_request_without_lines_names_the_missing_field()
+    {
+        var customer = await RegisteredCustomer();
+
+        var reply = await Post("/orders", new { customerId = customer });
+
+        reply.Status.Should().Be(HttpStatusCode.BadRequest);
+        reply.Errors.Should().ContainSingle();
+        reply.Errors[0].Code.Should().Be("general.value.is-required");
+        reply.Errors[0].Field.Should().Be("lines");
+    }
+
     [Fact]
     public async Task An_order_needs_at_least_one_line()
     {

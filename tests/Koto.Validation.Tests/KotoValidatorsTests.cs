@@ -259,6 +259,54 @@ public class KotoValidatorsTests
         result.Errors[0].CustomState.Should().BeOfType<QuantityMustBePositive>().Which.Actual.Should().Be(-1);
     }
 
+    // ── MustBePresent ──────────────────────────────────────────────────────────
+
+    private sealed class Basket
+    {
+        public IReadOnlyList<string> Items { get; init; } = [];
+        public string? Note { get; init; }
+    }
+
+    private sealed class BasketValidator : AbstractValidator<Basket>
+    {
+        public BasketValidator()
+        {
+            RuleFor(x => x.Items).MustBePresent();
+            RuleFor(x => x.Items).ListMustContainNumberOfItems(1, 3);
+        }
+    }
+
+    [Fact]
+    public void MustBePresent_reports_a_missing_value_as_required_and_nothing_else()
+    {
+        var result = new BasketValidator().Validate(new Basket { Items = null! });
+
+        var failure = result.Errors.Should().ContainSingle().Subject;
+        failure.ErrorCode.Should().Be("general.value.is-required");
+        failure.CustomState.Should().BeOfType<Errors.General.ValueIsRequired>();
+        failure.PropertyName.Should().Be("Items");
+    }
+
+    [Fact]
+    public void MustBePresent_accepts_any_value_that_is_there_even_an_empty_one()
+    {
+        var empty = new BasketValidator().Validate(new Basket { Items = [] });
+
+        empty.Errors.Should().ContainSingle().Which.CustomState.Should().BeOfType<Errors.General.CollectionIsTooSmall>();
+    }
+
+    [Fact]
+    public void ListMustContainNumberOfItems_leaves_a_missing_list_to_MustBePresent()
+    {
+        var validator = new InlineValidator<Basket>();
+        validator.RuleFor(x => x.Items).ListMustContainNumberOfItems(1, 3);
+
+        var act = () => validator.Validate(new Basket { Items = null! });
+
+        act.Should().NotThrow();
+        act().IsValid.Should().BeTrue();
+    }
+
     // ── ListMustContainNumberOfItems ───────────────────────────────────────────
 
     private sealed class ListRequest { public List<string> Tags { get; init; } = []; }

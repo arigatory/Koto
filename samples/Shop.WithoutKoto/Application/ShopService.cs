@@ -53,6 +53,8 @@ public sealed class ShopService(Customers customers, Orders orders, TimeProvider
 
     public async Task<Guid> PlaceOrderAsync(PlaceOrderRequest request, CancellationToken ct)
     {
+        if (request.Lines is null) throw new ValueIsRequiredException { Field = "lines" };
+
         var customer = await customers.FindAsync(request.CustomerId, ct)
             ?? throw new CustomerNotFoundException(request.CustomerId);
 
@@ -60,7 +62,7 @@ public sealed class ShopService(Customers customers, Orders orders, TimeProvider
         // An exception stops at the first broken rule. To report every bad line, catch them one by one.
         var lines = new List<OrderLine>();
         var broken = new List<ShopException>();
-        foreach (var line in request.Lines ?? [])
+        foreach (var line in request.Lines)
         {
             try
             {

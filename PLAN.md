@@ -7,6 +7,18 @@
 
 ## История релизов
 
+- **v0.5.0-preview.5** — **исправление: запрос без обязательного списка давал 500**.
+  `POST /orders` без поля `lines` в эталонном примере отвечал `500 general.server.internal-error`: `Result.Traverse`
+  падал на `null`, а магазин без Koto отвечал `422`. Поведенческого сценария не было, поэтому реализации разошлись
+  незаметно. `ListMustContainNumberOfItems` тоже падал на `null`.
+  - Новое правило `MustBePresent()`: пропущенное значение, которое не является value object (список строк,
+    вложенный объект), — `general.value.is-required` с именем поля, тот же код, что у `MustBeValueObject`.
+  - `ListMustContainNumberOfItems` не падает на `null` и не считает отсутствующий список: обязательность говорит
+    только `MustBePresent()`, двух ошибок на одно поле нет.
+  - Пример: `PlaceOrderValidator` с `RuleFor(x => x.Lines).MustBePresent()`; обе реализации отвечают одинаково
+    (`400 general.value.is-required`, поле `lines`), сценарий добавлен.
+  Ничего не ломает.
+
 - **v0.5.0-preview.4** — **фабрика разбирает, обязательность — не её дело**
   (ревизия [ADR-009](adr/ADR-009-fluent-validation-must-be-value-object.md)). Примеры и сама библиотека учили
   неверному: `Email.Create` возвращал `EmailIsRequired`. Фабрика value object — это разбор: она отображает все строки

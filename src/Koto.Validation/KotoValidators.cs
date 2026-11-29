@@ -82,8 +82,23 @@ public static class KotoValidators
     }
 
     /// <summary>
+    /// The request must carry this value: a missing one (<c>null</c>) is reported as
+    /// <see cref="Errors.General.ValueIsRequired"/>, bound to the field — the same answer
+    /// <c>MustBeValueObject</c> gives. Use it for what is not a value object, such as a list of lines:
+    /// <c>RuleFor(x =&gt; x.Lines).MustBePresent()</c>. What the value must look like is left to other
+    /// rules and to the domain (an empty list is the aggregate's business).
+    /// </summary>
+    public static IRuleBuilderOptionsConditions<T, TProperty?> MustBePresent<T, TProperty>(
+        this IRuleBuilder<T, TProperty?> ruleBuilder) =>
+        ruleBuilder.Custom((value, ctx) =>
+        {
+            if (value is null) Report(new Errors.General.ValueIsRequired(), ctx);
+        });
+
+    /// <summary>
     /// Validates that a collection contains between <paramref name="min"/> and <paramref name="max"/> items,
     /// failing with <see cref="Errors.General.CollectionIsTooSmall"/> / <see cref="Errors.General.CollectionIsTooLarge"/>.
+    /// A missing list is not counted; say it must be there with <c>MustBePresent()</c>.
     /// </summary>
     public static IRuleBuilderOptionsConditions<T, IEnumerable<TElement>> ListMustContainNumberOfItems<T, TElement>(
         this IRuleBuilder<T, IEnumerable<TElement>> ruleBuilder,
@@ -92,6 +107,8 @@ public static class KotoValidators
     {
         return ruleBuilder.Custom((value, ctx) =>
         {
+            if (value is null) return;   // whether the list must be there is MustBePresent's business
+
             var list = value as IList<TElement> ?? value.ToList();
             if (min.HasValue && list.Count < min.Value)
                 ctx.AddFailure(CreateFailure(ctx.PropertyPath, new Errors.General.CollectionIsTooSmall(min.Value, list.Count)));
