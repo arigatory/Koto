@@ -1,0 +1,75 @@
+samples/Shop/Shop.Domain/Orders/OrderLine.cs
+  s_dd29e5ddaae7e7::t_30f7ab2cdf81f3 18,20
+samples/Shop/Shop.Domain/Customers/Email.cs
+  s_dd29e5ddaae7e7::t_30f7ab2cdf81f3 18
+tests/Koto.Validation.Tests/KotoValidatorsTests.cs
+  s_dd29e5ddaae7e7::t_71ef78b1248dbc 12-14,20-26,46-50,58-63,84,89,92-103,105,107-118
+samples/Shop.WithoutKoto/Application/ShopService.cs
+  s_dd29e5ddaae7e7::t_30f7ab2cdf81f3 23-24
+  s_dd29e5ddaae7e7::t_f648f562c44354 10
+samples/Shop.WithoutKoto/Domain/ShopException.cs
+  s_dd29e5ddaae7e7::t_30f7ab2cdf81f3 43-44,53-55
+docs/migrations/0.4-to-0.5.md
+  s_dd29e5ddaae7e7::t_dd2eb02776e23d 39-53,189,200,681
+src/Directory.Build.props
+  s_dd29e5ddaae7e7::t_dd2eb02776e23d 6,15
+skills/koto/SKILL.md
+  s_dd29e5ddaae7e7::t_512068891522b3 82
+  s_dd29e5ddaae7e7::t_dd2eb02776e23d 15,22
+PLAN.md
+  s_dd29e5ddaae7e7::t_dd2eb02776e23d 10-22
+samples/Shop/docs/domain-map.md
+  s_dd29e5ddaae7e7::t_f648f562c44354 50
+src/Koto.Validation/README.md
+  s_dd29e5ddaae7e7::t_dd2eb02776e23d 61-64,70-79
+  s_dd29e5ddaae7e7::t_fc4120756ea7ff 80
+tests/Koto.Validation.Tests/ValidationBehaviorTests.cs
+  s_dd29e5ddaae7e7::t_c7b9306ccb580d 20,23-24,170,172,187,202,234
+src/Koto.Validation/KotoValidators.cs
+  s_dd29e5ddaae7e7::t_7077c7b5616d61 20-25,34-39
+samples/Shop.WithoutKoto/Domain/Order.cs
+  s_dd29e5ddaae7e7::t_30f7ab2cdf81f3 6,8
+README.md
+  s_dd29e5ddaae7e7::t_512068891522b3 174-175
+  s_dd29e5ddaae7e7::t_1228632473407b 193
+samples/Shop.Behaviour.Tests/ShopBehaviour.cs
+  s_dd29e5ddaae7e7::t_30f7ab2cdf81f3 51,53,55,60-73,156
+skills/koto/references/error-model.md
+  s_dd29e5ddaae7e7::t_512068891522b3 39,41,169
+adr/ADR-009-fluent-validation-must-be-value-object.md
+  s_dd29e5ddaae7e7::t_dd2eb02776e23d 231-253
+CLAUDE.md
+  s_dd29e5ddaae7e7::t_dd2eb02776e23d 48-51
+samples/README.md
+  s_dd29e5ddaae7e7::t_dd2eb02776e23d 45
+samples/Shop.WithoutKoto/Domain/Email.cs
+  s_dd29e5ddaae7e7::t_30f7ab2cdf81f3 7
+src/Koto.Domain/README.md
+  s_dd29e5ddaae7e7::t_dd2eb02776e23d 97-100
+  s_dd29e5ddaae7e7::t_1228632473407b 116
+samples/Shop/Shop.Tests/OrderLineAndEmailTests.cs
+  s_dd29e5ddaae7e7::t_30f7ab2cdf81f3 23,26,28,74
+skills/koto/references/domain-as-spec.md
+  s_dd29e5ddaae7e7::t_512068891522b3 129,143-147,153
+samples/Shop/Shop.Domain/Orders/OrderErrors.cs
+  s_dd29e5ddaae7e7::t_30f7ab2cdf81f3 23-24
+docs/principles/ddd.md
+  s_dd29e5ddaae7e7::t_512068891522b3 48,57-61
+  s_dd29e5ddaae7e7::t_49c54ca29ab331 62
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b2e0c21255d8ea68d2100bed51616a78042c3bb4",
+  "prompts": {},
+  "sessions": {
+    "s_dd29e5ddaae7e7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6f5e616a-606a-48de-9593-3b4010c2a40b",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
