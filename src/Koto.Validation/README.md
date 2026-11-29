@@ -67,6 +67,8 @@ bound to its field:
 
 Nothing is collapsed into a string; the API layer renders every error inside the response envelope.
 
+Validators run one after another, so async rules may share scoped services such as a DbContext.
+
 ## A factory parses, the request requires
 
 `Email.Create` answers one question: is this string an email? That an email is needed at all is a rule of
@@ -77,8 +79,6 @@ RuleFor(x => x.Email).MustBeValueObject(Email.Create);        // missing → gen
 RuleFor(x => x.Phone!).MustBeValueObject(Phone.Create)        // an optional field: checked only when it is there
     .When(x => x.Phone is not null);
 ```
-
-Validators run one after another, so async rules may share scoped services such as a DbContext.
 
 ## Upgrading from 0.4
 
