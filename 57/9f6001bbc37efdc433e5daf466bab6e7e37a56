@@ -1,0 +1,166 @@
+src/Koto.Application/Results/AppResult.cs
+  s_dd29e5ddaae7e7::t_c9c34351c7a2c2 10-11,98,101,107
+src/Koto.Api.FastEndpoints/KotoFastEndpointsConfig.cs
+  s_dd29e5ddaae7e7::t_ee136e45313469 75-76
+  s_dd29e5ddaae7e7::t_c9c34351c7a2c2 78
+src/Koto.Api.FastEndpoints/Middleware/GlobalExceptionHandler.cs
+  s_dd29e5ddaae7e7::t_ee136e45313469 49
+tests/Koto.Application.Tests/AppResultTests.cs
+  s_dd29e5ddaae7e7::t_02ea439b0e99e3 11-12,164
+tests/Koto.Application.Tests/ErrorDetailsTests.cs
+  s_dd29e5ddaae7e7::t_ee136e45313469 74,83
+CLAUDE.md
+  s_dd29e5ddaae7e7::t_80255d6711e7e5 16-17,60,62
+skills/koto/SKILL.md
+  s_dd29e5ddaae7e7::t_80255d6711e7e5 88
+src/Koto.Infrastructure.Http/ServiceAuth.cs
+  s_dd29e5ddaae7e7::t_4639a2f6213c77 10-11
+  s_dd29e5ddaae7e7::t_523c97e0a90b52 20
+  s_dd29e5ddaae7e7::t_3b7c47bf997b51 3
+  s_dd29e5ddaae7e7::t_8406e5197f487d 17
+  s_dd29e5ddaae7e7::t_0a781fc6c247b1 23
+  s_dd29e5ddaae7e7::t_0ae0a858a81b6d 6
+  s_dd29e5ddaae7e7::t_6733ff5c18cdf7 27
+  s_dd29e5ddaae7e7::t_5d22a9cb0f9203 12
+src/Koto.Application/README.md
+  s_dd29e5ddaae7e7::t_80255d6711e7e5 26,100
+src/Koto.Testing/Catalog/ErrorCatalog.cs
+  s_dd29e5ddaae7e7::t_ee136e45313469 117
+PLAN.md
+  s_dd29e5ddaae7e7::t_80255d6711e7e5 17-19,23,26-30,37-38,42,55
+  s_dd29e5ddaae7e7::t_c6ec1377828a11 24,31-35
+  s_dd29e5ddaae7e7::t_524452ac1b4af2 36
+src/Koto.Testing.Integration/Eventually.cs
+  s_dd29e5ddaae7e7::t_00323b1477ad63 9
+  s_dd29e5ddaae7e7::t_48734988f8b727 12
+  s_dd29e5ddaae7e7::t_7543cab1e22dd4 4-5
+src/Koto.Application/Errors/EnrichedError.cs
+  s_dd29e5ddaae7e7::t_c9c34351c7a2c2 43-52
+  s_dd29e5ddaae7e7::t_ee136e45313469 9-10,24-27,29
+  s_dd29e5ddaae7e7::t_d073431833c78d 42
+tests/Koto.Infrastructure.Http.Tests/ServiceHttpClientTests.cs
+  s_dd29e5ddaae7e7::t_02ea439b0e99e3 150
+tests/Koto.Testing.Tests/ResultWithoutValueAssertionsTests.cs
+  s_dd29e5ddaae7e7::t_02ea439b0e99e3 61
+src/Koto.Messaging.Wolverine.Postgres/WolverineOptionsExtensions.cs
+  s_dd29e5ddaae7e7::t_0d3b2234f95ad5 12-16,18-19
+  s_dd29e5ddaae7e7::t_480fb9876b0aa4 8
+tests/Koto.Application.Tests/ErrorEnrichmentTests.cs
+  s_dd29e5ddaae7e7::t_ee136e45313469 40,96
+  s_dd29e5ddaae7e7::t_6d923db069de8e 23-39,41-60,62,64-65,67,69-70,74,76,78,80
+src/Koto.Api.AspNetCore/ServiceKeyAuthentication.cs
+  s_dd29e5ddaae7e7::t_92c2e23adf8531 61
+  s_dd29e5ddaae7e7::t_ec143c64cb941f 58
+  s_dd29e5ddaae7e7::t_293267b6eb6b38 18
+  s_dd29e5ddaae7e7::t_341a9663e0c54f 12
+  s_dd29e5ddaae7e7::t_038e4ae7b2562c 33
+  s_dd29e5ddaae7e7::t_e1d2bd5de87fb1 15
+  s_dd29e5ddaae7e7::t_16b8859fe049f2 23-26
+src/Koto.Validation/ValidationBehavior.cs
+  s_dd29e5ddaae7e7::t_c9c34351c7a2c2 53
+  s_dd29e5ddaae7e7::t_ee136e45313469 50-51
+src/Koto.EventSourcing.Marten/ServiceCollectionExtensions.cs
+  s_dd29e5ddaae7e7::t_67c1de402837c8 32
+  s_dd29e5ddaae7e7::t_c8e03db7716b1c 40
+  s_dd29e5ddaae7e7::t_d0a21efa4328a0 18
+src/Koto.Testing.Integration/HeaderTestAuth.cs
+  s_dd29e5ddaae7e7::t_ebf9716d83e1ca 26
+  s_dd29e5ddaae7e7::t_8e4711edb9083c 20
+  s_dd29e5ddaae7e7::t_61e1d126b363f1 48
+  s_dd29e5ddaae7e7::t_ea85f71ca027c1 52-54
+  s_dd29e5ddaae7e7::t_7517ba1d8783eb 69
+  s_dd29e5ddaae7e7::t_790c32858eaaa3 11-13
+  s_dd29e5ddaae7e7::t_8bbd594ebf61d5 23
+docs/principles/errors-and-results.md
+  s_dd29e5ddaae7e7::t_80255d6711e7e5 95-96
+tests/Koto.Validation.Tests/ValidationBehaviorTests.cs
+  s_dd29e5ddaae7e7::t_02ea439b0e99e3 42
+src/Directory.Build.props
+  s_dd29e5ddaae7e7::t_80255d6711e7e5 15
+src/Koto.Infrastructure.Http/ServiceCollectionExtensions.cs
+  s_dd29e5ddaae7e7::t_6006eef0690c0a 27-29
+  s_dd29e5ddaae7e7::t_76725d859a32c0 42
+adr/ADR-027-simple-happy-path.md
+  s_dd29e5ddaae7e7::t_4e2f10ee96d243 1,42-43,54,58-59,65-73,104,113-115,132-133
+src/Koto.Messaging.Wolverine/WolverineOptionsExtensions.cs
+  s_dd29e5ddaae7e7::t_d6bbe6faf719fd 73-74
+  s_dd29e5ddaae7e7::t_487c0d3fa73cde 87-90,92-93
+  s_dd29e5ddaae7e7::t_927611ae689b0e 12
+  s_dd29e5ddaae7e7::t_763a539c760d9e 69-72,75
+  s_dd29e5ddaae7e7::t_b46238bff532ed 32-34,37-41,44,46-47
+  s_dd29e5ddaae7e7::t_6c3931bf503cb7 112
+  s_dd29e5ddaae7e7::t_74a2723595f126 118-119
+  s_dd29e5ddaae7e7::t_354793d237bc38 15
+  s_dd29e5ddaae7e7::t_ce17d84a5920a8 19-20
+src/Koto.Infrastructure.EFCore/EfCoreUnitOfWork.cs
+  s_dd29e5ddaae7e7::t_a711b08f6a4c4a 80
+  s_dd29e5ddaae7e7::t_778bd684426275 74-75
+tests/Koto.Api.AspNetCore.Tests/EnrichmentGuardTests.cs
+  s_dd29e5ddaae7e7::t_02ea439b0e99e3 49,77,87,105
+docs/migrations/0.4-to-0.5.md
+  s_dd29e5ddaae7e7::t_80255d6711e7e5 41,48-51,59,87,154-155,212,255-256,617,653,657-659
+  s_dd29e5ddaae7e7::t_c6ec1377828a11 60
+tests/Koto.Api.AspNetCore.Tests/ResultMappingTests.cs
+  s_dd29e5ddaae7e7::t_02ea439b0e99e3 15,47,72,115
+src/Koto.Infrastructure.Http/RemoteError.cs
+  s_dd29e5ddaae7e7::t_c9c34351c7a2c2 14
+tests/Koto.Application.Tests/EnvelopeTests.cs
+  s_dd29e5ddaae7e7::t_02ea439b0e99e3 71,78,111
+tests/Koto.Application.Tests/PipelineBehaviorTests.cs
+  s_dd29e5ddaae7e7::t_02ea439b0e99e3 93
+tests/Koto.Testing.Tests/AppResultAssertionsTests.cs
+  s_dd29e5ddaae7e7::t_02ea439b0e99e3 10
+tests/Koto.Domain.Tests/ResultMultiErrorTests.cs
+  s_dd29e5ddaae7e7::t_02ea439b0e99e3 78,109,119
+src/Koto.Api.AspNetCore/EnrichmentGuard.cs
+  s_dd29e5ddaae7e7::t_c9c34351c7a2c2 66-67
+tests/Koto.Api.FastEndpoints.Tests/EnvelopeEndpointTests.cs
+  s_dd29e5ddaae7e7::t_02ea439b0e99e3 111,128
+tests/Koto.Application.Tests/CqrsDispatcherTests.cs
+  s_dd29e5ddaae7e7::t_02ea439b0e99e3 22,35
+src/Koto.Application/Errors/ErrorEnrichment.cs
+  s_dd29e5ddaae7e7::t_c9c34351c7a2c2 6-9,17,24,42-55
+  s_dd29e5ddaae7e7::t_90661b0bca624e 56-57
+tests/Koto.Application.Tests/NonTransactionalCommandTests.cs
+  s_dd29e5ddaae7e7::t_02ea439b0e99e3 48
+tests/Koto.Application.Tests/AppResultWithoutValueTests.cs
+  s_dd29e5ddaae7e7::t_02ea439b0e99e3 11-12
+docs/packages/16-error-model-envelope.md
+  s_dd29e5ddaae7e7::t_80255d6711e7e5 7-11
+skills/koto/references/dotnet-service.md
+  s_dd29e5ddaae7e7::t_80255d6711e7e5 316
+src/Koto.Infrastructure.EFCore/QueryablePagingExtensions.cs
+  s_dd29e5ddaae7e7::t_57e905da87fcca 10-11,13-16
+  s_dd29e5ddaae7e7::t_921fd7bfc54548 6
+src/Koto.Testing.Integration/RawJsonKafkaProducer.cs
+  s_dd29e5ddaae7e7::t_c01e11a9eff3b9 24
+  s_dd29e5ddaae7e7::t_4b86a51644d8e9 8,10
+  s_dd29e5ddaae7e7::t_5eea4d5dcd5915 9
+  s_dd29e5ddaae7e7::t_f7e91260de9de8 19
+src/Koto.Application/Results/AppResult.NonGeneric.cs
+  s_dd29e5ddaae7e7::t_c9c34351c7a2c2 18,80,83,89
+src/Koto.Infrastructure.Http/NullCorrelationIdAccessor.cs
+  s_dd29e5ddaae7e7::t_28e575bd8bae1d 4-6
+tests/Koto.Application.Tests/EnrichedErrorTests.cs
+  s_dd29e5ddaae7e7::t_ee136e45313469 10-13,17,27-33,36,38,40-42,48-51,62,70
+skills/koto/references/error-model.md
+  s_dd29e5ddaae7e7::t_80255d6711e7e5 60,105,108,187,189
+src/Koto.Infrastructure.EFCore/KotoDbContext.cs
+  s_dd29e5ddaae7e7::t_46b59f3a7b95dc 47-50
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "579f6001bbc37efdc433e5daf466bab6e7e37a56",
+  "prompts": {},
+  "sessions": {
+    "s_dd29e5ddaae7e7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6f5e616a-606a-48de-9593-3b4010c2a40b",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
