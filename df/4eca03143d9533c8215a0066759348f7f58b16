@@ -1,0 +1,74 @@
+samples/Shop/Shop.Domain/Customers/CustomerErrors.cs
+  s_dd29e5ddaae7e7::t_540bd9967093c0 12-14
+samples/Shop.WithoutKoto/Domain/Customer.cs
+  s_dd29e5ddaae7e7::t_540bd9967093c0 4,6-12,15
+samples/Shop/Shop.Application/Customers/RegisterCustomer.cs
+  s_dd29e5ddaae7e7::t_540bd9967093c0 33-36
+samples/Shop.WithoutKoto/Domain/ShopException.cs
+  s_dd29e5ddaae7e7::t_540bd9967093c0 56-57
+samples/Shop/Shop.Domain/Orders/OrderErrors.cs
+  s_dd29e5ddaae7e7::t_540bd9967093c0 14
+  s_dd29e5ddaae7e7::t_6e36cb7ff3807e 21
+skills/koto/references/domain-as-spec.md
+  s_dd29e5ddaae7e7::t_1a0e9a841c1c06 141-142
+  s_dd29e5ddaae7e7::t_1f88e5d9cd476c 109,124-127
+  s_dd29e5ddaae7e7::t_11299651758818 128
+skills/koto/references/error-model.md
+  s_dd29e5ddaae7e7::t_1f88e5d9cd476c 42
+samples/Shop/Shop.Tests/OrderLineAndEmailTests.cs
+  s_dd29e5ddaae7e7::t_2851a6f0152006 32-38,40-41,43-51,53-57,60,62-71
+samples/Shop.Behaviour.Tests/ShopBehaviour.cs
+  s_dd29e5ddaae7e7::t_2851a6f0152006 4,76-86,225-241
+  s_dd29e5ddaae7e7::t_b6634e26466bf2 242
+samples/Shop/Shop.Domain/Customers/Email.cs
+  s_dd29e5ddaae7e7::t_540bd9967093c0 13-16
+  s_dd29e5ddaae7e7::t_ff3914863aeafc 17
+samples/Shop.Behaviour.Tests/Shop.Behaviour.Tests.csproj
+  s_dd29e5ddaae7e7::t_540bd9967093c0 21-25
+docs/principles/ddd.md
+  s_dd29e5ddaae7e7::t_1f88e5d9cd476c 43-46
+  s_dd29e5ddaae7e7::t_1a0e9a841c1c06 58-60
+  s_dd29e5ddaae7e7::t_c9de6d441b022c 47
+samples/Shop/docs/domain-map.md
+  s_dd29e5ddaae7e7::t_c9aa2bfdf04e6a 13,47
+samples/Shop.WithoutKoto/Application/ShopService.cs
+  s_dd29e5ddaae7e7::t_540bd9967093c0 37-47
+samples/Shop.WithoutKoto/Domain/Email.cs
+  s_dd29e5ddaae7e7::t_540bd9967093c0 16-20
+samples/Shop/Shop.Domain/Customers/Customer.cs
+  s_dd29e5ddaae7e7::t_540bd9967093c0 19,21-24
+README.md
+  s_dd29e5ddaae7e7::t_1a7e34ebdce153 187-190
+  s_dd29e5ddaae7e7::t_a5c7bfa004df35 225-246
+  s_dd29e5ddaae7e7::t_1a0e9a841c1c06 174-176
+  s_dd29e5ddaae7e7::t_38dd2407fd687d 191
+src/Koto.Domain/README.md
+  s_dd29e5ddaae7e7::t_1a7e34ebdce153 108-111
+  s_dd29e5ddaae7e7::t_b0a65d0647e722 112
+samples/Shop/Shop.Domain/Orders/Order.cs
+  s_dd29e5ddaae7e7::t_540bd9967093c0 17,20,49,62
+samples/Shop.Behaviour.Tests/Replies/late-cancellation.json
+  s_dd29e5ddaae7e7::t_c9aa2bfdf04e6a 1-14
+samples/README.md
+  s_dd29e5ddaae7e7::t_1a0e9a841c1c06 45
+samples/Shop/Shop.Tests/OrderTests.cs
+  s_dd29e5ddaae7e7::t_540bd9967093c0 57,69
+scripts/sync-snippets.py
+  s_dd29e5ddaae7e7::t_e109f5fd3cd7f6 10-11,20-21,50-54,64-65,68-70,74-96,102-103
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "df4eca03143d9533c8215a0066759348f7f58b16",
+  "prompts": {},
+  "sessions": {
+    "s_dd29e5ddaae7e7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6f5e616a-606a-48de-9593-3b4010c2a40b",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
