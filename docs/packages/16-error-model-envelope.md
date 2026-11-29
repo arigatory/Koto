@@ -4,6 +4,11 @@
 ревизии [ADR-002](../../adr/ADR-002-own-result-implementation.md), [ADR-003](../../adr/ADR-003-error-type-design.md),
 [ADR-020](../../adr/ADR-020-api-aspnetcore-error-mapping.md) (superseded).
 
+> **Ревизия в v0.5.0-preview.2 ([ADR-027](../../adr/ADR-027-simple-happy-path.md)).** Текст ниже описывает
+> preview.1. С тех пор: `Unit` удалён — операция без значения возвращает `Result` / `AppResult` и заканчивается
+> `Result.Ok` / `AppResult.Ok`; доменный исход входит в `AppResult` неявно, `Enrich()` без аргументов удалён;
+> `Enrich(map)` → `Enrich<TError>(fuller)`; `new EnrichedError(e)` → `EnrichedError.From(e)`.
+
 ## Цели
 
 1. Ошибка едет от агрегата до клиента **как значение** по одному рельсу (`Result` → `AppResult` → `Envelope`);

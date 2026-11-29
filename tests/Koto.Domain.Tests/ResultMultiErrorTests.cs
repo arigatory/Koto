@@ -75,7 +75,7 @@ public class ResultMultiErrorTests
     [Fact]
     public void Success_and_Failure_without_a_type_argument_produce_results_without_a_value()
     {
-        Result.Success().IsSuccess.Should().BeTrue();
+        Result.Ok.IsSuccess.Should().BeTrue();
         Result.Failure(ErrorA).FirstError.Should().Be(ErrorA);
         Result.Failure([ErrorA, ErrorB]).Errors.Should().HaveCount(2);
     }
@@ -106,7 +106,7 @@ public class ResultMultiErrorTests
     {
         var combined = Result.Combine(
             Result<int>.Failure([ErrorA, ErrorB]),
-            Result.Success(),
+            Result.Ok,
             Result<string>.Failure(ErrorA));
 
         combined.IsFailure.Should().BeTrue();
@@ -116,7 +116,7 @@ public class ResultMultiErrorTests
     [Fact]
     public void Combine_params_overload_with_all_successes_is_success()
     {
-        Result.Combine(Result<int>.Success(1), Result.Success()).IsSuccess.Should().BeTrue();
+        Result.Combine(Result<int>.Success(1), Result.Ok).IsSuccess.Should().BeTrue();
     }
 
     // ── MatchAsync ─────────────────────────────────────────────────────────────

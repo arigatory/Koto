@@ -7,7 +7,7 @@ namespace Koto.Testing.Tests;
 
 public class AppResultAssertionsTests
 {
-    private static readonly EnrichedError NotFound = new TestError("orders.order.not-found", "Not found").Enrich();
+    private static readonly EnrichedError NotFound = EnrichedError.From(new TestError("orders.order.not-found", "Not found"));
     private static readonly EnrichedError EmailRequired = new Errors.General.ValueIsRequired().ForField("Email");
 
     [Fact]

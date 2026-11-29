@@ -114,7 +114,7 @@ public static class ErrorCatalog
         if (type == typeof(string))
             return string.Equals(parameterName, "code", StringComparison.OrdinalIgnoreCase) ? "stub.error.code" : "x";
         if (type == typeof(Error)) return new StubError();
-        if (type == typeof(EnrichedError)) return new EnrichedError(new StubError());
+        if (type == typeof(EnrichedError)) return EnrichedError.From(new StubError());
         if (type == typeof(bool)) return false;
         if (type == typeof(Guid)) return Guid.Empty;
         if (type == typeof(DateTime)) return DateTime.UnixEpoch;

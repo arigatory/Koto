@@ -1,15 +1,15 @@
 namespace Koto.Testing.Integration;
 
 /// <summary>
-/// Ожидание асинхронного эффекта (консюмер, проекция, сага) с поллингом.
-/// Именованное «что ждём» попадает в сообщение таймаута — диагностика вместо гадания.
+/// Waits for an asynchronous effect (consumer, projection, saga) with polling.
+/// The named "what we are waiting for" goes into the timeout message — diagnostics instead of guessing.
 /// </summary>
 public static class Eventually
 {
-    /// <summary>Интервал поллинга по умолчанию.</summary>
+    /// <summary>Default polling interval.</summary>
     public static readonly TimeSpan DefaultPollInterval = TimeSpan.FromMilliseconds(500);
 
-    /// <summary>Поллит <paramref name="probe"/> до успеха; по таймауту — <see cref="TimeoutException"/> с текстом <paramref name="what"/>.</summary>
+    /// <summary>Polls <paramref name="probe"/> until it succeeds; on timeout throws <see cref="TimeoutException"/> with the <paramref name="what"/> text.</summary>
     public static async Task AssertAsync(
         Func<Task<bool>> probe, TimeSpan timeout, string what, TimeSpan? pollInterval = null)
     {

@@ -12,7 +12,7 @@ public class ResultMappingTests
 {
     private sealed class TestController : ControllerBase { }
 
-    private static readonly EnrichedError NotFound = new TestError("orders.order.not-found", "nope").Enrich();
+    private static readonly EnrichedError NotFound = EnrichedError.From(new TestError("orders.order.not-found", "nope"));
 
     private static HttpContext CreateHttpContext(Action<KotoApiOptions>? configure = null)
     {
@@ -44,7 +44,7 @@ public class ResultMappingTests
     [Fact]
     public void ToHttpResult_unit_success_returns_200_with_null_result()
     {
-        var result = AppResult.Success().ToHttpResult(CreateHttpContext());
+        var result = AppResult.Ok.ToHttpResult(CreateHttpContext());
 
         var json = result.Should().BeOfType<JsonHttpResult<Envelope<object?>>>().Which;
         json.StatusCode.Should().Be(200);
@@ -69,7 +69,7 @@ public class ResultMappingTests
     {
         var httpContext = CreateHttpContext(o => o.Map("subscription.payment.failed", 502));
 
-        var result = AppResult<string>.Failure(new TestError("subscription.payment.failed", "gateway down").Enrich())
+        var result = AppResult<string>.Failure(EnrichedError.From(new TestError("subscription.payment.failed", "gateway down")))
             .ToHttpResult(httpContext);
 
         result.Should().BeOfType<JsonHttpResult<Envelope<object?>>>().Which.StatusCode.Should().Be(502);
@@ -112,7 +112,7 @@ public class ResultMappingTests
     [Fact]
     public void ToActionResult_unit_success_returns_envelope_with_null_result()
     {
-        var actionResult = AppResult.Success().ToActionResult(CreateController());
+        var actionResult = AppResult.Ok.ToActionResult(CreateController());
 
         actionResult.Value!.Success.Should().BeTrue();
         actionResult.Value.Result.Should().BeNull();

@@ -7,8 +7,8 @@ namespace Koto.Application;
 /// <typeparamref name="T"/> or one or more <see cref="EnrichedError"/>s. This is the type the API
 /// layer accepts. A domain outcome flows in as it is — an <see cref="Error"/>, an
 /// <see cref="ErrorList{TError}"/> or a whole <see cref="Result{T}"/> converts implicitly, every error
-/// kept (<c>return order.Errors;</c>). Use <c>ForField</c> / <c>Enrich(map)</c> when the handler has
-/// something to add to an error.
+/// kept (<c>return order.Errors;</c>). Use <c>ForField</c> or <c>Enrich&lt;TError&gt;</c> when the handler
+/// has something to add to an error.
 /// </summary>
 /// <typeparam name="T">The type of the success value.</typeparam>
 public sealed class AppResult<T> : IResultBase, IAppResultFactory<AppResult<T>>
@@ -95,16 +95,16 @@ public sealed class AppResult<T> : IResultBase, IAppResultFactory<AppResult<T>>
     public static implicit operator AppResult<T>(ErrorList<EnrichedError> errors) => Failure(errors);
 
     /// <summary>Implicitly wraps a domain error in a failed result, without additions (<c>return new OrderNotFound(id);</c>).</summary>
-    public static implicit operator AppResult<T>(Error error) => Failure(error.Enrich());
+    public static implicit operator AppResult<T>(Error error) => Failure(EnrichedError.From(error));
 
     /// <summary>Implicitly wraps a non-empty domain error list in a failed result, without additions (<c>return order.Errors;</c>).</summary>
-    public static implicit operator AppResult<T>(ErrorList<Error> errors) => Failure(errors.Enrich());
+    public static implicit operator AppResult<T>(ErrorList<Error> errors) => Failure(errors.Select(EnrichedError.From));
 
     /// <summary>Implicitly converts a domain result: the value is kept on success, every error on failure.</summary>
     public static implicit operator AppResult<T>(Result<T> result)
     {
         ArgumentNullException.ThrowIfNull(result);
-        return result.IsSuccess ? Success(result.Value) : Failure(result.Errors.Enrich());
+        return result.IsSuccess ? Success(result.Value) : Failure(result.Errors.Select(EnrichedError.From));
     }
 
     /// <summary>Transforms the success value; propagates all errors unchanged on failure.</summary>

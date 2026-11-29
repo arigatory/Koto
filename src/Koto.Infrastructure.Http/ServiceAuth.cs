@@ -1,30 +1,30 @@
 namespace Koto.Infrastructure.Http;
 
-/// <summary>Опции типизированного клиента межсервисных вызовов.</summary>
+/// <summary>Options for a typed client for service-to-service calls.</summary>
 public sealed class ServiceHttpClientOptions
 {
-    /// <summary>Имя заголовка s2s-ключа. По умолчанию <c>X-Service-Key</c>.</summary>
+    /// <summary>Name of the service-to-service key header. Defaults to <c>X-Service-Key</c>.</summary>
     public string ApiKeyHeaderName { get; set; } = ServiceAuthDefaults.HeaderName;
 
     /// <summary>
-    /// Симметричный s2s-ключ. Если задан — добавляется к каждому запросу клиента;
-    /// принимающая сторона проверяет его схемой <c>ServiceKey</c>
-    /// (<c>AddServiceKeyAuthentication</c> из Koto.Api.AspNetCore).
+    /// Symmetric service-to-service key. When set, it is added to every request of the client;
+    /// the receiving side validates it with the <c>ServiceKey</c> scheme
+    /// (<c>AddServiceKey</c> from Koto.Api.AspNetCore).
     /// </summary>
     public string? ApiKey { get; set; }
 }
 
-/// <summary>Общие константы s2s-аутентификации (клиент и сервер используют одни значения).</summary>
+/// <summary>Shared constants for service-to-service authentication (client and server use the same values).</summary>
 public static class ServiceAuthDefaults
 {
-    /// <summary>Имя заголовка по умолчанию.</summary>
+    /// <summary>Default header name.</summary>
     public const string HeaderName = "X-Service-Key";
 
-    /// <summary>Имя схемы аутентификации на принимающей стороне.</summary>
+    /// <summary>Name of the authentication scheme on the receiving side.</summary>
     public const string Scheme = "ServiceKey";
 }
 
-/// <summary>Добавляет s2s-ключ к каждому исходящему запросу типизированного клиента.</summary>
+/// <summary>Adds the service-to-service key to every outgoing request of the typed client.</summary>
 public sealed class ServiceKeyHandler(string headerName, string apiKey) : DelegatingHandler
 {
     /// <inheritdoc/>

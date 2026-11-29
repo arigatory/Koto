@@ -8,8 +8,8 @@ public class AppResultTests
 {
     private static readonly Error A = new TestError("test.app.a", "A");
     private static readonly Error B = new TestError("test.app.b", "B");
-    private static readonly EnrichedError EA = A.Enrich();
-    private static readonly EnrichedError EB = B.Enrich();
+    private static readonly EnrichedError EA = EnrichedError.From(A);
+    private static readonly EnrichedError EB = EnrichedError.From(B);
 
     [Fact]
     public void Success_exposes_value_and_no_errors()
@@ -142,24 +142,6 @@ public class AppResultTests
     }
 
     [Fact]
-    public void Enrich_converts_domain_failure_keeping_all_errors()
-    {
-        var app = Result<int>.Failure([A, B]).Enrich();
-
-        app.IsFailure.Should().BeTrue();
-        app.Errors.Should().HaveCount(2);
-        app.Errors[0].Inner.Should().BeSameAs(A);
-        app.Errors[1].Inner.Should().BeSameAs(B);
-    }
-
-    [Fact]
-    public void Enrich_keeps_success_value_and_already_enriched_errors()
-    {
-        Result<int>.Success(7).Enrich().Value.Should().Be(7);
-        Result<int>.Failure(new EnrichedError(A) { Field = "f" }).Enrich().FirstError.Field.Should().Be("f");
-    }
-
-    [Fact]
     public void Map_transforms_value_and_propagates_errors()
     {
         AppResult<int>.Success(2).Map(x => x * 3).Value.Should().Be(6);
@@ -179,7 +161,7 @@ public class AppResultTests
     [Fact]
     public void Factories_without_a_type_argument_create_results_without_a_value()
     {
-        AppResult.Success().IsSuccess.Should().BeTrue();
+        AppResult.Ok.IsSuccess.Should().BeTrue();
         AppResult.Failure(EA).FirstError.Should().Be(EA);
         AppResult.Failure([EA, EB]).Errors.Should().HaveCount(2);
     }

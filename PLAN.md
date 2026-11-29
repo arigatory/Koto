@@ -14,17 +14,32 @@
   **Breaking changes:**
   1. **Результат без `Unit`.** `Result` и `AppResult` — самостоятельные типы для операций без значения:
      `public Result Cancel(...)` … `return Result.Ok;`; `ICommandHandler<TCommand>` и
-     `ICqrsDispatcher.SendAsync(ICommand)` возвращают `Task<AppResult>`. `Unit` помечен
-     `[Obsolete(error: true)]` с текстом замены, уйдёт в 0.6.
+     `ICqrsDispatcher.SendAsync(ICommand)` возвращают `Task<AppResult>`. Тип `Unit` удалён.
+     Успех без значения записывается одним способом: `Result.Ok` / `AppResult.Ok`
+     (`Result.Success()` и `AppResult.Success()` удалены).
   2. **`EventSourcedAggregateRoot<TId>` и `IEventSourcedAggregate` — в `Koto.Domain`.** Доменный проект
      с event-sourced агрегатом больше не ссылается на Marten.
   3. **`Koto.Testing`:** удалены `AggregateTestFixture`, `AggregateAssertions`, `IAggregateApply` (ими не
-     пользовался ни один потребитель).
+     пользовался ни один потребитель) и `FakeIntegrationEventPublisher.GetPublishedEvents<T>()`
+     (то же даёт `PublishedEvents.OfType<T>()`).
   4. `ServiceHttpClient.ReadResultAsync<Unit>` → `ReadResultAsync` (возвращает `Result`).
+  5. **Обогащение ошибок.** `Enrich()` без аргументов удалён — его работу делает неявная конверсия.
+     `Enrich(map)` заменён типизированным `Enrich<TError>(fuller)`:
+     `joined.Errors.Enrich<MeetupFull>(full => new MeetupFullWithAlternative(full, alternative.Id))` —
+     названная ошибка заменяется более полной, остальные проходят как есть. Конструктор `EnrichedError`
+     стал защищённым (нужен производным записям); обернуть ошибку вручную — `EnrichedError.From(error)`.
+  6. **`Koto.Messaging.Wolverine`:** удалён `IdempotencyMiddleware` — второй способ дедупликации рядом с
+     `IntegrationEventConsumerBase<TEvent>` (документация требовала выбирать один из двух); тестов и
+     потребителей у него не было.
+  7. **Зависимости:** `Koto.EventSourcing.Marten` больше не тянет `OpenTelemetry.Api`, `Koto.Testing` —
+     `xunit.abstractions` (обе не использовались).
+
+  **Принцип релиза — ничего лишнего.** До 1.0 совместимость не держим: синонимов, `[Obsolete]`-заглушек и
+  форвардеров нет, устаревшее удаляется, а изменение записывается здесь и в руководстве миграции.
 
   **Новое (не ломает):**
   - Доменный исход входит в `AppResult` неявно: `return new OrderNotFound(id);`, `return x.Errors;`,
-    `return order.Cancel(reason, now);`. `Enrich()` больше не обязателен; `ForField` / `Enrich(map)` — когда
+    `return order.Cancel(reason, now);`. Глагол — `ForField` или `Enrich<TError>` — нужен, только когда
     хендлеру есть что добавить.
   - `Koto.Testing`: `BeFailureWith<TError>()` / `HaveError<TError>()`; `aggregate.Should().HaveRaised<TEvent>()`,
     `NotHaveRaised`, `HaveRaisedNothing`; `Given.History<T>(events)`; `Layers.DomainShouldBePure` /
@@ -37,6 +52,7 @@
     13 HTTP-сценариев проходят на обоих. Сниппеты README и скилла копируются из примера
     (`scripts/sync-snippets.py`, CI проверяет `--check`).
   - Скилл: новый справочник `references/domain-as-spec.md`.
+  - Комментарии и XML-документация во всех пакетах — на английском.
 
   **Исправлено:** пустое тело успешного ответа в `ReadResultAsync<T>` давало `InvalidCastException`, теперь —
   `HttpErrors.ResponseEmpty`.

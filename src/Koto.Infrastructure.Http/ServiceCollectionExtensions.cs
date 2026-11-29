@@ -24,9 +24,9 @@ public static class ServiceCollectionExtensions
         => services.AddServiceHttpClient<TInterface, TImplementation>(name, baseUrl, configure: null);
 
     /// <summary>
-    /// Регистрация типизированного клиента с опциями — в т.ч. s2s-ключом
-    /// (<see cref="ServiceHttpClientOptions.ApiKey"/>), который проверяет принимающая
-    /// сторона схемой <c>ServiceKey</c> (Koto.Api.AspNetCore).
+    /// Registers a typed client with options — including the service-to-service key
+    /// (<see cref="ServiceHttpClientOptions.ApiKey"/>), which the receiving side
+    /// validates with the <c>ServiceKey</c> scheme (Koto.Api.AspNetCore).
     /// </summary>
     public static IServiceCollection AddServiceHttpClient<TInterface, TImplementation>(
         this IServiceCollection services,
@@ -39,7 +39,7 @@ public static class ServiceCollectionExtensions
         var options = new ServiceHttpClientOptions();
         configure?.Invoke(options);
 
-        // Дефолтный no-op accessor: клиент работает из коробки; приложение может подменить.
+        // Default no-op accessor: the client works out of the box; the application can replace it.
         services.TryAddSingleton<ICorrelationIdAccessor, NullCorrelationIdAccessor>();
         services.AddTransient<CorrelationIdHandler>();
 

@@ -92,9 +92,8 @@ return order.Cancel(command.Reason, clock.GetUtcNow());
 
 ```csharp
 if (lines.IsFailure)   return lines.Errors.ForField(nameof(command.Lines));  // какое поле запроса
-if (joined.IsFailure)  return joined.Errors.Enrich(e => e is MeetupFull f    // более полная ошибка с данными из базы
-                            ? new MeetupFullWithAlternative(f, alternative.Id)
-                            : e.Enrich());
+if (joined.IsFailure)  return joined.Errors.Enrich<MeetupFull>(              // более полная ошибка с данными из базы
+                            full => new MeetupFullWithAlternative(full, alternative.Id));
 ```
 
 Гарантированные данные из базы — тоже свойства record, но уже Application-слоя:

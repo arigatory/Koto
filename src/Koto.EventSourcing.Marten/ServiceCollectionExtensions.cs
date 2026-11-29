@@ -15,7 +15,7 @@ public static class ServiceCollectionExtensions
     /// <param name="services">The service collection.</param>
     /// <param name="connectionString">PostgreSQL connection string.</param>
     /// <param name="configure">Optional additional Marten configuration.</param>
-    /// <param name="asyncDaemon">Режим async-демона проекций (null — не запускать).</param>
+    /// <param name="asyncDaemon">Mode of the async projection daemon (null — do not start it).</param>
     public static IServiceCollection AddKotoMarten(
         this IServiceCollection services,
         string connectionString,
@@ -29,7 +29,7 @@ public static class ServiceCollectionExtensions
             configure?.Invoke(opts);
         });
 
-        // Async-проекции (ProjectionLifecycle.Async) требуют работающего демона.
+        // Async projections (ProjectionLifecycle.Async) require a running daemon.
         if (asyncDaemon is not null)
             marten.AddAsyncDaemon(asyncDaemon.Value);
 
@@ -37,7 +37,7 @@ public static class ServiceCollectionExtensions
             typeof(IEventSourcedRepository<,>),
             typeof(MartenEventSourcedRepository<,>));
         services.AddScoped<MartenAggregateTracker>();
-        // TryAdd: своя реализация потребителя выигрывает.
+        // TryAdd: the consuming application's own implementation wins.
         Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions
             .TryAddScoped<Koto.Application.IUnitOfWork, MartenUnitOfWork>(services);
 

@@ -43,9 +43,6 @@ public sealed partial class Result : IResultBase
 
     IReadOnlyList<Error> IResultBase.Errors => _errors;
 
-    /// <summary>The successful result; the same instance as <see cref="Ok"/>.</summary>
-    public static Result Success() => Ok;
-
     /// <summary>Creates a failed result wrapping <paramref name="error"/>.</summary>
     /// <exception cref="ArgumentNullException"><paramref name="error"/> is <c>null</c>.</exception>
     public static Result Failure(Error error)

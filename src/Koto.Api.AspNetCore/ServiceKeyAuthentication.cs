@@ -9,28 +9,28 @@ using Microsoft.Extensions.Options;
 
 namespace Koto.Api.AspNetCore;
 
-/// <summary>Опции схемы <c>ServiceKey</c> (s2s-аутентификация по симметричному ключу).</summary>
+/// <summary>Options for the <c>ServiceKey</c> scheme (service-to-service authentication with a symmetric key).</summary>
 public sealed class ServiceKeyAuthenticationOptions : AuthenticationSchemeOptions
 {
-    /// <summary>Имя заголовка с ключом. По умолчанию <c>X-Service-Key</c>.</summary>
+    /// <summary>Name of the header that carries the key. Defaults to <c>X-Service-Key</c>.</summary>
     public string HeaderName { get; set; } = "X-Service-Key";
 
-    /// <summary>Ожидаемый ключ (симметричный секрет окружения).</summary>
+    /// <summary>The expected key (the environment's symmetric secret).</summary>
     public string ApiKey { get; set; } = "";
 }
 
 /// <summary>
-/// Схема аутентификации <c>ServiceKey</c>: внутренние (s2s) эндпоинты защищаются
-/// симметричным ключом из заголовка. Клиентскую сторону настраивает
-/// <c>AddServiceHttpClient(..., o => o.ApiKey = ...)</c> из Koto.Infrastructure.Http.
-/// Principal получает клейм роли <c>Service</c> — используйте <c>Roles("Service")</c>.
+/// The <c>ServiceKey</c> authentication scheme: internal (service-to-service) endpoints are
+/// protected by a symmetric key from a header. The client side is configured by
+/// <c>AddServiceHttpClient(..., o => o.ApiKey = ...)</c> from Koto.Infrastructure.Http.
+/// The principal gets the <c>Service</c> role claim — use <c>Roles("Service")</c>.
 /// </summary>
 public sealed class ServiceKeyAuthenticationHandler(
     IOptionsMonitor<ServiceKeyAuthenticationOptions> options,
     ILoggerFactory logger,
     UrlEncoder encoder) : AuthenticationHandler<ServiceKeyAuthenticationOptions>(options, logger, encoder)
 {
-    /// <summary>Имя схемы.</summary>
+    /// <summary>The scheme name.</summary>
     public const string SchemeName = "ServiceKey";
 
     /// <inheritdoc/>
@@ -55,10 +55,10 @@ public sealed class ServiceKeyAuthenticationHandler(
     }
 }
 
-/// <summary>Регистрация схемы <c>ServiceKey</c>.</summary>
+/// <summary>Registration of the <c>ServiceKey</c> scheme.</summary>
 public static class ServiceKeyAuthenticationExtensions
 {
-    /// <summary>Добавляет схему <c>ServiceKey</c> к существующей аутентификации.</summary>
+    /// <summary>Adds the <c>ServiceKey</c> scheme to the existing authentication.</summary>
     public static AuthenticationBuilder AddServiceKey(
         this AuthenticationBuilder builder,
         string apiKey,

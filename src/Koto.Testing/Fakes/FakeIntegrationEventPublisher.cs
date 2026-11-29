@@ -30,10 +30,6 @@ public sealed class FakeIntegrationEventPublisher : IIntegrationEventPublisher
                 $"No integration event of type {typeof(T).Name} was published. " +
                 $"Published events: [{string.Join(", ", _published.Select(e => e.GetType().Name))}]");
 
-    /// <summary>Returns all published events of type <typeparamref name="T"/>.</summary>
-    public IReadOnlyList<T> GetPublishedEvents<T>() where T : IIntegrationEvent =>
-        _published.OfType<T>().ToList();
-
     /// <summary>Clears all recorded published events.</summary>
     public void Clear() => _published.Clear();
 }

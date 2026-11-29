@@ -63,8 +63,8 @@ public sealed class EnrichmentGuard
             var names = string.Join(" / ", fullerTypes.Select(t => t.Name));
             var message =
                 $"Error '{error.Inner.GetType().Name}' ({error.Code}) reached the API without enrichment: " +
-                $"'{names}' adds data clients rely on. Enrich it in the handler, e.g. " +
-                $"errors.Enrich(e => e is {error.Inner.GetType().Name} x ? new {fullerTypes[0].Name}(x, …) : e.Enrich()).";
+                $"'{names}' adds data clients rely on. Build it in the handler: " +
+                $"errors.Enrich<{error.Inner.GetType().Name}>(x => new {fullerTypes[0].Name}(x, …)).";
             if (Mode == EnrichmentGuardMode.Throw)
                 throw new InvalidOperationException(message);
             _logger.LogWarning("{Message}", message);

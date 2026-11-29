@@ -9,15 +9,15 @@ using Wolverine.Kafka;
 
 namespace Koto.Messaging.Wolverine;
 
-/// <summary>Однострочная настройка Wolverine по конвенциям Koto.</summary>
+/// <summary>One-line Wolverine setup following Koto conventions.</summary>
 public static class WolverineOptionsExtensions
 {
-    /// <summary>JSON-настройки контрактов шины (web-casing — как в HTTP API).</summary>
+    /// <summary>JSON settings for bus contracts (web casing — the same as in the HTTP API).</summary>
     public static readonly JsonSerializerOptions ContractJson = new(JsonSerializerDefaults.Web);
 
     /// <summary>
-    /// Подписка на интеграционное событие по конвенции: топик — из <c>T.Topic</c>,
-    /// payload — чистый JSON (см. <see cref="PublishIntegrationEvents"/>), обработка inline.
+    /// Subscribes to an integration event by convention: the topic comes from <c>T.Topic</c>,
+    /// the payload is plain JSON (see <see cref="PublishIntegrationEvents"/>), processing is inline.
     /// </summary>
     public static WolverineOptions ListenToIntegrationEvent<T>(this WolverineOptions options)
         where T : IIntegrationEvent
@@ -29,22 +29,22 @@ public static class WolverineOptionsExtensions
     }
 
     /// <summary>
-    /// Kafka-транспорт с авто-созданием топиков, явной consumer group сервиса,
-    /// корреляцией на каждом хендлере и discovery хендлеров в перечисленных сборках
-    /// (Wolverine сам сканирует только entry assembly; классы должны называться
+    /// Kafka transport with topic auto-creation, an explicit consumer group for the service,
+    /// correlation on every handler, and handler discovery in the listed assemblies
+    /// (Wolverine itself scans only the entry assembly; classes must be named
     /// <c>*Handler</c>/<c>*Consumer</c>).
     /// <para>
-    /// Consumer group ОБЯЗАТЕЛЬНА и должна быть уникальна per-service (конвенция:
-    /// имя сервиса): без неё два сервиса могут попасть в одну группу с разными
-    /// подписками — Kafka перестаёт назначать партиции, события молча не доставляются
-    /// (проявляется в multi-host тестах, где entry assembly общая).
-    /// <c>AutoOffsetReset.Earliest</c> — новый сервис дочитывает опубликованное до его старта.
+    /// The consumer group is REQUIRED and must be unique per service (convention:
+    /// the service name): without it two services can end up in the same group with different
+    /// subscriptions — Kafka stops assigning partitions and events are silently not delivered
+    /// (this shows up in multi-host tests, where the entry assembly is shared).
+    /// <c>AutoOffsetReset.Earliest</c> — a new service reads what was published before it started.
     /// </para>
     /// </summary>
-    /// <param name="options">Опции Wolverine.</param>
+    /// <param name="options">The Wolverine options.</param>
     /// <param name="kafkaConnectionString">Kafka bootstrap servers.</param>
-    /// <param name="consumerGroup">Уникальная consumer group сервиса (обычно его имя).</param>
-    /// <param name="handlerAssemblies">Дополнительные сборки с хендлерами (Application и т.п.).</param>
+    /// <param name="consumerGroup">The service's unique consumer group (usually its name).</param>
+    /// <param name="handlerAssemblies">Additional assemblies with handlers (Application etc.).</param>
     public static WolverineOptions UseKotoKafka(
         this WolverineOptions options,
         string kafkaConnectionString,
@@ -66,13 +66,13 @@ public static class WolverineOptionsExtensions
             .AutoProvision();
         options.Policies.AddMiddleware<CorrelationIdMiddleware>();
 
-        // Дефолтная политика ошибок консюмеров. Без неё Wolverine после первого
-        // исключения сразу уводит сообщение в dead letter — а при подписке на несколько
-        // топиков гонка «событие-предпосылка ещё не обработано» является штатной ситуацией:
-        // консюмер бросает, и сообщение должно ПОВТОРИТЬСЯ, а не потеряться.
-        // Быстрые inline-повторы гасят короткие гонки, отложенные — длинные хвосты
-        // (при durable inbox переживают и рестарт), dead letter — только после всех попыток.
-        // Более специфичные политики сервисов (по типу исключения) имеют приоритет.
+        // Default error policy for consumers. Without it Wolverine moves a message to
+        // dead letter right after the first exception — and with subscriptions to several
+        // topics the race "the prerequisite event has not been handled yet" is a normal situation:
+        // the consumer throws, and the message must be RETRIED, not lost.
+        // Fast inline retries absorb short races; delayed ones cover long tails
+        // (with a durable inbox they also survive a restart); dead letter comes only after all attempts.
+        // More specific service policies (by exception type) take precedence.
         options.Policies.OnException<Exception>()
             .RetryWithCooldown(
                 TimeSpan.FromMilliseconds(200), TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(3))
@@ -84,13 +84,13 @@ public static class WolverineOptionsExtensions
     }
 
     /// <summary>
-    /// Конвенционный роутинг исходящих интеграционных событий: каждый неабстрактный
-    /// <see cref="IIntegrationEvent"/> из перечисленных сборок публикуется в Kafka-топик
-    /// из его константы <c>public const string Topic</c>. Тип без константы — ошибка
-    /// на старте (fail fast, а не молчаливо не доставленное событие).
+    /// Convention-based routing of outgoing integration events: every non-abstract
+    /// <see cref="IIntegrationEvent"/> from the listed assemblies is published to the Kafka topic
+    /// taken from its <c>public const string Topic</c> constant. A type without the constant
+    /// fails at startup (instead of becoming a silently undelivered event).
     /// </summary>
-    /// <param name="options">Опции Wolverine.</param>
-    /// <param name="contractAssemblies">Сборки контрактов (обычно проекты Contracts.*).</param>
+    /// <param name="options">The Wolverine options.</param>
+    /// <param name="contractAssemblies">Contract assemblies (usually the Contracts.* projects).</param>
     public static WolverineOptions PublishIntegrationEvents(
         this WolverineOptions options,
         params Assembly[] contractAssemblies)
@@ -109,14 +109,14 @@ public static class WolverineOptionsExtensions
 
                 var topic = IntegrationEventTopics.For(eventType);
 
-                // Startup-only reflection (конвенция «no reflection on hot paths» не нарушена).
+                // Startup-only reflection (the "no reflection on hot paths" convention is not violated).
                 var expression = publishMethod.MakeGenericMethod(eventType).Invoke(options, null)!;
                 var toKafkaTopic = typeof(KafkaTransportExtensions).GetMethod(
                     nameof(KafkaTransportExtensions.ToKafkaTopic))!;
                 var subscriber = toKafkaTopic.Invoke(null, [expression, topic])!;
 
-                // Schema-прозрачная шина: чистый JSON без Wolverine-заголовков —
-                // топик читаем любым инструментом/стеком (тип ↔ топик 1:1).
+                // Schema-transparent bus: plain JSON without Wolverine headers —
+                // the topic is readable by any tool/stack (type ↔ topic 1:1).
                 var publishRawJson = subscriber.GetType().GetMethod("PublishRawJson")!;
                 publishRawJson.Invoke(subscriber, [ContractJson]);
             }

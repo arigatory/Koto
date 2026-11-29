@@ -57,7 +57,7 @@ public Result Cancel(string reason, DateTimeOffset now)          // nothing to r
 - Into `Result<T>` convert implicitly: a `T`, an error record, `other.Errors`. Into `Result`: an error record, `other.Errors`; success is `Result.Ok`.
 - `Result.Combine(Email.Create(a), Name.Create(b))` collects **all** errors and gives a tuple of values. Collections: `Result.Traverse(items, Item.Create)`, `Result.Sequence(results)`, `Result.TraverseAsync(items, CreateAsync, FailureMode.FailFast, ct)`.
 - `result.Errors` is every error; `result.FirstError` is the headline for a log or a test. To pass a failure on: `return result.Errors;`.
-- There is no `Unit` (`Result<Unit>`, `Unit.Value` and `AppResult<Unit>` do not compile).
+- There is no `Unit` (`Result<Unit>`, `Unit.Value` and `AppResult<Unit>` do not compile) and no `Success()` without a value: it is `Result.Ok` / `AppResult.Ok`.
 
 ## 3. Leave the handler
 
@@ -102,10 +102,10 @@ Add to an error only when the handler knows something the domain does not:
 | Verb | On | Use when |
 |---|---|---|
 | `.ForField(nameof(command.Email))` | an error record; `x.Errors`; a `Result` / `Result<T>` | The handler knows which request field caused it. The API camelCases the name |
-| `.Enrich(e => e is MeetupFull full ? new MeetupFullWithAlternative(full, alt.Id) : e.Enrich())` | `x.Errors` | A fuller error with data only the application has |
+| `.Enrich<MeetupFull>(full => new MeetupFullWithAlternative(full, alt.Id))` | `x.Errors` | A fuller error with data only the application has; the other errors pass through as they are |
 | `.WithDetails(("key", value))` | an error record | An optional extra; the record's properties stay the contract |
 
-- Nothing to add → no verb: `return x.Errors;`. `x.Errors.Enrich()` still compiles and means the same.
+- Nothing to add → no verb: `return x.Errors;`. There is no `.Enrich()` without arguments.
 - A fuller error is a record deriving from `EnrichedError` that wraps its cause: `record MeetupFullWithAlternative(MeetupFull Cause, Guid AlternativeMeetupId) : EnrichedError(Cause)`. Give it no other `Error`-typed parameters. Once it exists, every `MeetupFull` must leave through it: `EnrichmentGuard` (Koto.Api.AspNetCore) throws in Development when a bare one reaches the response.
 - Success: `return dto;` (`AppResult<T>`), `return AppResult.Ok;` (`AppResult`).
 - `AppResult` is the final answer: `IsSuccess` / `IsFailure`, `Value`, `Errors`, `FirstError`, `Map`, `Match`, `MatchAsync`. No `Bind` / `Tap` / `Ensure` — build chains on the domain `Result<T>`.
@@ -184,9 +184,9 @@ Full guide with before/after code: `docs/migrations/0.4-to-0.5.md` in the Koto r
 
 ### From 0.5.0-preview.1 to preview.2
 
-1. `Result<Unit>` → `Result`; `AppResult<Unit>` → `AppResult`; `return Unit.Value;` → `return Result.Ok;` (domain) or `return AppResult.Ok;` (handler). `Unit` is an obsolete-as-error type whose message says the same.
+1. `Result<Unit>` → `Result`; `AppResult<Unit>` → `AppResult`; `return Unit.Value;` → `return Result.Ok;` (domain) or `return AppResult.Ok;` (handler). `Result.Success()` → `Result.Ok`, `AppResult.Success()` → `AppResult.Ok`. `Unit` is removed.
 2. `ICommandHandler<TCommand>.HandleAsync` returns `Task<AppResult>`.
-3. `return x.Errors.Enrich();` → `return x.Errors;`; `return new SomeError(...).Enrich();` → `return new SomeError(...);`. Keep `ForField(...)` and `Enrich(map)`.
+3. `return x.Errors.Enrich();` → `return x.Errors;`; `return new SomeError(...).Enrich();` → `return new SomeError(...);`. `x.Errors.Enrich(e => e is X x ? new Fuller(x, …) : e.Enrich())` → `x.Errors.Enrich<X>(x => new Fuller(x, …))`. `new EnrichedError(e) { Field = "f" }` → `e.ForField("f")`; a bare `new EnrichedError(e)` → `EnrichedError.From(e)`. `ForField(...)` is unchanged.
 4. Event-sourced aggregates: `using Koto.Domain;` instead of `using Koto.EventSourcing.Marten;`; remove the `Koto.EventSourcing.Marten` reference from the domain project.
 5. Tests: `AggregateTestFixture` / `ShouldHaveRaisedEvent` / `IAggregateApply` are gone → call the aggregate, then `result.Should().BeFailureWith<TError>()` and `aggregate.Should().HaveRaised<TEvent>()`; `Given.History<T>(events)` for an event-sourced aggregate.
 6. `ServiceHttpClient.ReadResultAsync<Unit>` → `ReadResultAsync` (returns `Result`).

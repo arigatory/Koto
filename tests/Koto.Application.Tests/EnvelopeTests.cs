@@ -68,14 +68,14 @@ public class EnvelopeTests
     [Fact]
     public void Fail_serializes_null_result_without_a_custom_converter()
     {
-        JsonSerializer.Serialize(Envelope.Fail([new Quota(1).Enrich()], Now), Web).Should().Contain("\"result\":null");
+        JsonSerializer.Serialize(Envelope.Fail([EnrichedError.From(new Quota(1))], Now), Web).Should().Contain("\"result\":null");
         typeof(Envelope<>).GetCustomAttributes(typeof(JsonConverterAttribute), inherit: false).Should().BeEmpty();
     }
 
     [Fact]
     public void ToEnvelope_on_failure_has_null_result_for_reference_types()
     {
-        AppResult<Dto>.Failure(new Quota(1).Enrich()).ToEnvelope(Now).Result.Should().BeNull();
+        AppResult<Dto>.Failure(EnrichedError.From(new Quota(1))).ToEnvelope(Now).Result.Should().BeNull();
     }
 
     [Fact]
@@ -108,7 +108,7 @@ public class EnvelopeTests
     public void ToEnvelope_maps_app_results()
     {
         AppResult<int>.Success(3).ToEnvelope(Now, "c").Result.Should().Be(3);
-        AppResult<int>.Failure(new Quota(1).Enrich()).ToEnvelope(Now).Errors.Should().ContainSingle();
+        AppResult<int>.Failure(EnrichedError.From(new Quota(1))).ToEnvelope(Now).Errors.Should().ContainSingle();
     }
 
     [Fact]

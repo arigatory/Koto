@@ -90,7 +90,7 @@ public class PipelineBehaviorTests
     private sealed class FailCmdHandler : ICommandHandler<FailCmd, int>
     {
         public Task<AppResult<int>> HandleAsync(FailCmd cmd, CancellationToken ct = default) =>
-            Task.FromResult(AppResult<int>.Failure(new TestError("test.command.failed", "nope").Enrich()));
+            Task.FromResult(AppResult<int>.Failure(EnrichedError.From(new TestError("test.command.failed", "nope"))));
     }
 
     private sealed record ThrowCmd : ICommand<int>;

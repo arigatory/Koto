@@ -1,9 +1,9 @@
 namespace Koto.Infrastructure.Http;
 
 /// <summary>
-/// Дефолтная реализация: корреляции нет (заголовок не добавляется).
-/// Регистрируется через TryAdd в <c>AddServiceHttpClient</c> — приложение может
-/// подменить своей (например мостом к Koto.Api.AspNetCore CorrelationContext).
+/// Default implementation: no correlation (the header is not added).
+/// Registered through TryAdd in <c>AddServiceHttpClient</c> — the application can
+/// replace it with its own (e.g. a bridge to the Koto.Api.AspNetCore CorrelationContext).
 /// </summary>
 public sealed class NullCorrelationIdAccessor : ICorrelationIdAccessor
 {

@@ -11,7 +11,6 @@ Wolverine + Kafka implementation of Koto messaging abstractions.
 | `IntegrationEventConsumerBase<TEvent>` | Idempotent Kafka consumer base with DLQ routing |
 | `IntegrationCommandConsumerBase<TCommand>` | Kafka command consumer base with structured logging |
 | `CorrelationIdMiddleware` | Propagates Wolverine `Envelope.CorrelationId` via `CorrelationContext` |
-| `IdempotencyMiddleware` | Policy-level deduplication (alternative to the consumer base check) |
 | `IProcessedMessageStore` | Idempotency store abstraction (in-memory default; install [Koto.Messaging.Wolverine.Postgres](https://www.nuget.org/packages/Koto.Messaging.Wolverine.Postgres) for a durable PostgreSQL store in production) |
 
 ## Setup

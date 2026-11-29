@@ -3,17 +3,17 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Koto.Infrastructure.EFCore;
 
-/// <summary>Материализация <see cref="PagedList{T}"/> из EF Core-запросов.</summary>
+/// <summary>Materialization of <see cref="PagedList{T}"/> from EF Core queries.</summary>
 public static class QueryablePagingExtensions
 {
     /// <summary>
-    /// Выполняет COUNT + Skip/Take и возвращает страницу.
-    /// Запрос должен быть упорядочен (<c>OrderBy</c>) — иначе порядок страниц не определён.
+    /// Runs COUNT + Skip/Take and returns the page.
+    /// The query must be ordered (<c>OrderBy</c>) — otherwise the page order is undefined.
     /// </summary>
-    /// <param name="query">Источник (уже с фильтрами и сортировкой).</param>
-    /// <param name="page">Номер страницы, с 1.</param>
-    /// <param name="pageSize">Размер страницы (&gt;= 1).</param>
-    /// <param name="ct">Токен отмены.</param>
+    /// <param name="query">The source (filters and ordering already applied).</param>
+    /// <param name="page">Page number, starting at 1.</param>
+    /// <param name="pageSize">Page size (&gt;= 1).</param>
+    /// <param name="ct">Cancellation token.</param>
     public static async Task<PagedList<T>> ToPagedListAsync<T>(
         this IQueryable<T> query, int page, int pageSize, CancellationToken ct = default)
     {

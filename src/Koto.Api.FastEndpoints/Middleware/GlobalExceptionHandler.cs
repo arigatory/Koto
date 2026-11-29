@@ -46,7 +46,7 @@ public sealed class GlobalExceptionHandler : IExceptionHandler
         _logger.LogError(exception, "Unhandled exception (CorrelationId: {CorrelationId})", correlationId);
 
         var envelope = Envelope.Fail(
-            [new ServerError().Enrich()],
+            [EnrichedError.From(new ServerError())],
             httpContext.GetKotoTimeProvider().GetUtcNow(),
             correlationId);
 

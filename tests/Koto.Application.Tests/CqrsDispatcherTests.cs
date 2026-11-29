@@ -19,7 +19,7 @@ public class CqrsDispatcherTests
         public Task<AppResult> HandleAsync(VoidCmd cmd, CancellationToken ct = default)
         {
             Called = true;
-            return Task.FromResult(AppResult.Success());
+            return Task.FromResult(AppResult.Ok);
         }
     }
 
@@ -32,7 +32,7 @@ public class CqrsDispatcherTests
     private sealed class FailingResultCmdHandler : ICommandHandler<ResultCmd, string>
     {
         public Task<AppResult<string>> HandleAsync(ResultCmd cmd, CancellationToken ct = default) =>
-            Task.FromResult(AppResult<string>.Failure(new TestError("test.dispatcher.failed", "Failed").Enrich()));
+            Task.FromResult(AppResult<string>.Failure(EnrichedError.From(new TestError("test.dispatcher.failed", "Failed"))));
     }
 
     private sealed class TheQueryHandler : IQueryHandler<TheQuery, string>

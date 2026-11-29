@@ -58,7 +58,7 @@ public class ResultWithoutValueAssertionsTests
     [Fact]
     public void App_BeFailureWith_HaveErrors_and_HaveErrorForField_work_without_a_value()
     {
-        AppResult failed = new ErrorList<EnrichedError>([NotFound.Enrich(), Cancelled.ForField("OrderId")]);
+        AppResult failed = new ErrorList<EnrichedError>([EnrichedError.From(NotFound), Cancelled.ForField("OrderId")]);
 
         failed.Should().BeFailureWith("orders.order.not-found")
             .And.HaveErrors("orders.order.not-found", "orders.order.already-cancelled")

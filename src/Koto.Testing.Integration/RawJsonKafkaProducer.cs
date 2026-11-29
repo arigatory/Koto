@@ -5,9 +5,9 @@ using Koto.Application;
 namespace Koto.Testing.Integration;
 
 /// <summary>
-/// Тестовый продюсер schema-прозрачной шины: публикует чистый web-cased JSON
-/// (как <c>PublishIntegrationEvents</c> в проде), топик — из константы <c>Topic</c>
-/// контракта. Симулирует и «настоящие» события, и redelivery.
+/// Test producer for the schema-transparent bus: publishes plain web-cased JSON
+/// (like <c>PublishIntegrationEvents</c> in production); the topic comes from the contract's
+/// <c>Topic</c> constant. Simulates both "real" events and redelivery.
 /// </summary>
 public sealed class RawJsonKafkaProducer(string bootstrapServers) : IDisposable
 {
@@ -16,12 +16,12 @@ public sealed class RawJsonKafkaProducer(string bootstrapServers) : IDisposable
     private readonly IProducer<Null, string> _producer = new ProducerBuilder<Null, string>(
         new ProducerConfig { BootstrapServers = bootstrapServers }).Build();
 
-    /// <summary>Публикует событие в топик из его константы <c>Topic</c>.</summary>
+    /// <summary>Publishes the event to the topic from its <c>Topic</c> constant.</summary>
     public Task PublishAsync<T>(T @event, CancellationToken ct = default)
         where T : IIntegrationEvent =>
         PublishAsync(IntegrationEventTopics.For<T>(), @event, ct);
 
-    /// <summary>Публикует payload в явно указанный топик (для негативных сценариев).</summary>
+    /// <summary>Publishes the payload to an explicitly given topic (for negative scenarios).</summary>
     public async Task PublishAsync<T>(string topic, T @event, CancellationToken ct = default)
     {
         await _producer.ProduceAsync(topic, new Message<Null, string>

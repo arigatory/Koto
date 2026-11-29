@@ -5,18 +5,18 @@ using Wolverine.Postgresql;
 
 namespace Koto.Messaging.Wolverine.Postgres;
 
-/// <summary>Durable outbox по конвенциям Koto (PostgreSQL + EF Core).</summary>
+/// <summary>Durable outbox following Koto conventions (PostgreSQL + EF Core).</summary>
 public static class WolverineOptionsExtensions
 {
     /// <summary>
-    /// Полная настройка durable outbox: конверты в Postgres сервиса, durable-политика
-    /// на всех исходящих, интеграция с EF Core-транзакциями и авто-скрейпинг доменных
-    /// событий из агрегатов при сохранениях внутри Wolverine-хендлеров.
-    /// (Сохранения из обычного кода публикуют события через <c>EfCoreUnitOfWork</c> —
-    /// см. Koto.Infrastructure.EFCore, ADR-022.)
+    /// Full durable outbox setup: envelopes in the service's Postgres, the durable policy
+    /// on all outgoing endpoints, integration with EF Core transactions, and automatic scraping
+    /// of domain events from aggregates on saves inside Wolverine handlers.
+    /// (Saves from ordinary code publish events through <c>EfCoreUnitOfWork</c> —
+    /// see Koto.Infrastructure.EFCore, ADR-022.)
     /// </summary>
-    /// <param name="options">Опции Wolverine.</param>
-    /// <param name="postgresConnectionString">Строка подключения к БД сервиса.</param>
+    /// <param name="options">The Wolverine options.</param>
+    /// <param name="postgresConnectionString">Connection string to the service's database.</param>
     public static WolverineOptions UseKotoDurableOutbox(
         this WolverineOptions options,
         string postgresConnectionString)

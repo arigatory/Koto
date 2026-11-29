@@ -20,12 +20,6 @@ public class ResultWithoutValueTests
     }
 
     [Fact]
-    public void Success_is_the_same_as_Ok()
-    {
-        Result.Success().Should().BeSameAs(Result.Ok);
-    }
-
-    [Fact]
     public void An_error_converts_implicitly_into_a_failure()
     {
         Result result = A;

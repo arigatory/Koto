@@ -46,7 +46,7 @@ public class EnrichmentGuardTests
     [Fact]
     public void Throws_in_throw_mode_when_fuller_type_exists()
     {
-        var act = () => Guard(EnrichmentGuardMode.Throw).Check([new Full(3).Enrich()]);
+        var act = () => Guard(EnrichmentGuardMode.Throw).Check([EnrichedError.From(new Full(3))]);
 
         act.Should().Throw<InvalidOperationException>()
             .WithMessage($"*{nameof(FullWithAlternative)}*")
@@ -74,7 +74,7 @@ public class EnrichmentGuardTests
     {
         var logger = new ListLogger();
 
-        Guard(EnrichmentGuardMode.Warn, logger: logger).Check([new Full(3).Enrich()]);
+        Guard(EnrichmentGuardMode.Warn, logger: logger).Check([EnrichedError.From(new Full(3))]);
 
         logger.Entries.Should().ContainSingle().Which.Level.Should().Be(LogLevel.Warning);
     }
@@ -84,7 +84,7 @@ public class EnrichmentGuardTests
     {
         var logger = new ListLogger();
 
-        Guard(EnrichmentGuardMode.Off, logger: logger).Check([new Full(3).Enrich()]);
+        Guard(EnrichmentGuardMode.Off, logger: logger).Check([EnrichedError.From(new Full(3))]);
 
         logger.Entries.Should().BeEmpty();
     }
@@ -102,7 +102,7 @@ public class EnrichmentGuardTests
     {
         var guard = new EnrichmentGuard(Options.Create(new KotoApiOptions { EnrichmentGuard = EnrichmentGuardMode.Throw }));
 
-        var act = () => guard.Check([new Full(3).Enrich()]);
+        var act = () => guard.Check([EnrichedError.From(new Full(3))]);
 
         act.Should().NotThrow();
     }

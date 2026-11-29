@@ -8,22 +8,22 @@ using Microsoft.Extensions.Options;
 namespace Koto.Testing.Integration;
 
 /// <summary>
-/// Тестовая схема аутентификации: клеймы приходят в заголовках
-/// <c>X-Test-UserId</c> / <c>X-Test-Role</c> — реальный IdP в интеграционных
-/// тестах не поднимается. Регистрация: <see cref="HeaderTestAuthExtensions.AddHeaderTestAuthentication"/>.
+/// Test authentication scheme: claims arrive in the
+/// <c>X-Test-UserId</c> / <c>X-Test-Role</c> headers — no real IdP is started in integration
+/// tests. Registration: <see cref="HeaderTestAuthExtensions.AddHeaderTestAuthentication"/>.
 /// </summary>
 public sealed class HeaderTestAuthHandler(
     IOptionsMonitor<AuthenticationSchemeOptions> options,
     ILoggerFactory logger,
     UrlEncoder encoder) : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
 {
-    /// <summary>Имя схемы аутентификации.</summary>
+    /// <summary>The authentication scheme name.</summary>
     public const string SchemeName = "Test";
 
-    /// <summary>Заголовок с id пользователя (Guid).</summary>
+    /// <summary>Header with the user id (Guid).</summary>
     public const string UserIdHeader = "X-Test-UserId";
 
-    /// <summary>Заголовок с ролью (опционально).</summary>
+    /// <summary>Header with the role (optional).</summary>
     public const string RoleHeader = "X-Test-Role";
 
     /// <inheritdoc />
@@ -45,13 +45,13 @@ public sealed class HeaderTestAuthHandler(
     }
 }
 
-/// <summary>Регистрация тестовой схемы и хелперы клиента.</summary>
+/// <summary>Registration of the test scheme and client helpers.</summary>
 public static class HeaderTestAuthExtensions
 {
     /// <summary>
-    /// Подменяет аутентификацию хоста тестовой схемой (вызывать в
-    /// <c>WithWebHostBuilder(b =&gt; b.ConfigureServices(...))</c>): схема регистрируется
-    /// и назначается дефолтной поверх настроек продакшен-кода.
+    /// Replaces the host's authentication with the test scheme (call it in
+    /// <c>WithWebHostBuilder(b =&gt; b.ConfigureServices(...))</c>): the scheme is registered
+    /// and made the default on top of the production code's settings.
     /// </summary>
     public static IServiceCollection AddHeaderTestAuthentication(this IServiceCollection services)
     {
@@ -66,7 +66,7 @@ public static class HeaderTestAuthExtensions
         return services;
     }
 
-    /// <summary>Проставляет клиенту тестового пользователя (и опционально роль).</summary>
+    /// <summary>Sets the test user (and optionally a role) on the client.</summary>
     public static HttpClient WithTestUser(this HttpClient client, Guid userId, string? role = null)
     {
         client.DefaultRequestHeaders.Remove(HeaderTestAuthHandler.UserIdHeader);

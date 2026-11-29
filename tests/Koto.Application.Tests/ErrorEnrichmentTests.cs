@@ -20,26 +20,64 @@ public class ErrorEnrichmentTests
         enriched[0].Inner.Should().BeSameAs(A);
     }
 
+    private sealed record MeetupFull(int Capacity) : Error("test.meetup.full", "The meetup is full.");
+
+    private sealed record MeetupFullWithAlternative(MeetupFull Cause, Guid AlternativeMeetupId) : EnrichedError(Cause);
+
     [Fact]
-    public void Enrich_wraps_plain_errors_and_leaves_already_enriched_untouched()
+    public void From_wraps_a_plain_error_without_additions()
     {
-        var already = new EnrichedError(A) { Field = "X" };
-        var list = new ErrorList<Error>([already, B]);
+        var enriched = EnrichedError.From(A);
 
-        var enriched = list.Enrich();
-
-        enriched[0].Should().BeSameAs(already);
-        enriched[1].Inner.Should().BeSameAs(B);
+        enriched.Inner.Should().BeSameAs(A);
+        enriched.Field.Should().BeNull();
+        enriched.Details.Should().BeEmpty();
     }
 
     [Fact]
-    public void Enrich_with_map_applies_mapping()
+    public void From_returns_an_already_enriched_error_as_it_is_keeping_its_type()
     {
-        var list = new ErrorList<Error>([A]);
+        var bound = A.ForField("X");
+        var fuller = new MeetupFullWithAlternative(new MeetupFull(8), Guid.NewGuid());
 
-        var enriched = list.Enrich(e => e.WithDetails(("k", 1)));
+        EnrichedError.From(bound).Should().BeSameAs(bound);
+        EnrichedError.From(fuller).Should().BeSameAs(fuller);
+    }
 
-        enriched[0].Details["k"].Should().Be(1);
+    [Fact]
+    public void Enrich_replaces_the_named_error_with_the_fuller_one_and_passes_the_rest_on()
+    {
+        var alternative = Guid.NewGuid();
+        var bound = B.ForField("seat");
+        var errors = new ErrorList<Error>([new MeetupFull(8), A, bound]);
+
+        var enriched = errors.Enrich<MeetupFull>(full => new MeetupFullWithAlternative(full, alternative));
+
+        enriched[0].Should().BeOfType<MeetupFullWithAlternative>().Which.AlternativeMeetupId.Should().Be(alternative);
+        enriched[1].Inner.Should().BeSameAs(A);
+        enriched[2].Should().BeSameAs(bound);
+    }
+
+    [Fact]
+    public void Enrich_infers_the_error_type_from_the_lambda_and_is_a_handler_answer()
+    {
+        var joined = Result.Failure(new MeetupFull(8));
+        var alternative = Guid.NewGuid();
+
+        AppResult answer = joined.Errors.Enrich((MeetupFull full) => new MeetupFullWithAlternative(full, alternative));
+
+        answer.FirstError.Should().BeOfType<MeetupFullWithAlternative>();
+        ErrorDetails.Of(answer.FirstError).Should().Contain("capacity", 8).And.Contain("alternativeMeetupId", alternative);
+    }
+
+    [Fact]
+    public void Enrich_leaves_a_list_without_that_error_unchanged()
+    {
+        var errors = new ErrorList<Error>([A, B]);
+
+        var enriched = errors.Enrich<MeetupFull>(full => new MeetupFullWithAlternative(full, Guid.NewGuid()));
+
+        enriched.Select(e => e.Inner).Should().ContainInOrder(A, B);
     }
 
     [Fact]
@@ -55,7 +93,7 @@ public class ErrorEnrichmentTests
     [Fact]
     public void ForField_on_already_enriched_replaces_field()
     {
-        var enriched = new EnrichedError(A) { Field = "old" }.ForField("new");
+        var enriched = A.ForField("old").ForField("new");
 
         enriched.Field.Should().Be("new");
         enriched.Inner.Should().BeSameAs(A);

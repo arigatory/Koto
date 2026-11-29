@@ -45,7 +45,7 @@ public sealed class NonTransactionalCommandTests
 
         var result = await behavior.HandleAsync(
             new CounterCommand(),
-            () => Task.FromResult(AppResult<int>.Failure(new TestError("test.otp.invalid", "bad code").Enrich())),
+            () => Task.FromResult(AppResult<int>.Failure(EnrichedError.From(new TestError("test.otp.invalid", "bad code")))),
             default);
 
         result.IsFailure.Should().BeTrue();

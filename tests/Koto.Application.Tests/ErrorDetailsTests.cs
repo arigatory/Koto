@@ -71,7 +71,7 @@ public class ErrorDetailsTests
     [Fact]
     public void Enriched_wrapper_without_properties_exposes_inner_properties()
     {
-        var details = ErrorDetails.Of(new EnrichedError(new Quota(5)) { Field = "items" });
+        var details = ErrorDetails.Of(new Quota(5).ForField("items"));
 
         details.Should().HaveCount(1);
         details["maxItems"].Should().Be(5);
@@ -80,10 +80,7 @@ public class ErrorDetailsTests
     [Fact]
     public void Explicit_details_override_properties()
     {
-        var enriched = new EnrichedError(new Quota(5))
-        {
-            Details = new Dictionary<string, object?> { ["maxItems"] = 7, ["extra"] = true },
-        };
+        var enriched = new Quota(5).WithDetails(("maxItems", 7), ("extra", true));
 
         var details = ErrorDetails.Of(enriched);
 

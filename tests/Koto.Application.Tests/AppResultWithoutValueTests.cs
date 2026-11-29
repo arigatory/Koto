@@ -8,8 +8,8 @@ public class AppResultWithoutValueTests
 {
     private static readonly Error A = new TestError("test.app.a", "A");
     private static readonly Error B = new TestError("test.app.b", "B");
-    private static readonly EnrichedError EA = A.Enrich();
-    private static readonly EnrichedError EB = B.Enrich();
+    private static readonly EnrichedError EA = EnrichedError.From(A);
+    private static readonly EnrichedError EB = EnrichedError.From(B);
 
     [Fact]
     public void Ok_is_a_success_without_errors()
@@ -19,7 +19,6 @@ public class AppResultWithoutValueTests
         result.IsSuccess.Should().BeTrue();
         result.IsFailure.Should().BeFalse();
         result.Errors.Should().BeEmpty();
-        AppResult.Success().Should().BeSameAs(AppResult.Ok);
     }
 
     [Fact]
@@ -82,14 +81,6 @@ public class AppResultWithoutValueTests
         AppResult result = domain;
 
         result.FirstError.Field.Should().Be("email");
-        result.FirstError.Inner.Should().BeSameAs(A);
-    }
-
-    [Fact]
-    public void Enrich_is_still_available_as_the_explicit_form()
-    {
-        AppResult result = Result.Failure(A).Enrich();
-
         result.FirstError.Inner.Should().BeSameAs(A);
     }
 

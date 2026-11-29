@@ -44,10 +44,10 @@ public abstract class KotoDbContext : DbContext
     }
 
     /// <summary>
-    /// Pre-convention регистрация конвертеров для ВСЕХ StronglyTypedId-типов из сборок
-    /// доменных сущностей контекста. Без этого EF discovery принимает не-ключевые ссылки
-    /// (например <c>Order.CustomerId</c>) за навигации к сущностям — finalizing-конвенция
-    /// срабатывает слишком поздно (ревизия ADR-023).
+    /// Pre-convention registration of converters for ALL StronglyTypedId types from the
+    /// assemblies of the context's domain entities. Without it EF discovery mistakes non-key
+    /// references (e.g. <c>Order.CustomerId</c>) for navigations to entities — the finalizing
+    /// convention runs too late (ADR-023 revision).
     /// </summary>
     private void RegisterStronglyTypedIdConversions(ModelConfigurationBuilder configurationBuilder)
     {

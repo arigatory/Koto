@@ -13,6 +13,8 @@ Open-source набор NuGet-пакетов для DDD, CQRS, Event Sourcing и 
   (CI запускает с `--check`). Меняешь счастливый путь — сначала меняй пример.
 - Релиз: bump `<Version>` в `src/Directory.Build.props` → тег `vX.Y.Z` → push → CI `publish.yml` пакует (версия из тега) и пушит все пакеты на nuget.org
   через Trusted Publishing (OIDC + `NuGet/login`, политика на nuget.org для `arigatory/Koto` + `publish.yml`, глоб `Koto.*`); API-ключей с истекающим сроком нет.
+- **Ничего лишнего:** до 1.0 совместимость не держим — никаких синонимов, `[Obsolete]`-заглушек и форвардеров.
+  Устаревшее удаляется в том же изменении; второй способ сделать то же самое — повод удалить один из них.
 - Breaking changes: руководство для потребителей `docs/migrations/<from>-to-<to>.md` (англ., код до/после), на него ссылаются
   README затронутых пакетов («Upgrading from …») и `PackageReleaseNotes` в `src/Directory.Build.props`; `PLAN.md` — русская история релизов.
 - Шаблоны (`Koto.Templates`, Phase 5) — НЕ начаты; новые сервисы скаффолдятся вручную по `samples/Shop`.
@@ -55,9 +57,9 @@ Open-source набор NuGet-пакетов для DDD, CQRS, Event Sourcing и 
 ### Result, Error, AppResult, Envelope (v0.5, ADR-026, ADR-027)
 - Три слоя: домен возвращает `Result` / `Result<T>` (ошибки `Error`), хендлеры — `AppResult` / `AppResult<T>`
   (ошибки `EnrichedError`), API отдаёт `Envelope<T>` `{ success, result, errors[{code,message,field,details}], correlationId, timestamp }`.
-- Операция без значения — `Result`, заканчивается `return Result.Ok;`. Типа `Unit` нет (`[Obsolete(error: true)]`).
+- Операция без значения — `Result`, заканчивается `return Result.Ok;`. Типа `Unit` нет.
 - Доменный исход входит в `AppResult` неявно: `return new OrderNotFound(id);`, `return x.Errors;`,
-  `return order.Cancel(reason, now);`. `ForField("email")` / `Enrich(map)` — только когда хендлеру есть что добавить.
+  `return order.Cancel(reason, now);`. `ForField("email")` / `Enrich<MeetupFull>(full => …)` — только когда хендлеру есть что добавить.
 - `Error` **абстрактный**: каждая ошибка — record из каталога (`sealed record OtpExpired(DateTimeOffset At) : Error("identity.otp.expired", "…")`),
   свойства record = гарантированные `details`. Код ≥3 kebab-case сегментов, валидируется при создании.
   Общие: `new Errors.General.NotFound("order", id)`, `ValueIsRequired()`, `InvalidLength(min, max)`.

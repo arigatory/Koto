@@ -23,7 +23,7 @@ dotnet add package Koto.Application
 | `IUnitOfWork` / `IRepository<TAgg, TId>` | Persistence ports implemented by infrastructure |
 | `AppResult` / `AppResult<T>` | What a handler returns: success (with a value) or an `ErrorList<EnrichedError>`. Domain errors and results convert implicitly |
 | `EnrichedError` | A domain `Error` plus request context: `Field` and optional `Details`; keeps the original as `Inner` |
-| `ErrorEnrichment` | What a handler can add to an error: `ForField`, `Enrich(map)`, `WithDetails` |
+| `ErrorEnrichment` | What a handler can add to an error: `ForField`, `Enrich<TError>`, `WithDetails` |
 | `ErrorDetails` | Flattens an error's record properties into wire `details` |
 | `Envelope<T>` / `EnvelopeError` | The one response shape for every transport |
 | `IIntegrationEvent` / `IntegrationEvent` / `IIntegrationCommand` | Cross-service contracts |
@@ -97,9 +97,7 @@ if (lines.IsFailure) return lines.Errors.ForField(nameof(command.Lines));
 // a fuller error with data only the application has
 var joined = meetup.Join(user.Id);
 if (joined.IsFailure)
-    return joined.Errors.Enrich(error => error is MeetupFull full
-        ? new MeetupFullWithAlternative(full, alternative.Id)
-        : error.Enrich());
+    return joined.Errors.Enrich<MeetupFull>(full => new MeetupFullWithAlternative(full, alternative.Id));
 ```
 
 A fuller error is a record deriving from `EnrichedError` that wraps the domain error and adds its own

@@ -147,7 +147,7 @@ public sealed class ServiceHttpClientTests
         var body = """{"success":false,"result":null,"errors":[{"code":"identity.otp.too-many-attempts","message":"m","field":"code","details":{"retryAfterSeconds":42}}],"correlationId":null,"timestamp":"2026-11-08T02:11:03+00:00"}""";
 
         var result = await client.ReadAsync(Json(HttpStatusCode.UnprocessableEntity, body));
-        var enriched = result.FirstError.Enrich();
+        var enriched = EnrichedError.From(result.FirstError);
 
         enriched.Should().BeOfType<RemoteError>();
         enriched.Field.Should().Be("code");

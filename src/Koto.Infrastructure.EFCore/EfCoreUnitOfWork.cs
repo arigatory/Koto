@@ -71,13 +71,13 @@ public class EfCoreUnitOfWork<TContext> : IUnitOfWork
 
         if (_transaction is null)
         {
-            // Конверты сообщений и изменения сущностей сохраняются одной транзакцией,
-            // затем сообщения отправляются.
+            // Message envelopes and entity changes are saved in one transaction,
+            // then the messages are sent.
             await outbox.SaveChangesAndFlushMessagesAsync(ct).ConfigureAwait(false);
             return;
         }
 
-        // Явная транзакция: конверты пишутся тем же SaveChanges, отправка — после коммита.
+        // Explicit transaction: envelopes are written by the same SaveChanges; sending happens after the commit.
         await _context.SaveChangesAsync(ct).ConfigureAwait(false);
         await CommitTransactionIfAnyAsync(ct).ConfigureAwait(false);
         await outbox.FlushOutgoingMessagesAsync().ConfigureAwait(false);

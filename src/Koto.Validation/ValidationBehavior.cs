@@ -47,11 +47,10 @@ public sealed class ValidationBehavior<TRequest, TResponse> : IPipelineBehavior<
     private static EnrichedError ToError(ValidationFailure failure)
     {
         var field = string.IsNullOrEmpty(failure.PropertyName) ? null : failure.PropertyName;
-        var error = failure.CustomState is Error domainError
-            ? domainError.Enrich()
-            : new ValidationRuleFailed(
+        var error = EnrichedError.From(failure.CustomState as Error
+            ?? new ValidationRuleFailed(
                 string.IsNullOrEmpty(failure.ErrorCode) ? "unknown" : failure.ErrorCode,
-                failure.ErrorMessage).Enrich();
+                failure.ErrorMessage));
         return error.Field is null && field is not null ? error with { Field = field } : error;
     }
 }

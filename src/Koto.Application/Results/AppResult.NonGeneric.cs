@@ -15,7 +15,7 @@ namespace Koto.Application;
 ///     return order.Cancel(command.Reason);
 /// }
 /// </code>
-/// Use <c>ForField</c> / <c>Enrich(map)</c> when the handler has something to add to an error.
+/// Use <c>ForField</c> or <c>Enrich&lt;TError&gt;</c> when the handler has something to add to an error.
 /// </summary>
 public sealed class AppResult : IResultBase, IAppResultFactory<AppResult>
 {
@@ -41,9 +41,6 @@ public sealed class AppResult : IResultBase, IAppResultFactory<AppResult>
     public ErrorList<EnrichedError> Errors => _errors;
 
     IReadOnlyList<Error> IResultBase.Errors => _errors;
-
-    /// <summary>The successful result; the same instance as <see cref="Ok"/>.</summary>
-    public static AppResult Success() => Ok;
 
     /// <summary>Creates a failed result wrapping <paramref name="error"/>.</summary>
     /// <exception cref="ArgumentNullException"><paramref name="error"/> is <c>null</c>.</exception>
@@ -80,16 +77,16 @@ public sealed class AppResult : IResultBase, IAppResultFactory<AppResult>
     public static implicit operator AppResult(ErrorList<EnrichedError> errors) => Failure(errors);
 
     /// <summary>Implicitly wraps a domain error in a failed result, without additions (<c>return new OrderNotFound(id);</c>).</summary>
-    public static implicit operator AppResult(Error error) => Failure(error.Enrich());
+    public static implicit operator AppResult(Error error) => Failure(EnrichedError.From(error));
 
     /// <summary>Implicitly wraps a non-empty domain error list in a failed result, without additions (<c>return order.Errors;</c>).</summary>
-    public static implicit operator AppResult(ErrorList<Error> errors) => Failure(errors.Enrich());
+    public static implicit operator AppResult(ErrorList<Error> errors) => Failure(errors.Select(EnrichedError.From));
 
     /// <summary>Implicitly converts a domain outcome: success stays success, every error is kept (<c>return order.Cancel(reason);</c>).</summary>
     public static implicit operator AppResult(Result result)
     {
         ArgumentNullException.ThrowIfNull(result);
-        return result.IsSuccess ? Ok : Failure(result.Errors.Enrich());
+        return result.IsSuccess ? Ok : Failure(result.Errors.Select(EnrichedError.From));
     }
 
     /// <summary>Projects the result to a single value by providing handlers for both cases.</summary>

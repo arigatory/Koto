@@ -6,6 +6,8 @@ namespace Koto.Application;
 /// An <see cref="Error"/> enriched by the application layer with request context: the
 /// <see cref="Field"/> it relates to and optional <see cref="Details"/>. The original error stays
 /// available as <see cref="Inner"/>; <see cref="Error.Code"/> and <see cref="Error.Message"/> are copied from it.
+/// Handlers rarely name this type: a domain error converts implicitly into <see cref="AppResult{T}"/>,
+/// and <c>ForField</c> / <c>WithDetails</c> return it. <see cref="From"/> wraps an error by hand.
 /// <para>
 /// Guaranteed data belongs in record properties, not in <see cref="Details"/>: derive a record to add
 /// typed data on top of a domain error —
@@ -19,9 +21,12 @@ public record EnrichedError : Error
 
     private readonly IReadOnlyDictionary<string, object?> _details = NoDetails;
 
-    /// <summary>Wraps <paramref name="inner"/>. Wrapping an already enriched error keeps its field and details instead of nesting.</summary>
+    /// <summary>
+    /// For records that derive from this one: wraps the cause. A cause that is already enriched keeps
+    /// its field and details instead of nesting.
+    /// </summary>
     /// <exception cref="ArgumentNullException"><paramref name="inner"/> is <c>null</c>.</exception>
-    public EnrichedError(Error inner) : base(Unwrap(inner).Code, inner.Message)
+    protected EnrichedError(Error inner) : base(Unwrap(inner).Code, inner.Message)
     {
         if (inner is EnrichedError enriched)
         {
@@ -33,6 +38,17 @@ public record EnrichedError : Error
         {
             Inner = inner;
         }
+    }
+
+    /// <summary>
+    /// <paramref name="error"/> as an enriched error: the same instance when it already is one (a fuller
+    /// typed error keeps its type), otherwise a wrapper without additions.
+    /// </summary>
+    /// <exception cref="ArgumentNullException"><paramref name="error"/> is <c>null</c>.</exception>
+    public static EnrichedError From(Error error)
+    {
+        ArgumentNullException.ThrowIfNull(error);
+        return error as EnrichedError ?? new EnrichedError(error);
     }
 
     /// <summary>The original error this one enriches (never an <see cref="EnrichedError"/> itself).</summary>

@@ -108,7 +108,7 @@ public class EnvelopeEndpointTests
     {
         var dispatcher = Substitute.For<ICqrsDispatcher>();
         dispatcher.SendAsync<string>(Arg.Any<App.ICommand<string>>(), Arg.Any<CancellationToken>())
-            .Returns(AppResult<string>.Failure(new TestError("things.thing.not-found", "nope").Enrich()));
+            .Returns(AppResult<string>.Failure(EnrichedError.From(new TestError("things.thing.not-found", "nope"))));
         using var host = await StartAsync(dispatcher);
         var client = host.GetTestClient();
 
@@ -125,7 +125,7 @@ public class EnvelopeEndpointTests
     public async Task Void_command_success_returns_200_envelope_with_null_result()
     {
         var dispatcher = Substitute.For<ICqrsDispatcher>();
-        dispatcher.SendAsync(Arg.Any<App.ICommand>(), Arg.Any<CancellationToken>()).Returns(AppResult.Success());
+        dispatcher.SendAsync(Arg.Any<App.ICommand>(), Arg.Any<CancellationToken>()).Returns(AppResult.Ok);
         using var host = await StartAsync(dispatcher);
         var client = host.GetTestClient();
 

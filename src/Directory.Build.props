@@ -12,7 +12,7 @@
     <RepositoryUrl>https://github.com/arigatory/Koto</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageTags>ddd;cqrs;domain;microservices;dotnet</PackageTags>
-    <PackageReleaseNotes>0.5.0-preview.2 — a shorter happy path (ADR-027): Result / AppResult without Unit, domain errors and results convert into AppResult implicitly, EventSourcedAggregateRoot lives in Koto.Domain; Koto.Testing gets typed error assertions, event assertions on the aggregate, Layers checks and DomainMap. Breaking for 0.4 and 0.5.0-preview.1 consumers; migration guide: https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md</PackageReleaseNotes>
+    <PackageReleaseNotes>0.5.0-preview.2 — a shorter happy path (ADR-027): Result / AppResult without Unit, domain errors and results convert into AppResult implicitly, EventSourcedAggregateRoot lives in Koto.Domain; Koto.Testing gets typed error assertions, event assertions on the aggregate, Layers checks and DomainMap. Nothing old is kept as a synonym: Unit, Result.Success(), AppResult.Success() and the no-argument Enrich() are removed, Enrich(map) became Enrich&lt;TError&gt;(fuller). Breaking for 0.4 and 0.5.0-preview.1 consumers; migration guide: https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md</PackageReleaseNotes>
 
     <!-- XML docs for IntelliSense -->
     <GenerateDocumentationFile>true</GenerateDocumentationFile>

@@ -11,7 +11,7 @@ public sealed record RemoteFailure(string Code, string Message) : Error(Code, Me
 /// <summary>
 /// An error returned by another Koto service inside its <see cref="Envelope{T}"/>, already enriched:
 /// the remote <c>field</c> and <c>details</c> travel as <see cref="EnrichedError.Field"/> and
-/// <see cref="EnrichedError.Details"/>, so <c>Enrich()</c> passes them through unchanged and the inner
+/// <see cref="EnrichedError.Details"/>, so they reach the caller's response unchanged and the inner
 /// <see cref="RemoteFailure"/> keeps the remote code. A remote code that does not follow
 /// <see cref="ErrorCode.Pattern"/> becomes <c>general.remote.unknown-error</c> with the original code in
 /// <c>details.remoteCode</c>.
