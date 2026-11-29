@@ -1,0 +1,73 @@
+src/Koto.Application/HandlerRegistrationValidator.cs
+  s_dd29e5ddaae7e7::t_f295607ba65b36 1-2,5-8,32-34,40-71
+  s_dd29e5ddaae7e7::t_f6deaa14d538fb 72
+src/Koto.Application/Koto.Application.csproj
+  s_dd29e5ddaae7e7::t_f295607ba65b36 21
+src/Koto.EventSourcing.Marten/IEventSourcedRepository.cs
+  s_dd29e5ddaae7e7::t_391866c953f9ca 1-2,29
+src/Koto.Domain/Koto.Domain.csproj
+  s_dd29e5ddaae7e7::t_391866c953f9ca 6
+src/Koto.Domain/EventSourcedAggregateRoot.cs
+  s_dd29e5ddaae7e7::t_391866c953f9ca 1-53
+src/Koto.Domain/IEventSourcedAggregate.cs
+  s_dd29e5ddaae7e7::t_391866c953f9ca 1-14
+tests/Fixtures/LeakyDomain/Domain/Shipment.cs
+  s_dd29e5ddaae7e7::t_fe959b66b0f441 1-10
+tests/Koto.Testing.Tests/LayersTests.cs
+  s_dd29e5ddaae7e7::t_52e03d023796c9 1-168
+tests/Fixtures/PureDomain/Orders/Order.cs
+  s_dd29e5ddaae7e7::t_fe959b66b0f441 1-32
+tests/Fixtures/PureDomain/PureDomain.csproj
+  s_dd29e5ddaae7e7::t_fe959b66b0f441 1-13
+Koto.slnx
+  s_dd29e5ddaae7e7::t_fe959b66b0f441 18-21
+src/Koto.EventSourcing.Marten/Koto.EventSourcing.Marten.csproj
+  s_dd29e5ddaae7e7::t_391866c953f9ca 6
+tests/Fixtures/LeakyDomain/Domain/Customer.cs
+  s_dd29e5ddaae7e7::t_fe959b66b0f441 1-20
+tests/Koto.Testing.Tests/Koto.Testing.Tests.csproj
+  s_dd29e5ddaae7e7::t_fe959b66b0f441 25-26
+src/Koto.Application/Pipeline/TransactionBehaviorStartupCheck.cs
+  s_dd29e5ddaae7e7::t_f295607ba65b36 1-28
+tests/Fixtures/LeakyDomain/Persistence/ShipmentRow.cs
+  s_dd29e5ddaae7e7::t_fe959b66b0f441 1-6
+tests/Fixtures/PureDomain/Accounts/Account.cs
+  s_dd29e5ddaae7e7::t_fe959b66b0f441 1-49
+src/Koto.Testing/Architecture/Layers.cs
+  s_dd29e5ddaae7e7::t_1933dbea90e118 1-276
+tests/Koto.Application.Tests/TransactionBehaviorStartupCheckTests.cs
+  s_dd29e5ddaae7e7::t_dea52861752272 1-75
+src/Koto.Application/ServiceCollectionExtensions.cs
+  s_dd29e5ddaae7e7::t_f295607ba65b36 4,19-21,50,76,83,102-105,123,125-126
+tests/Koto.Application.Tests/HandlerValidationTests.cs
+  s_dd29e5ddaae7e7::t_dea52861752272 26-42,46-63,65
+  s_dd29e5ddaae7e7::t_d9fb8028c3a394 64
+tests/Fixtures/LeakyDomain/Clean/Money.cs
+  s_dd29e5ddaae7e7::t_fe959b66b0f441 1-20
+tests/Fixtures/LeakyDomain/LeakyDomain.csproj
+  s_dd29e5ddaae7e7::t_fe959b66b0f441 1-14
+tests/Koto.Domain.Tests/EventSourcedAggregateRootTests.cs
+  s_dd29e5ddaae7e7::t_391866c953f9ca 1-115
+src/Koto.EventSourcing.Marten/MartenUnitOfWork.cs
+  s_dd29e5ddaae7e7::t_391866c953f9ca 8-10,16,19,27,32-34,36-37,52
+adr/ADR-007-marten-for-event-sourcing.md
+  s_dd29e5ddaae7e7::t_f4dfcf421e29e9 171-193
+adr/ADR-015-archunit-fitness-functions.md
+  s_dd29e5ddaae7e7::t_fcc145bba9ab6e 166-208
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c6502e6b6c24f98d7105ffa4c5d5717f96b63cdf",
+  "prompts": {},
+  "sessions": {
+    "s_dd29e5ddaae7e7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6f5e616a-606a-48de-9593-3b4010c2a40b",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
