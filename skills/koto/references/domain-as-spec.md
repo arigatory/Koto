@@ -80,7 +80,7 @@ Write every aggregate to this recipe:
 | A number a rule uses | A public constant or `static readonly` field with a `<summary>` — never a literal inside the rule |
 | An operation that returns nothing | `public Result Cancel(...)`, ends with `return Result.Ok;` |
 | An operation that returns something | `public Result<T> …`, ends with `return value;` |
-| Creation | A private constructor and a static factory named by the business verb. `Result<Order> Place(...)` when it can refuse; the aggregate itself when it cannot: `Customer Register(Email email)` |
+| Creation | A private constructor and a static factory named by the business verb. `Result<Order> Place(...)`, `Result<Customer> Register(Email email)` when it can refuse; the aggregate itself when it cannot |
 | Time | A `DateTimeOffset now` parameter. The model never reads the clock |
 | What happened | `AddDomainEvent(new <PastTense>DomainEvent(...))` after the state changed |
 | State | `{ get; }` or `{ get; private set; }`. Nothing outside the aggregate changes it |

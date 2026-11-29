@@ -1,4 +1,4 @@
-# Errors, results and the envelope (Koto 0.5.0-preview.2)
+# Errors, results and the envelope (Koto 0.5.0-preview.4)
 
 One failure travels as a value from the aggregate to the client. Three layers, one shape on the wire.
 
@@ -121,7 +121,7 @@ public sealed class RegisterCustomerValidator : AbstractValidator<RegisterCustom
 }
 ```
 
-`ValidationBehavior` stops before the handler and returns one error per failure, bound to its field: a `MustBeValueObject` failure keeps the domain record (`shop.email.required`) with its properties as `details`; a plain FluentValidation rule becomes `validation.rule.failed` with `details.rule`. The validator's type argument is the **command**; a validator for another type is never run. Only `MustBeValueObject` and `ListMustContainNumberOfItems` exist.
+`ValidationBehavior` stops before the handler and returns one error per failure, bound to its field: a value the factory refuses keeps the domain record (`shop.email.malformed`) with its properties as `details`; a value the request left out is `general.value.is-required` (the factory is not asked); a plain FluentValidation rule becomes `validation.rule.failed` with `details.rule`. `RuleFor(x => x.Phone).MustBeValueObjectOrNull(Phone.Create)` is the rule for a value that may be absent. The validator's type argument is the **command**; a validator for another type is never run. Only `MustBeValueObject`, `MustBeValueObjectOrNull` and `ListMustContainNumberOfItems` exist.
 
 ## 5. On the wire: `Envelope<T>`
 
@@ -176,11 +176,17 @@ result.Should().BeFailureWith<OrderNotFound>().Which.OrderId.Should().Be(unknown
 appResult.Should().HaveErrorForField("email");   // case-insensitive: the handler wrote nameof(command.Email), the wire says "email"
 ```
 
-`using Koto.Testing.Assertions;` (plus `using AwesomeAssertions;` for plain values). Also `BeSuccess()`, `HaveValue(x)`, `HaveError<TError>()` (any error, not only the first), and by code where the code itself is the contract: `BeFailureWith("shop.email.required")`, `HaveErrors("a", "b")`. Built on AwesomeAssertions — never add FluentAssertions v8+.
+`using Koto.Testing.Assertions;` (plus `using AwesomeAssertions;` for plain values). Also `BeSuccess()`, `HaveValue(x)`, `HaveError<TError>()` (any error, not only the first), and by code where the code itself is the contract: `BeFailureWith("shop.email.malformed")`, `HaveErrors("a", "b")`. Built on AwesomeAssertions — never add FluentAssertions v8+.
 
 ## Migration
 
 Full guide with before/after code: `docs/migrations/0.4-to-0.5.md` in the Koto repo.
+
+### From 0.5.0-preview.3 to preview.4
+
+1. A value object's factory parses and has no "required" error: `Create(string? value)` that starts with `return new EmailIsRequired();` (or `Errors.General.ValueIsRequired`) → `Create(string value)` with the rules about the value only; delete the record. An empty string is refused by the next rule (`EmailIsMalformed`).
+2. `MustBeValueObject` reports a missing value (`null`) as `general.value.is-required`, bound to the field, without calling the factory. Clients that matched the value object's own "required" code switch to `general.value.is-required`.
+3. A value that may be absent: `RuleFor(x => x.Phone).MustBeValueObjectOrNull(Phone.Create)` (`.When(x => x.Phone is not null)` still works). `RuleFor(x => x.Phone!)` no longer needs the `!`.
 
 ### From 0.5.0-preview.2 to preview.3
 

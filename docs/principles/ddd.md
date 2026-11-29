@@ -13,8 +13,8 @@
 - Ссылки между агрегатами — только через ID, не через объекты.
 
 ```csharp
-// Правильно: изменение через метод агрегата
-order.AddItem(productId, quantity);
+// Правильно: изменение через метод агрегата, его ответ — ответ хендлера
+return order.AddItem(productId, quantity);
 
 // Неправильно: прямое изменение внутренней коллекции
 order.Items.Add(new OrderItem(...));
@@ -135,11 +135,13 @@ public sealed class Order : AggregateRoot<OrderId>
     private Order() { }                                  // для EF/ORM
     private Order(OrderId id, CustomerId customer) : base(id) { /* ... */ }
 
-    public static Result<Order> Create(CustomerId customer) => /* валидация → */ new Order(OrderId.New(), customer);
+    public static Result<Order> Place(CustomerId customer, …) => /* правила → */ new Order(OrderId.New(), customer);
 }
 ```
 
-- **EF Core:** параметрless `protected` ctor + backing fields материализуют агрегат при чтении — публичный сеттер `Id` не нужен.
+Фабрика агрегата названа бизнес-глаголом (`Place`, `Register`), `Create` — у value object (см. `naming.md`).
+
+- **EF Core:** конструктор без параметров (`private` в `sealed`-классе) + backing fields материализуют агрегат при чтении — публичный сеттер `Id` не нужен.
 - **Тесты:** строьте агрегаты тем же фабричным методом (или test-builder, вызывающим фабрику), а не object-initializer.
 
 ## Ошибки домена — record-типы

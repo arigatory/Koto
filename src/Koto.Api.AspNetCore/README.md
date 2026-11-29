@@ -12,8 +12,8 @@ response from **Minimal APIs**, **MVC controllers** or any other ASP.NET Core ho
 - `EnrichmentGuard` — fails fast (Development) when a handler forgot a fuller typed error
 - `ServerError` — the error behind every 500 (`general.server.internal-error`)
 
-Only application results are accepted. A domain `Result<T>` has no `ToHttpResult` — it must leave
-the handler through `ForField` / `Enrich` first (see `Koto.Application`).
+Only application results are accepted. A domain `Result<T>` has no `ToHttpResult`: returned from a
+handler it becomes an `AppResult<T>` implicitly (see `Koto.Application`).
 
 ## The response
 
@@ -43,16 +43,16 @@ builder.Services.AddKotoAspNetCore(); // optional: o => o.Map("payments.gateway.
 Minimal API:
 
 ```csharp
-app.MapPost("/orders", (CreateOrderCommand cmd, ICqrsDispatcher dispatcher, HttpContext ctx, CancellationToken ct)
+app.MapPost("/orders", (PlaceOrderCommand cmd, ICqrsDispatcher dispatcher, HttpContext ctx, CancellationToken ct)
     => dispatcher.SendAsync(cmd, ct).ToHttpResultAsync(ctx))
-   .Produces<Envelope<OrderId>>();
+   .Produces<Envelope<Guid>>();   // the raw id goes to the wire, not the OrderId
 ```
 
 MVC controller:
 
 ```csharp
 [HttpPost]
-public Task<ActionResult<Envelope<OrderId>>> Create(CreateOrderCommand cmd, CancellationToken ct)
+public Task<ActionResult<Envelope<Guid>>> Place(PlaceOrderCommand cmd, CancellationToken ct)
     => _dispatcher.SendAsync(cmd, ct).ToActionResultAsync(this);
 ```
 

@@ -30,7 +30,7 @@ dotnet add package Koto.Validation
 builder.Services.AddKotoApplication(
     o => o.AddLoggingBehavior().AddValidationBehavior().AddTransactionBehavior(),  // Logging → Validation → Transaction
     typeof(PlaceOrderHandler).Assembly);
-builder.Services.AddKotoValidation(typeof(PlaceOrderValidator).Assembly);
+builder.Services.AddKotoValidation(typeof(PlaceOrderHandler).Assembly);
 ```
 
 With this order a validation failure never opens a transaction. Calling `AddKotoValidation` alone
@@ -41,17 +41,20 @@ still works — the behavior is then appended after the behaviors configured in 
 The validation logic lives in the domain factory; the validator only calls it:
 
 ```csharp
-public sealed class PlaceOrderValidator : AbstractValidator<PlaceOrderCommand>
+public sealed class InviteCustomersValidator : AbstractValidator<InviteCustomersCommand>
 {
-    public PlaceOrderValidator()
+    public InviteCustomersValidator()
     {
-        RuleFor(x => x.Email).MustBeValueObject(Email.Create);      // string source
-        RuleFor(x => x.Quantity).MustBeValueObject(Quantity.Create); // int source — any type works
-        RuleFor(x => x.Items).ListMustContainNumberOfItems(1, 100);
-        RuleFor(x => x.CustomerId).NotEmpty();                       // plain FluentValidation rule
+        RuleForEach(x => x.Emails).MustBeValueObject(Email.Create);   // what an email is, the domain says
+        RuleFor(x => x.Emails).ListMustContainNumberOfItems(1, 100);  // how many one request may carry
+        RuleFor(x => x.Bonus).MustBeValueObject(Coins.Create);        // int source — any type works
+        RuleFor(x => x.InvitedBy).NotEmpty();                         // plain FluentValidation rule
     }
 }
 ```
+
+A limit in a validator is a limit of the request. A rule of the business (an order holds at most 20 lines)
+lives in the aggregate and is not repeated here as a number.
 
 Validators are keyed by the **concrete** command type and discovered by the pipeline automatically.
 
@@ -109,7 +112,8 @@ In the handler an optional value is parsed only when it is there:
 var phone = command.Phone is null ? null : Phone.Create(command.Phone);
 if (phone is { IsFailure: true }) return phone.Errors.ForField(nameof(command.Phone));
 
-var customer = Customer.Register(email.Value, phone?.Value);   // Register(Email email, Phone? phone)
+var registered = Customer.Register(email.Value, phone?.Value);   // Register(Email email, Phone? phone)
+if (registered.IsFailure) return registered.Errors;
 ```
 
 ## Upgrading from 0.4

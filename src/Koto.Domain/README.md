@@ -195,7 +195,8 @@ A project can lower a rule in its `.editorconfig`: `dotnet_diagnostic.KOTO001.se
 From 0.4: `Error` became abstract and `Result<T>.Error` became `FirstError`. Within 0.5 (preview.2):
 `Result<Unit>` is `Result` and ends with `return Result.Ok;`, and `EventSourcedAggregateRoot<TId>` moved
 here from `Koto.EventSourcing.Marten`. In preview.3 the [analyzers](#analyzers) start reporting discarded
-results and returned `FirstError`s as errors. The step-by-step guide with before/after code:
+results and returned `FirstError`s as errors. In preview.4 a value object's factory loses its "required"
+error: it parses, and the request's validator says what must be there. The step-by-step guide with before/after code:
 [docs/migrations/0.4-to-0.5.md](https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md).
 
 ## License

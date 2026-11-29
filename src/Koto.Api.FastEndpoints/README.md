@@ -101,10 +101,10 @@ endpoint context (`User`, `Route<T>()`, headers):
 
 ```csharp
 public sealed record SubmitJudgmentRequest(Guid SubmissionId, int GoeScore); // no JudgeId on the wire
-public sealed record SubmitJudgmentCommand(Guid JudgeId, Guid SubmissionId, int GoeScore) : ICommand<Judgment>;
+public sealed record SubmitJudgmentCommand(Guid JudgeId, Guid SubmissionId, int GoeScore) : ICommand<JudgmentDto>;
 
 public sealed class SubmitJudgmentEndpoint
-    : MappedCommandEndpoint<SubmitJudgmentRequest, SubmitJudgmentCommand, Judgment>
+    : MappedCommandEndpoint<SubmitJudgmentRequest, SubmitJudgmentCommand, JudgmentDto>
 {
     public override void Configure() { Post("/api/v1/judgments"); Policies("IsJudge"); }
 

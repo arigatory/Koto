@@ -34,14 +34,20 @@ public sealed class Order : EventSourcedAggregateRoot<OrderId>
     public decimal Total { get; private set; }
     public bool IsShipped { get; private set; }
 
-    public static Order Place(OrderId id, decimal total)
+    public static Order Place(OrderId id, decimal total, DateTimeOffset now)
     {
         var order = new Order();
-        order.RaiseEvent(new OrderPlaced(Guid.NewGuid(), DateTime.UtcNow, id, total));
+        order.RaiseEvent(new OrderPlaced(Guid.NewGuid(), now, id, total));
         return order;
     }
 
-    public void Ship() => RaiseEvent(new OrderShipped(Guid.NewGuid(), DateTime.UtcNow));
+    public Result Ship(DateTimeOffset now)
+    {
+        if (IsShipped) return new OrderAlreadyShipped(Id);
+
+        RaiseEvent(new OrderShipped(Guid.NewGuid(), now));
+        return Result.Ok;
+    }
 
     protected override void Apply(IDomainEvent @event)
     {
@@ -71,15 +77,14 @@ builder.Services.AddKotoMarten(
 ### 3 — Use the repository
 
 ```csharp
-public class PlaceOrderHandler : ICommandHandler<PlaceOrderCommand, OrderId>
+public sealed class PlaceOrderHandler(IEventSourcedRepository<Order, OrderId> orders, TimeProvider clock)
+    : ICommandHandler<PlaceOrderCommand, Guid>
 {
-    private readonly IEventSourcedRepository<Order, OrderId> _orders;
-
-    public async Task<AppResult<OrderId>> HandleAsync(PlaceOrderCommand cmd, CancellationToken ct = default)
+    public async Task<AppResult<Guid>> HandleAsync(PlaceOrderCommand cmd, CancellationToken ct = default)
     {
-        var order = Order.Place(OrderId.New(), cmd.Total);
-        await _orders.SaveAsync(order, ct);
-        return order.Id;
+        var order = Order.Place(OrderId.New(), cmd.Total, clock.GetUtcNow());
+        await orders.SaveAsync(order, ct);
+        return order.Id.Value;   // the raw id goes to the wire
     }
 }
 ```

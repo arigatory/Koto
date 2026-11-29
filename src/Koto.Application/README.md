@@ -44,7 +44,7 @@ builder.Services.AddKotoValidation(typeof(PlaceOrderHandler).Assembly);         
 Wiring mistakes stop the application at start, not at the first request:
 
 - a command or query in the scanned assemblies has no handler, or more than one;
-- a command or query declares a result wrapper as its result — `ICommand<Result<OrderId>>` instead of `ICommand<OrderId>`;
+- a command or query declares a result wrapper as its result — `ICommand<Result<Guid>>` instead of `ICommand<Guid>`;
 - `AddTransactionBehavior()` is enabled and no `IUnitOfWork` is registered.
 
 Set `o.ValidateHandlers = false` if handlers are registered by hand.
