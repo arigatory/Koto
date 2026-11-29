@@ -193,7 +193,8 @@ public class OrderDbContext(DbContextOptions<OrderDbContext> options) : KotoDbCo
 `KotoDbContext` auto-applies strongly-typed-id converters and clears domain events after save. Two ways to register:
 
 - **With Wolverine** (events leave the service): `AddKotoEFCore<OrderDbContext>(o => o.UseNpgsql(conn))` registers the context, `IRepository<,>`, `IUnitOfWork` (`EfCoreUnitOfWork<TContext>`, TryAdd — a hand-written one wins) and the outbox; configure `builder.Host.UseWolverine(...)` as the EFCore README shows.
-- **Without Wolverine**: `AddDbContext<OrderDbContext>(...)`, hand-written repositories (`Repository<TAgg,TId>` base or your own) and your own `IUnitOfWork` over the context. Do not use `EfCoreUnitOfWork<TContext>` here when aggregates raise domain events: its `CommitAsync` throws instead of dropping events when no outbox exists. `IUnitOfWork` (Koto.Application) has **three members plus a defaulted property** — implement all of them, `TransactionBehavior` calls `BeginTransactionAsync` before the handler, `CommitAsync` on a successful `AppResult`, `RollbackAsync` otherwise:
+- **Without Wolverine, aggregates raise no domain events** (since 0.5.0-preview.8): `AddKotoEFCoreWithoutOutbox<OrderDbContext>(o => o.UseNpgsql(conn))` — registers the context, `IRepository<,>` and `EfCoreUnitOfWork<TContext>` (TryAdd). Its `CommitAsync` throws on the first raised domain event, which is the cue to add Wolverine.
+- **Without Wolverine, events dispatched in-process by you**: `AddDbContext<OrderDbContext>(...)`, hand-written repositories (`Repository<TAgg,TId>` base or your own) and your own `IUnitOfWork` over the context. Do not use `EfCoreUnitOfWork<TContext>` here when aggregates raise domain events: its `CommitAsync` throws instead of dropping events when no outbox exists. `IUnitOfWork` (Koto.Application) has **three members plus a defaulted property** — implement all of them, `TransactionBehavior` calls `BeginTransactionAsync` before the handler, `CommitAsync` on a successful `AppResult`, `RollbackAsync` otherwise:
 
   ```csharp
   using Microsoft.EntityFrameworkCore.Storage;   // IDbContextTransaction
@@ -305,7 +306,7 @@ public async Task Refuses_an_unknown_order()
 
 ## Gotchas
 
-- **`AddKotoEFCore<TContext>` requires Wolverine** (it wires the outbox). Without Wolverine use plain `AddDbContext` + hand-written repositories and `IUnitOfWork` — everything else works.
+- **`AddKotoEFCore<TContext>` requires Wolverine** (it wires the outbox). Without Wolverine and without domain events use `AddKotoEFCoreWithoutOutbox<TContext>`; with events but without Wolverine, plain `AddDbContext` + hand-written repositories and `IUnitOfWork` — everything else works.
 - Behaviors are registered as open generics but resolved **per concrete command type**; validators as `AbstractValidator<ConcreteCommand>`.
 - Auth: for `User.GetUserId()` to work with JWT, set `options.MapInboundClaims = true` in `AddJwtBearer` (maps `nameid` → `ClaimTypes.NameIdentifier`).
 - FastEndpoints endpoints are secure by default — call `AllowAnonymous()` explicitly on public endpoints.

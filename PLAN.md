@@ -7,6 +7,21 @@
 
 ## История релизов
 
+- **v0.5.0-preview.8** — перенос PR #5 и #6 (через #7) на текущий `main`. Оба изменения найдены в проекте
+  Repro. Не breaking.
+  1. `Koto.Infrastructure.EFCore`: **`AddKotoEFCoreWithoutOutbox<TContext>()`** для сервиса без Wolverine. Раньше
+     единственная готовая регистрация (`AddKotoEFCore`) требовала Wolverine, и сервис без доменных событий писал руками
+     `AddDbContext`, проброс `KotoDbContext`, `IRepository<,>` и собственный `IUnitOfWork`, хотя
+     `EfCoreUnitOfWork<TContext>` уже умел работать без outbox. Новый метод регистрирует всё одним вызовом (TryAdd —
+     свой `IUnitOfWork` потребителя побеждает); при первом поднятом доменном событии `CommitAsync` бросает исключение —
+     это сигнал подключать Wolverine, события не теряются молча.
+  2. `Koto.Api.FastEndpoints`: **команда, все поля которой приходят из маршрута, не требует тела.**
+     `POST /signals/{signalId}/approve` с `record ApproveSignalCommand(Guid SignalId) : ICommand` без тела отвечал 415:
+     FastEndpoints по умолчанию требует `application/json` для POST/PUT/PATCH. Теперь `ApplyKotoDefaults` снимает это
+     требование, если каждое записываемое свойство запроса совпадает с параметром маршрута во всех маршрутах эндпоинта
+     (`{id}`, `{id:guid}`, `{id?}`, `{*path}`). Если есть хоть одно свойство вне маршрута, поведение прежнее.
+     Дополнение к ADR-008.
+
 - **v0.5.0-preview.7** — **исправления `Koto.Testing` и места порта**. Найдено при переводе RBG.
   - `IEventSourcedRepository<,>` перенесён из `Koto.EventSourcing.Marten` в `Koto.Application` (как `IRepository`,
     ADR-005): хендлер event-sourced агрегата заставлял слой приложения ссылаться на Marten, и
