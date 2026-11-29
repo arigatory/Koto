@@ -54,6 +54,7 @@ public sealed class Order
 
     public IReadOnlyList<object> Events => _events;
 
+    #region snippet:cancel
     public void Cancel(string reason, DateTimeOffset now)
     {
         if (IsCancelled) throw new OrderAlreadyCancelledException(Id);
@@ -64,6 +65,7 @@ public sealed class Order
     }
 
     private DateTimeOffset CancellableUntil => PlacedAt + CancellationWindow;
+    #endregion
 }
 #endregion
 
