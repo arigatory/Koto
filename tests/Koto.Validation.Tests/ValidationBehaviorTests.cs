@@ -17,8 +17,10 @@ public class ValidationBehaviorTests
         private Email(string value) => Value = value;
 
         public static Result<Email> Create(string value) =>
-            string.IsNullOrWhiteSpace(value) ? new Errors.General.ValueIsRequired() : new Email(value);
+            value.Contains('@') ? new Email(value) : new EmailIsMalformed();
     }
+
+    private sealed record EmailIsMalformed() : Error("test.email.malformed", "This does not look like an email address.");
 
     private sealed record CreateUserCmd(string Email) : ICommand<string>;
 
@@ -165,9 +167,9 @@ public class ValidationBehaviorTests
         var result = await dispatcher.SendAsync<string>(new CreateUserCmd(""));
 
         result.IsFailure.Should().BeTrue();
-        result.FirstError.Code.Should().Be("general.value.is-required");
+        result.FirstError.Code.Should().Be("test.email.malformed");
         result.FirstError.Field.Should().Be("Email");
-        result.FirstError.Inner.Should().BeOfType<Errors.General.ValueIsRequired>();
+        result.FirstError.Inner.Should().BeOfType<EmailIsMalformed>();
     }
 
     [Fact]
@@ -182,7 +184,7 @@ public class ValidationBehaviorTests
         var result = await dispatcher.SendAsync(new DeleteUserCmd(""));
 
         result.IsFailure.Should().BeTrue();
-        result.FirstError.Code.Should().Be("general.value.is-required");
+        result.FirstError.Code.Should().Be("test.email.malformed");
     }
 
     [Fact]
@@ -197,7 +199,7 @@ public class ValidationBehaviorTests
         var result = await dispatcher.QueryAsync<string>(new GetUserQuery(""));
 
         result.IsFailure.Should().BeTrue();
-        result.FirstError.Code.Should().Be("general.value.is-required");
+        result.FirstError.Code.Should().Be("test.email.malformed");
     }
 
     [Fact]
@@ -229,7 +231,7 @@ public class ValidationBehaviorTests
         result.IsFailure.Should().BeTrue();
         result.Errors.Should().HaveCount(2);
         result.Errors.Select(e => e.Field).Should().BeEquivalentTo(["Email", "Name"]);
-        result.Errors.Should().OnlyContain(e => e.Code == "general.value.is-required");
+        result.Errors.Should().OnlyContain(e => e.Code == "test.email.malformed");
     }
 
     [Fact]

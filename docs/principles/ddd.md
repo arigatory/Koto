@@ -45,15 +45,20 @@ public sealed record Email
     /// <summary>The shop's own people write from the shop's domain.</summary>
     public bool BelongsToStaff => Domain == "shop.example";
 
-    public static Result<Email> Create(string? address)
+    public static Result<Email> Create(string address)
     {
-        if (string.IsNullOrWhiteSpace(address)) return new EmailIsRequired();
         if (!address.Contains('@')) return new EmailIsMalformed();
 
         return new Email(address.Trim().ToLowerInvariant());
     }
 }
 ```
+
+Фабрика — это разбор: она отображает все строки в допустимые `Email` либо в причину, по которой строка им не
+является. Пустая строка — просто не почта. Ошибки «значение обязательно» у value object нет и быть не может:
+нужна ли почта, зависит не от почты, а от того, кому она нужна. Агрегат говорит об этом ненулевым параметром
+(`Customer.Register(Email email)`), запрос — своим валидатором (`MustBeValueObject` сам сообщает о пропущенном
+поле ошибкой `general.value.is-required`).
 
 То, что можно узнать из самого значения (`Domain`, `BelongsToStaff`), живёт в его типе — правило читается как фраза:
 `if (email.BelongsToStaff) return new StaffCannotRegisterAsCustomers();`. Число, которым пользуется правило, —

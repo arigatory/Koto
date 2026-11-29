@@ -7,7 +7,7 @@ public sealed record RegisterCustomerRequest(string? Email);
 
 public sealed record PlaceOrderRequest(Guid CustomerId, IReadOnlyList<PlaceOrderLine>? Lines);
 
-public sealed record PlaceOrderLine(string? Product, int Quantity);
+public sealed record PlaceOrderLine(string Product, int Quantity);
 
 public sealed record CancelOrderRequest(string? Reason);
 
@@ -20,6 +20,8 @@ public sealed class ShopService(Customers customers, Orders orders, TimeProvider
 {
     public async Task<Guid> RegisterCustomerAsync(RegisterCustomerRequest request, CancellationToken ct)
     {
+        if (request.Email is null) throw new ValueIsRequiredException { Field = "email" };
+
         Email email;
         try
         {

@@ -3,9 +3,9 @@ namespace Shop.WithoutKoto.Domain;
 /// <summary>One product and how many of it.</summary>
 public sealed record OrderLine
 {
-    public OrderLine(string? product, int quantity)
+    public OrderLine(string product, int quantity)
     {
-        if (string.IsNullOrWhiteSpace(product)) throw new ProductIsRequiredException();
+        if (string.IsNullOrWhiteSpace(product)) throw new OrderLineHasNoProductException();
         if (quantity <= 0) throw new QuantityMustBePositiveException(quantity);
 
         Product = product.Trim();

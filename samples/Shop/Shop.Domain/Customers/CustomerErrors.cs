@@ -4,9 +4,6 @@ namespace Shop.Domain.Customers;
 
 // Everything that can go wrong with a customer. Each rule is a type; its properties reach the client as details.
 
-public sealed record EmailIsRequired()
-    : Error("shop.email.required", "An email address is required.");
-
 public sealed record EmailIsMalformed()
     : Error("shop.email.malformed", "This does not look like an email address.");
 

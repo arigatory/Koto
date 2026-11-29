@@ -45,7 +45,10 @@ Open-source набор NuGet-пакетов для DDD, CQRS, Event Sourcing и 
   `EventSourcedAggregateRoot<TId>` тоже в `Koto.Domain` — домен никогда не ссылается на Marten.
 - Домен ссылается только на `Koto.Domain`: проверяется тестом `Layers.DomainShouldBePure(assembly)` (`Koto.Testing`).
 - Value Object = `record` (простые) или `ValueObject` abstract base (кастомная equality).
-- Валидация живёт в фабричных методах: `Email.Create(string) → Result<Email>`.
+- Валидация живёт в фабричных методах: `Email.Create(string) → Result<Email>`. Фабрика — это разбор: она
+  отвечает, является ли строка почтой, и **никогда не возвращает «обязательно»** (`EmailIsRequired` — ошибка в
+  понимании). Нужно ли значение, решает тот, кому оно нужно: агрегат — ненулевым параметром, запрос —
+  валидатором (`MustBeValueObject` сам сообщает о пропущенном поле: `general.value.is-required`).
 - Репозиторий: `Add`/`Delete` — синхронные (change tracker), `GetByIdAsync` — async. Коммит = зона UoW.
 - Интерфейс `IRepository` живёт в **Koto.Application** (не в Domain), рядом с `IUnitOfWork`:
   порт принадлежит слою потребителя (хендлерам); домен — только сущности/VO/события/Result.

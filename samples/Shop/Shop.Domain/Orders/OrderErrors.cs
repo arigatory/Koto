@@ -20,8 +20,8 @@ public sealed record CancellationWindowClosed(DateTimeOffset ClosedAt)
 #endregion
 #endregion
 
-public sealed record ProductIsRequired()
-    : Error("shop.order-line.product-required", "A line needs a product.");
+public sealed record OrderLineHasNoProduct()
+    : Error("shop.order-line.no-product", "A line needs a product.");
 
 public sealed record QuantityMustBePositive(int Quantity)
     : Error("shop.order-line.quantity-not-positive", "The quantity must be at least one.");

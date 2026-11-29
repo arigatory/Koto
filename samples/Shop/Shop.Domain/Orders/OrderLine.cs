@@ -15,9 +15,9 @@ public sealed record OrderLine
 
     public int Quantity { get; }
 
-    public static Result<OrderLine> Create(string? product, int quantity)
+    public static Result<OrderLine> Create(string product, int quantity)
     {
-        if (string.IsNullOrWhiteSpace(product)) return new ProductIsRequired();
+        if (string.IsNullOrWhiteSpace(product)) return new OrderLineHasNoProduct();
         if (quantity <= 0) return new QuantityMustBePositive(quantity);
 
         return new OrderLine(product.Trim(), quantity);

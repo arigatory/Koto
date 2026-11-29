@@ -15,9 +15,8 @@ public sealed record Email
     /// <summary>The shop's own people write from the shop's domain.</summary>
     public bool BelongsToStaff => Domain == "shop.example";
 
-    public static Result<Email> Create(string? address)
+    public static Result<Email> Create(string address)
     {
-        if (string.IsNullOrWhiteSpace(address)) return new EmailIsRequired();
         if (!address.Contains('@')) return new EmailIsMalformed();
 
         return new Email(address.Trim().ToLowerInvariant());

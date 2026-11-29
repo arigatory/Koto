@@ -94,7 +94,10 @@ public sealed record CancellationWindowClosed(DateTimeOffset ClosedAt)
 
 ## A value object
 
-The only way in is a factory that can refuse, so a value of this type is always valid.
+The only way in is a factory that can refuse, so a value of this type is always valid. The factory parses:
+it turns a string into an `Email` or into the reason the string is not one. It has no "required" error —
+whether an email is needed is the rule of whoever needs it (an aggregate takes an `Email` that cannot be
+null; for a request field see [Koto.Validation](https://www.nuget.org/packages/Koto.Validation)).
 
 <!-- snippet:koto/value-object -->
 ```csharp
@@ -110,9 +113,8 @@ public sealed record Email
     /// <summary>The shop's own people write from the shop's domain.</summary>
     public bool BelongsToStaff => Domain == "shop.example";
 
-    public static Result<Email> Create(string? address)
+    public static Result<Email> Create(string address)
     {
-        if (string.IsNullOrWhiteSpace(address)) return new EmailIsRequired();
         if (!address.Contains('@')) return new EmailIsMalformed();
 
         return new Email(address.Trim().ToLowerInvariant());

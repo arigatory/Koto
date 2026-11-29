@@ -126,9 +126,8 @@ public sealed record Email
     /// <summary>The shop's own people write from the shop's domain.</summary>
     public bool BelongsToStaff => Domain == "shop.example";
 
-    public static Result<Email> Create(string? address)
+    public static Result<Email> Create(string address)
     {
-        if (string.IsNullOrWhiteSpace(address)) return new EmailIsRequired();
         if (!address.Contains('@')) return new EmailIsMalformed();
 
         return new Email(address.Trim().ToLowerInvariant());
@@ -141,11 +140,17 @@ not "all properties are equal". Name the property after what it holds (`Address`
 What can be told from the value alone lives on it (`Domain`, `BelongsToStaff`), so the rule that uses it
 reads as a sentence: `if (email.BelongsToStaff) return new StaffCannotRegisterAsCustomers();`.
 
+**`Create` parses; it never says "required".** It maps every string to either an `Email` or the reason it is
+not one — an empty string is simply not an email (`EmailIsMalformed`). Do not write `EmailIsRequired`, and do
+not return `Errors.General.ValueIsRequired` from a factory: whether an email is needed depends on who needs
+it, not on what an email is. Take a non-nullable `string`.
+
 ## Where a rule lives
 
 | The rule is about | It lives in |
 |---|---|
 | One value (format, length, range) | The value object's `Create` |
+| Whether a value is required | Whoever needs it. An aggregate: a parameter that cannot be null (`Register(Email email)`). A request: its validator — `MustBeValueObject(Email.Create)` reports a missing field as `general.value.is-required`; for an optional one add `.When(x => x.Phone is not null)` |
 | The state of one aggregate | A method of that aggregate |
 | Something only storage or another service can answer (uniqueness, existence) | The handler — as an error record of the application project |
 | The shape of a request (which field is wrong) | Nowhere by hand: `MustBeValueObject(Email.Create)` binds the domain's error to the field |

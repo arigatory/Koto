@@ -3,7 +3,7 @@
   <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
 
   <PropertyGroup>
-    <Version>0.5.0-preview.3</Version>
+    <Version>0.5.0-preview.4</Version>
     <Authors>Ivan Panchenko</Authors>
     <Company>Ivan Panchenko</Company>
     <Copyright>Copyright © 2026 Ivan Panchenko</Copyright>
@@ -12,7 +12,7 @@
     <RepositoryUrl>https://github.com/arigatory/Koto</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageTags>ddd;cqrs;domain;microservices;dotnet</PackageTags>
-    <PackageReleaseNotes>0.5.0-preview.3 — the compiler keeps a refusal from getting lost (ADR-028): two analyzers ship inside Koto.Domain and reach every project that references a Koto package. KOTO001: a result is discarded (order.Cancel(reason, now); on a line of its own). KOTO002: FirstError is returned as the failure instead of Errors. Both are errors, so existing code may stop building; migration guide: https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md</PackageReleaseNotes>
+    <PackageReleaseNotes>0.5.0-preview.4 — a value object's factory parses and never answers "required": MustBeValueObject reports a missing value itself (general.value.is-required, bound to the field) and does not call the factory with null. Remove "required" errors from value-object factories. Since preview.3: analyzers KOTO001 (a result is discarded) and KOTO002 (FirstError returned as the failure) are errors. Migration guide: https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md</PackageReleaseNotes>
 
     <!-- XML docs for IntelliSense -->
     <GenerateDocumentationFile>true</GenerateDocumentationFile>

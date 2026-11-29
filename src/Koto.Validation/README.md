@@ -58,12 +58,25 @@ Validators are keyed by the **concrete** command type and discovered by the pipe
 On failure the behavior returns an `AppResult` carrying **one `EnrichedError` per failure**, each
 bound to its field:
 
-- a `MustBeValueObject` failure keeps the domain error — `general.value.is-required`,
-  `identity.email.invalid`, … — with its record properties as `details`;
+- a `MustBeValueObject` failure keeps the domain error — `identity.email.invalid`, … — with its record
+  properties as `details`;
+- a field that `MustBeValueObject` covers and the request left out is `general.value.is-required`: the
+  factory is not asked about a value that is not there (see below);
 - any other rule (`NotEmpty()`, `Length()`, `MustAsync()`) becomes `validation.rule.failed` with
   `details.rule` set to the rule's error code (`NotEmptyValidator` or your `WithErrorCode` value).
 
 Nothing is collapsed into a string; the API layer renders every error inside the response envelope.
+
+## A factory parses, the request requires
+
+`Email.Create` answers one question: is this string an email? That an email is needed at all is a rule of
+the request, not of `Email`, so a factory takes a non-nullable value and has no "required" error:
+
+```csharp
+RuleFor(x => x.Email).MustBeValueObject(Email.Create);        // missing → general.value.is-required, "" → what Email.Create says
+RuleFor(x => x.Phone!).MustBeValueObject(Phone.Create)        // an optional field: checked only when it is there
+    .When(x => x.Phone is not null);
+```
 
 Validators run one after another, so async rules may share scoped services such as a DbContext.
 

@@ -40,8 +40,8 @@ public sealed class CancellationWindowClosedException(DateTimeOffset closedAt)
 }
 #endregion
 
-public sealed class ProductIsRequiredException()
-    : ShopException("shop.order-line.product-required", "A line needs a product.");
+public sealed class OrderLineHasNoProductException()
+    : ShopException("shop.order-line.no-product", "A line needs a product.");
 
 public sealed class QuantityMustBePositiveException(int quantity)
     : ShopException("shop.order-line.quantity-not-positive", "The quantity must be at least one.")
@@ -50,8 +50,9 @@ public sealed class QuantityMustBePositiveException(int quantity)
         new Dictionary<string, object?> { ["quantity"] = quantity };
 }
 
-public sealed class EmailIsRequiredException()
-    : ShopException("shop.email.required", "An email address is required.");
+/// <summary>A request left out a value it must carry; which one is said by <see cref="ShopException.Field"/>.</summary>
+public sealed class ValueIsRequiredException()
+    : ShopException("general.value.is-required", "A value is required.");
 
 public sealed class StaffCannotRegisterAsCustomersException()
     : ShopException("shop.customer.staff-address", "A staff address cannot be used to register as a customer.");

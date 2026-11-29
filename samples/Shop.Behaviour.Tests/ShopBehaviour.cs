@@ -48,15 +48,29 @@ public abstract class ShopBehaviour<TApp> : IDisposable
         reply.Errors.Should().BeEmpty();
     }
 
+    // Registering needs an email: that is the rule of the request. What an email is, is the rule of Email.
     [Fact]
-    public async Task Registering_without_an_email_names_the_field_and_the_rule()
+    public async Task Registering_without_an_email_names_the_missing_field()
     {
-        var reply = await Post("/customers", new { email = "" });
+        var reply = await Post("/customers", new { });
 
         reply.Status.Should().Be(HttpStatusCode.BadRequest);
         reply.Success.Should().BeFalse();
         reply.Errors.Should().ContainSingle();
-        reply.Errors[0].Code.Should().Be("shop.email.required");
+        reply.Errors[0].Code.Should().Be("general.value.is-required");
+        reply.Errors[0].Field.Should().Be("email");
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("ann.example.com")]
+    public async Task Registering_with_something_that_is_not_an_email_names_the_field_and_the_rule(string text)
+    {
+        var reply = await Post("/customers", new { email = text });
+
+        reply.Status.Should().Be(HttpStatusCode.BadRequest);
+        reply.Errors.Should().ContainSingle();
+        reply.Errors[0].Code.Should().Be("shop.email.malformed");
         reply.Errors[0].Field.Should().Be("email");
     }
 
@@ -139,7 +153,7 @@ public abstract class ShopBehaviour<TApp> : IDisposable
 
         reply.Status.Should().Be(HttpStatusCode.BadRequest);
         reply.Errors.Select(error => error.Code)
-            .Should().Equal("shop.order-line.product-required", "shop.order-line.quantity-not-positive");
+            .Should().Equal("shop.order-line.no-product", "shop.order-line.quantity-not-positive");
         reply.Errors.Should().OnlyContain(error => error.Field == "lines");
         reply.Errors[1].Details.GetProperty("quantity").GetInt32().Should().Be(0);
     }

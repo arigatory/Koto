@@ -47,8 +47,7 @@ Operations:
 | `shop.customer.staff-address` | `StaffCannotRegisterAsCustomers` |  |
 | `shop.email.already-registered` | `EmailAlreadyRegistered` | `email`: string |
 | `shop.email.malformed` | `EmailIsMalformed` |  |
-| `shop.email.required` | `EmailIsRequired` |  |
-| `shop.order-line.product-required` | `ProductIsRequired` |  |
+| `shop.order-line.no-product` | `OrderLineHasNoProduct` |  |
 | `shop.order-line.quantity-not-positive` | `QuantityMustBePositive` | `quantity`: int |
 | `shop.order.already-cancelled` | `OrderAlreadyCancelled` | `orderId`: Guid |
 | `shop.order.cancellation-window-closed` | `CancellationWindowClosed` | `closedAt`: DateTimeOffset |

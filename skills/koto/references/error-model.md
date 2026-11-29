@@ -36,10 +36,9 @@ public sealed record EmailAlreadyRegistered(string Email)
 ## 2. Fail and succeed in the domain
 
 ```csharp
-public static Result<Email> Create(string? address)
+public static Result<Email> Create(string address)             // parses: is this string an email?
 {
-    if (string.IsNullOrWhiteSpace(address)) return new EmailIsRequired();
-    if (!address.Contains('@')) return new EmailIsMalformed();
+    if (!address.Contains('@')) return new EmailIsMalformed();    // "" is not an email either; there is no EmailIsRequired
 
     return new Email(address.Trim().ToLowerInvariant());
 }
@@ -167,7 +166,7 @@ The match is on the text of the code: `shop.order.not-found` is 404, `shop.order
 ## 7. Tests
 
 ```csharp
-Email.Create("").Should().BeFailureWith<EmailIsRequired>();
+Email.Create("ann.example.com").Should().BeFailureWith<EmailIsMalformed>();
 
 order.Cancel("Again", now).Should().BeFailureWith<OrderAlreadyCancelled>().Which.OrderId.Should().Be(order.Id);
 order.Should().HaveRaised<OrderCancelledDomainEvent>().Which.Reason.Should().Be("Changed my mind");

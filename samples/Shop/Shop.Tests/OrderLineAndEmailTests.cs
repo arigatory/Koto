@@ -20,18 +20,12 @@ public class EmailTests
     }
 
     [Theory]
-    [InlineData(null)]
+    [InlineData("ann.example.com")]
     [InlineData("")]
     [InlineData("   ")]
-    public void An_address_is_required(string? address)
+    public void A_string_without_an_at_sign_is_not_an_email(string text)
     {
-        Email.Create(address).Should().BeFailureWith<EmailIsRequired>();
-    }
-
-    [Fact]
-    public void An_address_contains_an_at_sign()
-    {
-        Email.Create("ann.example.com").Should().BeFailureWith<EmailIsMalformed>();
+        Email.Create(text).Should().BeFailureWith<EmailIsMalformed>();
     }
 
     [Fact]
@@ -77,7 +71,7 @@ public class OrderLineTests
     [Fact]
     public void A_line_needs_a_product()
     {
-        OrderLine.Create(product: " ", quantity: 1).Should().BeFailureWith<ProductIsRequired>();
+        OrderLine.Create(product: " ", quantity: 1).Should().BeFailureWith<OrderLineHasNoProduct>();
     }
 
     [Theory]

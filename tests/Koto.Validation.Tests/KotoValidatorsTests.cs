@@ -9,15 +9,21 @@ public class KotoValidatorsTests
 {
     // ── Value Object fakes ─────────────────────────────────────────────────────
 
+    private sealed record EmailIsMalformed() : Error("test.email.malformed", "This does not look like an email address.");
+
+    // A factory parses: it answers "is this string an email?" and is never asked about a missing one.
     private sealed class Email : ValueObject
     {
         public string Value { get; }
         private Email(string v) => Value = v;
 
-        public static Result<Email> Create(string v) =>
-            string.IsNullOrWhiteSpace(v) ? new Errors.General.ValueIsRequired() :
-            v.Length > 50               ? new Errors.General.InvalidLength(1, 50) :
-                                          new Email(v);
+        public static int Parsed { get; private set; }
+
+        public static Result<Email> Create(string v)
+        {
+            Parsed++;
+            return v.Contains('@') ? new Email(v) : new EmailIsMalformed();
+        }
 
         protected override IEnumerable<object?> GetEqualityComponents() { yield return Value; }
     }
@@ -37,12 +43,22 @@ public class KotoValidatorsTests
         protected override IEnumerable<object?> GetEqualityComponents() { yield return Value; }
     }
 
-    private sealed class Request { public string Email { get; init; } = ""; }
+    private sealed class Request
+    {
+        public string Email { get; init; } = "";
+        public string? BackupEmail { get; init; }
+    }
 
     private sealed class RequestValidator : AbstractValidator<Request>
     {
         public RequestValidator() =>
             RuleFor(x => x.Email).MustBeValueObject(Email.Create);
+    }
+
+    private sealed class OptionalBackupValidator : AbstractValidator<Request>
+    {
+        public OptionalBackupValidator() =>
+            RuleFor(x => x.BackupEmail!).MustBeValueObject(Email.Create).When(x => x.BackupEmail is not null);
     }
 
     private sealed class OrderLine { public int Quantity { get; init; } }
@@ -65,16 +81,41 @@ public class KotoValidatorsTests
     [Fact]
     public void MustBeValueObject_carries_structured_error_on_failure()
     {
-        var expected = new Errors.General.ValueIsRequired();
+        var expected = new EmailIsMalformed();
 
         var result = new RequestValidator().Validate(new Request { Email = "" });
 
         result.IsValid.Should().BeFalse();
-        var failure = result.Errors[0];
+        var failure = result.Errors.Should().ContainSingle().Subject;
         failure.ErrorMessage.Should().Be(expected.Message);
         failure.ErrorCode.Should().Be(expected.Code);
-        failure.CustomState.Should().BeOfType<Errors.General.ValueIsRequired>();
+        failure.CustomState.Should().BeOfType<EmailIsMalformed>();
         failure.PropertyName.Should().Be("Email");
+    }
+
+    [Fact]
+    public void MustBeValueObject_reports_a_missing_value_itself_and_does_not_ask_the_factory()
+    {
+        var parsedBefore = Email.Parsed;
+
+        var result = new RequestValidator().Validate(new Request { Email = null! });
+
+        var failure = result.Errors.Should().ContainSingle().Subject;
+        failure.CustomState.Should().BeOfType<Errors.General.ValueIsRequired>();
+        failure.ErrorCode.Should().Be("general.value.is-required");
+        failure.PropertyName.Should().Be("Email");
+        Email.Parsed.Should().Be(parsedBefore);
+    }
+
+    [Fact]
+    public void An_optional_property_is_checked_only_when_it_is_there()
+    {
+        var validator = new OptionalBackupValidator();
+
+        validator.Validate(new Request { BackupEmail = null }).IsValid.Should().BeTrue();
+        validator.Validate(new Request { BackupEmail = "b@c.com" }).IsValid.Should().BeTrue();
+        validator.Validate(new Request { BackupEmail = "nope" }).Errors.Should().ContainSingle()
+            .Which.CustomState.Should().BeOfType<EmailIsMalformed>();
     }
 
     [Fact]

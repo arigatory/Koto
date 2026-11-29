@@ -4,9 +4,8 @@ namespace Shop.WithoutKoto.Domain;
 /// <summary>The address a customer is known by.</summary>
 public sealed record Email
 {
-    public Email(string? address)
+    public Email(string address)
     {
-        if (string.IsNullOrWhiteSpace(address)) throw new EmailIsRequiredException();
         if (!address.Contains('@')) throw new EmailIsMalformedException();
 
         Address = address.Trim().ToLowerInvariant();

@@ -171,7 +171,8 @@ public sealed class CancellationWindowClosedException(DateTimeOffset closedAt)
 
 ### A value that cannot be wrong
 
-There is no way to hold an `Email` that is not an email: the only way in is `Create`. And what the shop
+There is no way to hold an `Email` that is not an email: the only way in is `Create`, and `Create` parses —
+it turns a string into an `Email` or into the reason it is not one. And what the shop
 knows about an address lives with the address, so the rule that needs it reads as a sentence:
 `if (email.BelongsToStaff) return new StaffCannotRegisterAsCustomers();`
 
@@ -189,9 +190,8 @@ public sealed record Email
     /// <summary>The shop's own people write from the shop's domain.</summary>
     public bool BelongsToStaff => Domain == "shop.example";
 
-    public static Result<Email> Create(string? address)
+    public static Result<Email> Create(string address)
     {
-        if (string.IsNullOrWhiteSpace(address)) return new EmailIsRequired();
         if (!address.Contains('@')) return new EmailIsMalformed();
 
         return new Email(address.Trim().ToLowerInvariant());
