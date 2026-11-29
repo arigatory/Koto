@@ -1,0 +1,83 @@
+tests/Koto.Domain.Tests/ResultTests.cs
+  s_dd29e5ddaae7e7::t_44ecd671aaf4c9 104,113,198,211
+docs/principles/ddd.md
+  s_dd29e5ddaae7e7::t_883886c37c478b 100-102
+tests/Koto.Domain.Tests/ResultWithoutValueTests.cs
+  s_dd29e5ddaae7e7::t_44ecd671aaf4c9 52-54
+tests/Koto.Analyzers.Tests/Analyzed.cs
+  s_dd29e5ddaae7e7::t_19582886714f44 1-79
+tests/Koto.Application.Tests/AppResultTests.cs
+  s_dd29e5ddaae7e7::t_44ecd671aaf4c9 48-49
+docs/principles/errors-and-results.md
+  s_dd29e5ddaae7e7::t_883886c37c478b 68,71-72
+docs/migrations/0.4-to-0.5.md
+  s_dd29e5ddaae7e7::t_883886c37c478b 39-53,668
+Koto.slnx
+  s_dd29e5ddaae7e7::t_19582886714f44 11,32
+tests/Koto.Domain.Tests/ResultMultiErrorTests.cs
+  s_dd29e5ddaae7e7::t_44ecd671aaf4c9 68
+adr/ADR-028-result-analyzers.md
+  s_dd29e5ddaae7e7::t_883886c37c478b 1-113
+README.md
+  s_dd29e5ddaae7e7::t_883886c37c478b 461-464
+tests/Koto.Testing.Tests/TypedErrorAssertionsTests.cs
+  s_dd29e5ddaae7e7::t_44ecd671aaf4c9 18
+Directory.Build.props
+  s_dd29e5ddaae7e7::t_cf388602050d43 11-16
+src/Koto.Analyzers/ResultUsageAnalyzer.cs
+  s_dd29e5ddaae7e7::t_a4bb3967e4ee3e 1-134
+tests/Koto.Analyzers.Tests/DiscardedResultTests.cs
+  s_dd29e5ddaae7e7::t_19582886714f44 1-162
+tests/Koto.Validation.Tests/ValidationBehaviorTests.cs
+  s_dd29e5ddaae7e7::t_44ecd671aaf4c9 213,266
+src/Directory.Build.props
+  s_dd29e5ddaae7e7::t_cf388602050d43 34-41
+  s_dd29e5ddaae7e7::t_883886c37c478b 6,15
+CLAUDE.md
+  s_dd29e5ddaae7e7::t_883886c37c478b 9-10,68,70-72
+PLAN.md
+  s_dd29e5ddaae7e7::t_883886c37c478b 10-22
+tests/Koto.Analyzers.Tests/FirstErrorReturnedTests.cs
+  s_dd29e5ddaae7e7::t_19582886714f44 1-108
+tests/Koto.Analyzers.Tests/Koto.Analyzers.Tests.csproj
+  s_dd29e5ddaae7e7::t_19582886714f44 1-29
+tests/Koto.Application.Tests/PipelineBehaviorTests.cs
+  s_dd29e5ddaae7e7::t_44ecd671aaf4c9 126,162,193,209
+skills/koto/references/error-model.md
+  s_dd29e5ddaae7e7::t_883886c37c478b 113,186-192
+  s_dd29e5ddaae7e7::t_998a841d0c692b 193
+skills/koto/references/dotnet-service.md
+  s_dd29e5ddaae7e7::t_883886c37c478b 320
+skills/koto/SKILL.md
+  s_dd29e5ddaae7e7::t_883886c37c478b 15,22,84-85
+src/Koto.Application/README.md
+  s_dd29e5ddaae7e7::t_883886c37c478b 117
+tests/Koto.Application.Tests/NonTransactionalCommandTests.cs
+  s_dd29e5ddaae7e7::t_44ecd671aaf4c9 19
+src/Koto.Analyzers/Koto.Analyzers.csproj
+  s_dd29e5ddaae7e7::t_19582886714f44 1-19
+tests/Koto.Testing.Tests/AggregateAssertionsTests.cs
+  s_dd29e5ddaae7e7::t_44ecd671aaf4c9 19,38,48,61
+tests/Koto.Application.Tests/AppResultWithoutValueTests.cs
+  s_dd29e5ddaae7e7::t_44ecd671aaf4c9 35
+src/Koto.Domain/README.md
+  s_dd29e5ddaae7e7::t_883886c37c478b 140,176-189,194-195
+src/Koto.Domain/Koto.Domain.csproj
+  s_dd29e5ddaae7e7::t_cf388602050d43 15-20
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fc91427a03afdc51da255498e88639adfe7844cb",
+  "prompts": {},
+  "sessions": {
+    "s_dd29e5ddaae7e7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6f5e616a-606a-48de-9593-3b4010c2a40b",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
