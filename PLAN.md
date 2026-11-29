@@ -54,8 +54,19 @@
   - Скилл: новый справочник `references/domain-as-spec.md`.
   - Комментарии и XML-документация во всех пакетах — на английском.
 
-  **Исправлено:** пустое тело успешного ответа в `ReadResultAsync<T>` давало `InvalidCastException`, теперь —
-  `HttpErrors.ResponseEmpty`.
+  **Исправлено:**
+  - Пустое тело успешного ответа в `ReadResultAsync<T>` давало `InvalidCastException`, теперь —
+    `HttpErrors.ResponseEmpty`.
+  - `Koto.Api.FastEndpoints`: **команды и запросы без свойств** как модель запроса.
+    Раньше `QueryEndpoint<GetHealthQuery, HealthDto>` с `record GetHealthQuery : IQuery<HealthDto>` отвечал 500
+    (`general.server.internal-error`) на первый же запрос: биндер FastEndpoints отвергает DTO без публичных свойств, причём
+    не при старте, а в рантайме, до вызова хендлера. Тест `Unhandled_exception_returns_500_envelope` этого не замечал —
+    он ждал 500 и получал его по другой причине; теперь он проверяет, что диспетчер был вызван.
+    `UseKotoFastEndpoints()` / `MapKotoFastEndpoints()` включают `AllowEmptyRequestDtos` и снимают требование
+    `Content-Type: application/json` с эндпоинтов, чей запрос не имеет свойств (`POST /reset` без тела → 200).
+    Новое публичное API: `Config.AllowParameterlessRequests()`, `KotoFastEndpointsConfig.ApplyKotoDefaults(EndpointDefinition)`.
+    Не breaking. Ограничение: `Config.Endpoints.Configurator` в FastEndpoints 5.35 только на запись, поэтому хост, который
+    присваивает свой конфигуратор, должен вызвать `ApplyKotoDefaults` внутри него. Найдено в проекте Repro.
 
   **Отложено:** Roslyn-анализаторы («`Result` нельзя отбросить», проброс `FirstError`); JSON-конвертер для
   `StronglyTypedId` (сейчас типизированный id как результат команды сериализуется объектом — на границе
