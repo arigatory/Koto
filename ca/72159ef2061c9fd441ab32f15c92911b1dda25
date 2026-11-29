@@ -1,0 +1,31 @@
+tests/Koto.Testing.Tests/AggregateAssertionsTests.cs
+  s_dd29e5ddaae7e7::t_a9d5724e97a8d3 1-111
+tests/Koto.Testing.Tests/GivenHistoryTests.cs
+  s_dd29e5ddaae7e7::t_a9d5724e97a8d3 1-70
+src/Koto.Testing/Assertions/AggregateAssertionsExtensions.cs
+  s_dd29e5ddaae7e7::t_dc304523cf167d 1-108
+src/Koto.Testing/Assertions/ResultAssertionsExtensions.cs
+  s_dd29e5ddaae7e7::t_dc304523cf167d 101-153
+tests/Koto.Testing.Tests/TypedErrorAssertionsTests.cs
+  s_dd29e5ddaae7e7::t_a9d5724e97a8d3 1-117
+src/Koto.Testing/Aggregates/Given.cs
+  s_dd29e5ddaae7e7::t_7172122a0e2b5e 1-62
+adr/ADR-018-testing-ddd-helpers.md
+  s_dd29e5ddaae7e7::t_d48b83a1fdedee 146-189
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ca72159ef2061c9fd441ab32f15c92911b1dda25",
+  "prompts": {},
+  "sessions": {
+    "s_dd29e5ddaae7e7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6f5e616a-606a-48de-9593-3b4010c2a40b",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
