@@ -1,0 +1,78 @@
+src/Koto.Application/Results/AppResult.NonGeneric.cs
+  s_dd29e5ddaae7e7::t_bd8b3f0a5baf72 5-20,22,24,26-119
+tests/Koto.Testing.Tests/ResultWithoutValueAssertionsTests.cs
+  s_dd29e5ddaae7e7::t_afdf68d1a1de1e 1-71
+tests/Koto.Application.Tests/AppResultWithoutValueTests.cs
+  s_dd29e5ddaae7e7::t_d8ada518dc0c08 1-117
+src/Koto.Domain/Unit.cs
+  s_dd29e5ddaae7e7::t_b52d6705f40baf 3-10
+src/Koto.Api.AspNetCore/Results/ResultHttpResultExtensions.cs
+  s_dd29e5ddaae7e7::t_9c2de223a1716d 10,29-30,47,49,69-74
+  s_dd29e5ddaae7e7::t_122984169c4ba2 75-82
+src/Koto.Domain/Results/Result.NonGeneric.cs
+  s_dd29e5ddaae7e7::t_f00f57e1141029 4-16,18,20,22,24-101,147,150,156
+src/Koto.Api.FastEndpoints/Endpoints/EndpointResultExtensions.cs
+  s_dd29e5ddaae7e7::t_9c2de223a1716d 17
+adr/ADR-027-simple-happy-path.md
+  s_dd29e5ddaae7e7::t_bb35e49c889b38 1-135
+tests/Koto.Application.Tests/HappyPathTests.cs
+  s_dd29e5ddaae7e7::t_c1ed26f5f9b72b 1-98,100-151
+  s_dd29e5ddaae7e7::t_367c69d4d49007 99
+src/Koto.Application/Envelope/Envelope.cs
+  s_dd29e5ddaae7e7::t_096dc91e2475b7 30-32,53-54
+src/Koto.Testing/Assertions/ResultAssertionsExtensions.cs
+  s_dd29e5ddaae7e7::t_0b0137e6181bcd 9-12,19-22,26-29,32-37,39-40,46-52,54,56-60,64,68-70,72,76,78-85,89-102,104-111,114-116,118-127,129-131,134,136,139,142,144-147,149-155,157-163,165,168-169,175-176,179-180,182-184,186-191
+  s_dd29e5ddaae7e7::t_ecc6255d33998e 66-67,71
+src/Koto.Infrastructure.Http/ServiceHttpClient.cs
+  s_dd29e5ddaae7e7::t_9c2de223a1716d 48-52,58-75
+  s_dd29e5ddaae7e7::t_e9ebe8c677d176 76-77
+tests/Koto.Infrastructure.Http.Tests/ServiceHttpClientTests.cs
+  s_dd29e5ddaae7e7::t_cca7f3a11c5ea4 26-27,69,74,79-118
+  s_dd29e5ddaae7e7::t_f50cc2893b866c 119
+tests/Koto.Domain.Tests/ResultWithoutValueTests.cs
+  s_dd29e5ddaae7e7::t_62f80dc2e62cca 1-142
+src/Koto.Application/CQRS/ICqrsDispatcher.cs
+  s_dd29e5ddaae7e7::t_096dc91e2475b7 10
+src/Koto.Application/Errors/ErrorEnrichment.cs
+  s_dd29e5ddaae7e7::t_096dc91e2475b7 6-9,72-80,84,86-89
+  s_dd29e5ddaae7e7::t_11d3b26e82b0cd 62
+src/Koto.Application/Results/AppResult.cs
+  s_dd29e5ddaae7e7::t_096dc91e2475b7 8-11,94,97-108
+  s_dd29e5ddaae7e7::t_ff2563a060ef15 109
+tests/Koto.Validation.Tests/ValidationBehaviorTests.cs
+  s_dd29e5ddaae7e7::t_cca7f3a11c5ea4 41
+tests/Koto.Domain.Tests/ResultMultiErrorTests.cs
+  s_dd29e5ddaae7e7::t_cca7f3a11c5ea4 76
+tests/Koto.Application.Tests/EnvelopeTests.cs
+  s_dd29e5ddaae7e7::t_cca7f3a11c5ea4 51,53,57,59,61-65
+tests/Koto.Application.Tests/CqrsDispatcherTests.cs
+  s_dd29e5ddaae7e7::t_cca7f3a11c5ea4 19
+tests/Koto.Application.Tests/AppResultTests.cs
+  s_dd29e5ddaae7e7::t_cca7f3a11c5ea4 65,72-141,180
+src/Koto.Domain/Results/Result.Collections.cs
+  s_dd29e5ddaae7e7::t_b52d6705f40baf 19
+src/Koto.Application/CQRS/ICommand.cs
+  s_dd29e5ddaae7e7::t_096dc91e2475b7 3
+src/Koto.Application/CQRS/ICommandHandler.cs
+  s_dd29e5ddaae7e7::t_096dc91e2475b7 8-9
+src/Koto.Api.AspNetCore/Results/ResultActionResultExtensions.cs
+  s_dd29e5ddaae7e7::t_9c2de223a1716d 25-26,46,48
+src/Koto.Application/CQRS/CqrsDispatcher.cs
+  s_dd29e5ddaae7e7::t_096dc91e2475b7 25,82,88,92
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "488812ea41adb911141c87f7663cf22a90c726d5",
+  "prompts": {},
+  "sessions": {
+    "s_dd29e5ddaae7e7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6f5e616a-606a-48de-9593-3b4010c2a40b",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
