@@ -1,0 +1,32 @@
+PLAN.md
+  s_dd29e5ddaae7e7::t_e22ad3a12e9d59 57-69
+skills/koto/SKILL.md
+  s_dd29e5ddaae7e7::t_e22ad3a12e9d59 96
+src/Koto.Api.FastEndpoints/KotoFastEndpointsConfig.cs
+  s_dd29e5ddaae7e7::t_a8b9f17ed4bbe8 27,42,61-95
+  s_dd29e5ddaae7e7::t_c3824ec8916f94 96
+src/Koto.Api.FastEndpoints/README.md
+  s_dd29e5ddaae7e7::t_a8b9f17ed4bbe8 15,74-93
+  s_dd29e5ddaae7e7::t_54c384abf4965f 94
+tests/Koto.Api.FastEndpoints.Tests/EnvelopeEndpointTests.cs
+  s_dd29e5ddaae7e7::t_a8b9f17ed4bbe8 59-70,169-190,192-223,240-241
+  s_dd29e5ddaae7e7::t_998426102bc16a 191
+adr/ADR-008-fastendpoints-api-layer.md
+  s_dd29e5ddaae7e7::t_a8b9f17ed4bbe8 164-182
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9bc89fa6ad8fc12085d6160b175f5309cc91263e",
+  "prompts": {},
+  "sessions": {
+    "s_dd29e5ddaae7e7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6f5e616a-606a-48de-9593-3b4010c2a40b",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
