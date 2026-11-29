@@ -3,7 +3,7 @@
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <PackageId>Koto.Domain</PackageId>
-    <Description>DDD building blocks for .NET: AggregateRoot, ValueObject, Entity, StronglyTypedId, Result&lt;T&gt;, Error, and IRepository. Zero external dependencies.</Description>
+    <Description>DDD building blocks for .NET: AggregateRoot, EventSourcedAggregateRoot, Entity, ValueObject, StronglyTypedId, Result, the Error catalog and domain events. Zero external dependencies.</Description>
     <PackageTags>ddd;domain;aggregate;valueobject;result;cqrs;microservices;dotnet</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
   </PropertyGroup>

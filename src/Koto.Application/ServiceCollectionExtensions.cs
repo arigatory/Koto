@@ -1,6 +1,7 @@
 using System.Reflection;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 
 namespace Koto.Application;
 
@@ -15,8 +16,9 @@ public sealed class KotoApplicationOptions
 
     /// <summary>
     /// When <c>true</c> (default), <c>AddKotoApplication</c> fails fast if a command or query in the
-    /// scanned assemblies has no handler there, or has more than one. Disable only when handlers are
-    /// registered by hand or live in assemblies that are not scanned.
+    /// scanned assemblies has no handler there, has more than one, or declares a result wrapper as its
+    /// result (<c>ICommand&lt;Result&lt;T&gt;&gt;</c> instead of <c>ICommand&lt;T&gt;</c>). Disable only when
+    /// handlers are registered by hand or live in assemblies that are not scanned.
     /// </summary>
     public bool ValidateHandlers { get; set; } = true;
 
@@ -45,7 +47,7 @@ public sealed class KotoApplicationOptions
     /// <summary>
     /// Adds <see cref="TransactionBehavior{TRequest,TResponse}"/> (wraps commands in an
     /// <see cref="IUnitOfWork"/> transaction; rolls back on failure results).
-    /// Requires an <see cref="IUnitOfWork"/> registration.
+    /// Requires an <see cref="IUnitOfWork"/> registration: the host refuses to start without one.
     /// </summary>
     public KotoApplicationOptions AddTransactionBehavior() => AddBehavior(typeof(TransactionBehavior<,>));
 }
@@ -71,14 +73,14 @@ public static class ServiceCollectionExtensions
     /// Registers <see cref="CqrsDispatcher"/>, scans <paramref name="assemblies"/> for handlers,
     /// registers the pipeline behaviors configured via <paramref name="configure"/> and, unless
     /// <see cref="KotoApplicationOptions.ValidateHandlers"/> is disabled, fails fast when a command or
-    /// query in those assemblies has no handler or more than one.
+    /// query in those assemblies has no handler, more than one, or a result wrapper as its result type.
     /// Behaviors execute in the order added (first = outermost); they are registered as
     /// open generics and close over the concrete command/query type at dispatch time.
     /// </summary>
     /// <param name="services">The service collection.</param>
     /// <param name="configure">Configures pipeline behaviors, e.g. <c>o =&gt; o.AddLoggingBehavior().AddTransactionBehavior()</c>.</param>
     /// <param name="assemblies">Assemblies to scan for handler implementations.</param>
-    /// <exception cref="InvalidOperationException">A scanned command or query has no handler, or several.</exception>
+    /// <exception cref="InvalidOperationException">A scanned command or query has no handler, several, or a result wrapper as its result type.</exception>
     public static IServiceCollection AddKotoApplication(
         this IServiceCollection services,
         Action<KotoApplicationOptions> configure,
@@ -97,6 +99,10 @@ public static class ServiceCollectionExtensions
         foreach (var behaviorType in options.BehaviorTypes)
             services.TryAddEnumerable(ServiceDescriptor.Transient(typeof(IPipelineBehavior<,>), behaviorType));
 
+        // A missing IUnitOfWork should stop the host at start, not the first command at run time.
+        if (options.BehaviorTypes.Contains(typeof(TransactionBehavior<,>)))
+            services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, TransactionBehaviorStartupCheck>());
+
         var scannedTypes = assemblies
             .SelectMany(AssemblyScanning.GetLoadableTypes)
             .Where(t => !t.IsAbstract && !t.IsInterface)
@@ -114,10 +120,10 @@ public static class ServiceCollectionExtensions
             if (problems.Count > 0)
             {
                 throw new InvalidOperationException(
-                    "Koto: every command and query needs exactly one handler in the scanned assemblies:\n - " +
+                    "Koto: commands and queries in the scanned assemblies are not wired correctly:\n - " +
                     string.Join("\n - ", problems) +
-                    "\nRegister the missing handlers, or set KotoApplicationOptions.ValidateHandlers = false " +
-                    "if they are registered by hand.");
+                    "\nEvery command and query needs exactly one handler and a bare result type. " +
+                    "Set KotoApplicationOptions.ValidateHandlers = false only if handlers are registered by hand.");
             }
         }
 

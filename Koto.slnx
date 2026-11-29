@@ -15,6 +15,10 @@
     <Project Path="src/Koto.Testing.Integration/Koto.Testing.Integration.csproj" />
     <Project Path="src/Koto.Validation/Koto.Validation.csproj" />
   </Folder>
+  <Folder Name="/tests/Fixtures/">
+    <Project Path="tests/Fixtures/LeakyDomain/LeakyDomain.csproj" />
+    <Project Path="tests/Fixtures/PureDomain/PureDomain.csproj" />
+  </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Koto.Api.AspNetCore.Tests/Koto.Api.AspNetCore.Tests.csproj" />
     <Project Path="tests/Koto.Api.FastEndpoints.Tests/Koto.Api.FastEndpoints.Tests.csproj" />

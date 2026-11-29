@@ -4,29 +4,19 @@ using Marten;
 
 namespace Koto.EventSourcing.Marten;
 
-/// <summary>Неголая форма event-sourced агрегата для трекинга в unit of work.</summary>
-public interface IEventSourcedAggregate
-{
-    /// <summary>События, ожидающие сохранения.</summary>
-    IReadOnlyList<IDomainEvent> UncommittedEvents { get; }
-
-    /// <summary>Очистка после успешного коммита.</summary>
-    void ClearUncommittedEvents();
-}
-
 /// <summary>
-/// Scoped-трекер агрегатов, застейдженных в текущую Marten-сессию через
-/// <c>IEventSourcedRepository.Append</c>: их uncommitted events очищаются
-/// после успешного коммита (и только после него).
+/// Scoped tracker of the aggregates staged into the current Marten session through
+/// <c>IEventSourcedRepository.Append</c>: their uncommitted events are cleared after a successful
+/// commit, and only then.
 /// </summary>
 public sealed class MartenAggregateTracker
 {
     private readonly List<IEventSourcedAggregate> _staged = [];
 
-    /// <summary>Регистрирует агрегат до коммита.</summary>
+    /// <summary>Registers an aggregate before the commit.</summary>
     public void Track(IEventSourcedAggregate aggregate) => _staged.Add(aggregate);
 
-    /// <summary>Очищает uncommitted events всех отслеживаемых агрегатов (после коммита).</summary>
+    /// <summary>Clears the uncommitted events of every tracked aggregate (after the commit).</summary>
     public void ClearAll()
     {
         foreach (var aggregate in _staged)
@@ -34,17 +24,17 @@ public sealed class MartenAggregateTracker
         _staged.Clear();
     }
 
-    /// <summary>Сбрасывает трекинг без очистки событий (rollback: события не сохранены).</summary>
+    /// <summary>Drops the tracking without clearing events (rollback: the events were not saved).</summary>
     public void Reset() => _staged.Clear();
 }
 
 /// <summary>
-/// <see cref="IUnitOfWork"/> поверх Marten <see cref="IDocumentSession"/>:
-/// события нескольких агрегатов и документы (например ledger-операции с
-/// идемпотентным OperationId) коммитятся одной транзакцией.
+/// <see cref="IUnitOfWork"/> over a Marten <see cref="IDocumentSession"/>: the events of several
+/// aggregates and documents (for example ledger operations with an idempotent operation id) commit in
+/// one transaction.
 /// <para>
-/// Паттерн: <c>repo.Append(a); repo.Append(b); session.Store(doc); await uow.CommitAsync(ct);</c>
-/// — либо всё, либо ничего. Совместим с <c>TransactionBehavior</c>.
+/// Pattern: <c>repo.Append(a); repo.Append(b); session.Store(doc); await uow.CommitAsync(ct);</c>
+/// — all or nothing. Works with <c>TransactionBehavior</c>.
 /// </para>
 /// </summary>
 public sealed class MartenUnitOfWork(
@@ -59,7 +49,7 @@ public sealed class MartenUnitOfWork(
     /// <inheritdoc/>
     public Task BeginTransactionAsync(CancellationToken ct = default)
     {
-        // Marten-сессия транзакционна на SaveChanges; явного Begin не требуется.
+        // A Marten session is transactional on SaveChanges; no explicit Begin is needed.
         _active = true;
         return Task.CompletedTask;
     }

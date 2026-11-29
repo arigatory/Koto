@@ -23,7 +23,44 @@ public class HandlerValidationTests
             Task.FromResult(AppResult<int>.Success(2));
     }
 
+    // The classic slip: the result wrapper goes into the type argument, although the handler adds it itself.
+    private sealed record WrappedCommand : ICommand<Result<int>>;
+
+    private sealed class WrappedCommandHandler : ICommandHandler<WrappedCommand, Result<int>>
+    {
+        public Task<AppResult<Result<int>>> HandleAsync(WrappedCommand command, CancellationToken ct = default) =>
+            Task.FromResult(AppResult<Result<int>>.Success(Result<int>.Success(1)));
+    }
+
+    private sealed record WrappedQuery : IQuery<AppResult<string>>;
+
+    private sealed class WrappedQueryHandler : IQueryHandler<WrappedQuery, AppResult<string>>
+    {
+        public Task<AppResult<AppResult<string>>> HandleAsync(WrappedQuery query, CancellationToken ct = default) =>
+            Task.FromResult(AppResult<AppResult<string>>.Success(AppResult<string>.Success("x")));
+    }
+
     private static readonly Assembly TestAssembly = typeof(HandlerValidationTests).Assembly;
+
+    [Fact]
+    public void Throws_when_a_command_declares_a_result_wrapper_as_its_result()
+    {
+        var act = () => new ServiceCollection().AddKotoApplication(TestAssembly);
+
+        act.Should().Throw<InvalidOperationException>()
+            .WithMessage($"*{typeof(WrappedCommand).FullName}: declares Result<Int32> as its result*")
+            .WithMessage("*ICommand<Int32>*");
+    }
+
+    [Fact]
+    public void Throws_when_a_query_declares_a_result_wrapper_as_its_result()
+    {
+        var act = () => new ServiceCollection().AddKotoApplication(TestAssembly);
+
+        act.Should().Throw<InvalidOperationException>()
+            .WithMessage($"*{typeof(WrappedQuery).FullName}: declares AppResult<String> as its result*")
+            .WithMessage("*IQuery<String>*");
+    }
 
     [Fact]
     public void Throws_when_command_has_no_handler()

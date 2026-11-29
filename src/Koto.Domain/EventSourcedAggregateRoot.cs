@@ -1,10 +1,12 @@
-using Koto.Domain;
-
-namespace Koto.EventSourcing.Marten;
+namespace Koto.Domain;
 
 /// <summary>
 /// Base class for event-sourced aggregate roots. State changes are modelled exclusively
 /// as domain events; the aggregate is reconstituted by replaying them.
+/// <para>
+/// The class knows nothing about storage: a domain project that derives from it references only
+/// <c>Koto.Domain</c>. Persistence (for example <c>Koto.EventSourcing.Marten</c>) lives in infrastructure.
+/// </para>
 /// </summary>
 /// <typeparam name="TId">The aggregate identifier type.</typeparam>
 public abstract class EventSourcedAggregateRoot<TId> : Entity<TId>, IEventSourcedAggregate

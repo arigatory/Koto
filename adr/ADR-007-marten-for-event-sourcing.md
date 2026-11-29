@@ -168,3 +168,26 @@ public async Task<Result<OrderId>> PlaceOrderAsync(PlaceOrderCommand cmd)
 5. **Конфликты транзакций между Marten и EF Core**  
    *Описание:* Некорректное использование транзакций может привести к частичной записи событий без соответствующего обновления read model или наоборот.  
    *Меры:* Использовать паттерн transactional outbox через Wolverine для координации между Marten и EF Core. Документировать допустимые паттерны транзакций в CONTRIBUTING.md.
+
+---
+
+## Ревизия 2026-11-29 (v0.5.0-preview.2)
+
+**`EventSourcedAggregateRoot<TId>` и `IEventSourcedAggregate` перенесены из `Koto.EventSourcing.Marten` в `Koto.Domain`**
+(namespace `Koto.Domain`). Контракт не изменился — только пакет и namespace.
+
+Мотивация:
+
+- **Домен не должен знать о хранилище.** Базовый класс не использует ни одного типа Marten — только `Entity<TId>`
+  и `IDomainEvent`. Но пока он лежал в Marten-пакете, доменный проект с event-sourced агрегатом был обязан
+  ссылаться на `Koto.EventSourcing.Marten`, а через него — на Marten, OpenTelemetry и `Koto.Application`.
+  Так было в Real Board Games: `Wallet.Domain.csproj` ссылался на Marten ради одного базового класса.
+- **Выбор «состояние или события» — решение модели, а не инфраструктуры.** `AggregateRoot<TId>` и
+  `EventSourcedAggregateRoot<TId>` теперь лежат рядом.
+
+В Marten-пакете остаются `IEventSourcedRepository`, `MartenEventSourcedRepository`, `MartenUnitOfWork`, проекции.
+
+Миграция для потребителей: в доменном проекте убрать `<PackageReference Include="Koto.EventSourcing.Marten" />`
+и `using Koto.EventSourcing.Marten;` — базовый класс берётся из `using Koto.Domain;`. Переадресации типа
+(`TypeForwardedTo`) нет и быть не может: она не умеет менять namespace. Файл, где уже есть `using Koto.Domain;`,
+компилируется без правок.

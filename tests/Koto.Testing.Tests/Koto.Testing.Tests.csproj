@@ -22,6 +22,8 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Koto.Testing\Koto.Testing.csproj" />
     <ProjectReference Include="..\..\src\Koto.Validation\Koto.Validation.csproj" />
+    <ProjectReference Include="..\Fixtures\PureDomain\PureDomain.csproj" />
+    <ProjectReference Include="..\Fixtures\LeakyDomain\LeakyDomain.csproj" />
   </ItemGroup>
 
 </Project>
