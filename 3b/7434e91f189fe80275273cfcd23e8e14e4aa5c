@@ -1,0 +1,35 @@
+src/Koto.Validation/KotoValidators.cs
+  s_dd29e5ddaae7e7::t_5f8d207093c8eb 22-25,36-37,41,51,76,79-80
+PLAN.md
+  s_dd29e5ddaae7e7::t_7dd9bee90943fa 15-18
+src/Koto.Validation/README.md
+  s_dd29e5ddaae7e7::t_7dd9bee90943fa 76,81-83,86,92-94
+skills/koto/references/domain-as-spec.md
+  s_dd29e5ddaae7e7::t_7dd9bee90943fa 153
+adr/ADR-009-fluent-validation-must-be-value-object.md
+  s_dd29e5ddaae7e7::t_7dd9bee90943fa 245-250,259-262
+CLAUDE.md
+  s_dd29e5ddaae7e7::t_7dd9bee90943fa 51-53
+tests/Koto.Validation.Tests/KotoValidatorsTests.cs
+  s_dd29e5ddaae7e7::t_85f639b6155a7f 66,72-73,75,79-80,82-86,216,218,220-222
+docs/migrations/0.4-to-0.5.md
+  s_dd29e5ddaae7e7::t_7dd9bee90943fa 42-44,53-54
+skills/koto/SKILL.md
+  s_dd29e5ddaae7e7::t_7dd9bee90943fa 82
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3b7434e91f189fe80275273cfcd23e8e14e4aa5c",
+  "prompts": {},
+  "sessions": {
+    "s_dd29e5ddaae7e7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6f5e616a-606a-48de-9593-3b4010c2a40b",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
