@@ -41,7 +41,7 @@ Sources of truth, in priority order:
 ## The shape of Koto code
 
 ```csharp
-// Domain — a rule is one line: a condition and the error it breaks.
+// Domain — a rule is one line: a condition and the error it returns.
 public Result Cancel(string reason, DateTimeOffset now)
 {
     if (IsCancelled) return new OrderAlreadyCancelled(Id);

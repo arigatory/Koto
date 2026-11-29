@@ -29,7 +29,7 @@ dotnet add package Koto.Domain --prerelease
 
 ## An aggregate
 
-A rule is one line: a condition and the error it breaks. Success is a value or `Result.Ok`.
+A rule is one line: a condition and the error it returns. Success is a value or `Result.Ok`.
 
 <!-- snippet:koto/rules -->
 ```csharp

@@ -20,7 +20,7 @@ tested on every commit. Under each one is the same thing written without Koto.
 
 ### A rule is one line
 
-A condition, and the error it breaks. `Result` in the signature says the operation can refuse.
+A condition, and the error it returns. `Result` in the signature says the operation can refuse.
 
 <!-- snippet:koto/rules -->
 ```csharp

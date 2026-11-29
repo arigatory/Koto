@@ -20,7 +20,7 @@ samples/Shop/
 
 Start with these four files, in this order:
 
-1. [`Orders/Order.cs`](Shop/Shop.Domain/Orders/Order.cs) — an aggregate. Every rule is one line: a condition and the error it breaks.
+1. [`Orders/Order.cs`](Shop/Shop.Domain/Orders/Order.cs) — an aggregate. Every rule is one line: a condition and the error it returns.
 2. [`Orders/OrderErrors.cs`](Shop/Shop.Domain/Orders/OrderErrors.cs) — the rules by name. Each error is a type; its properties reach the client as `details`.
 3. [`Orders/CancelOrder.cs`](Shop/Shop.Application/Orders/CancelOrder.cs) — a use case: load, ask the aggregate, return what it said.
 4. [`OrderTests.cs`](Shop/Shop.Tests/OrderTests.cs) — the same rules as sentences that run.
