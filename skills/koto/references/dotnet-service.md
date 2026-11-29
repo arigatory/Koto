@@ -8,7 +8,7 @@ Exact signatures can shift between minor releases (Koto is pre-1.0; the current 
 |---|---|
 | Domain model (always) | `Koto.Domain` — zero deps: `AggregateRoot<TId>`, `EventSourcedAggregateRoot<TId>`, `Entity<TId>`, `ValueObject`, `StronglyTypedId<T>`, `Result` / `Result<T>`, abstract `Error` (catalog of records), `ErrorCode`, `Errors.General`, `IDomainEvent` |
 | Application layer (always) | `Koto.Application` — `ICommand`/`IQuery` + handlers, `ICqrsDispatcher`, behaviors, `AppResult` / `AppResult<T>`, `EnrichedError`, `Envelope<T>`, `IRepository`, `IUnitOfWork`, `PagedList<T>`, integration contracts |
-| Request validation | `Koto.Validation` — FluentValidation v12 extensions (`MustBeValueObject`, `ListMustContainNumberOfItems`), `ValidationBehavior`, `AddValidationBehavior()`, `AddKotoValidation(asm)` |
+| Request validation | `Koto.Validation` — FluentValidation v12 extensions (`MustBeValueObject`, `MustBeValueObjectOrNull`, `ListMustContainNumberOfItems`), `ValidationBehavior`, `AddValidationBehavior()`, `AddKotoValidation(asm)` |
 | State-based persistence | `Koto.Infrastructure.EFCore` — `KotoDbContext`, generic `Repository<TAgg,TId>`, `EfCoreUnitOfWork<TContext>`, strongly-typed-id conventions, `ToPagedListAsync`, Wolverine outbox wiring (`AddKotoEFCore<TContext>`) |
 | Event sourcing (storage) | `Koto.EventSourcing.Marten` — `IEventSourcedRepository<,>`, `MartenUnitOfWork`, projections (PostgreSQL/Marten 9). Infrastructure only: the aggregate base `EventSourcedAggregateRoot<TId>` is in `Koto.Domain` |
 | HTTP API (FastEndpoints) | `Koto.Api.FastEndpoints` — `CommandEndpoint`/`QueryEndpoint`/`Mapped*`, `AddKotoApi`/`UseKotoApi`/`UseKotoFastEndpoints`, correlation, exception handler; pulls in `Koto.Api.AspNetCore` and `Koto.Validation` |
@@ -29,7 +29,7 @@ Most packages put everything in the namespace equal to the package id; the excep
 |---|---|
 | `Koto.Domain` | all of Koto.Domain: `AggregateRoot<TId>`, `EventSourcedAggregateRoot<TId>`, `Entity<TId>`, `ValueObject`, `StronglyTypedId<T>`, `Result<T>`, `Result`, `Error`, `Errors`, `ErrorList<T>`, `DomainEvent`, `IDomainEvent`, `IHasDomainEvents` |
 | `Koto.Application` | all of Koto.Application: `ICommand`/`IQuery` + handlers, `ICqrsDispatcher`, `AppResult<T>`, `AppResult`, `EnrichedError`, the `ForField`/`Enrich`/`WithDetails` verbs, `Envelope<T>`, `IRepository<,>`, `IUnitOfWork`, `PagedList<T>`, `KotoApplicationOptions`, `AddKotoApplication`, integration contracts |
-| `Koto.Validation` | `MustBeValueObject`, `ListMustContainNumberOfItems`, `AddValidationBehavior`, `AddKotoValidation` |
+| `Koto.Validation` | `MustBeValueObject`, `MustBeValueObjectOrNull`, `ListMustContainNumberOfItems`, `AddValidationBehavior`, `AddKotoValidation` |
 | `Koto.Infrastructure.EFCore` | `KotoDbContext`, `Repository<TAgg,TId>`, `EfCoreUnitOfWork<TContext>`, `AddKotoEFCore`, `ToPagedListAsync` |
 | `Koto.Api.FastEndpoints` | `AddKotoApi`, `UseKotoApi`, `UseKotoFastEndpoints`, `MapKotoFastEndpoints` |
 | `Koto.Api.FastEndpoints.Endpoints` | **`CommandEndpoint<…>`, `QueryEndpoint<…>`, `MappedCommandEndpoint<…>`, `MappedQueryEndpoint<…>`** — every endpoint file needs this one |

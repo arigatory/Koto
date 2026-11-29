@@ -21,8 +21,7 @@ public static class KotoValidators
     /// A factory parses: it answers whether what it was given is a valid value, and is never asked about a
     /// value that is not there. A missing value (<c>null</c>) is reported as
     /// <see cref="Errors.General.ValueIsRequired"/> — whether a value is needed is the request's rule, not the
-    /// value object's. That a value may be absent is said by the validator, in the open:
-    /// <c>RuleFor(x =&gt; x.Phone).MustBeValueObject(Phone.Create).When(x =&gt; x.Phone is not null)</c>.
+    /// value object's. For a value that may be absent write <c>MustBeValueObjectOrNull</c>.
     /// </para>
     /// </summary>
     public static IRuleBuilderOptionsConditions<T, TSource?> MustBeValueObject<T, TSource, TValueObject>(
@@ -49,6 +48,36 @@ public static class KotoValidators
         {
             if (value is { } present) Report(factory(present), ctx);
             else Report(new Errors.General.ValueIsRequired(), ctx);
+        });
+    }
+
+    /// <summary>
+    /// The rule for a value that may be absent: nothing sent (<c>null</c>) is fine, and a value that is there
+    /// must pass the domain factory — <c>RuleFor(x =&gt; x.Phone).MustBeValueObjectOrNull(Phone.Create)</c>.
+    /// The factory is not asked about a missing value.
+    /// </summary>
+    public static IRuleBuilderOptionsConditions<T, TSource?> MustBeValueObjectOrNull<T, TSource, TValueObject>(
+        this IRuleBuilder<T, TSource?> ruleBuilder,
+        Func<TSource, Result<TValueObject>> factory)
+        where TSource : notnull
+    {
+        ArgumentNullException.ThrowIfNull(factory);
+        return ruleBuilder.Custom((value, ctx) =>
+        {
+            if (value is not null) Report(factory(value), ctx);
+        });
+    }
+
+    /// <summary>The same rule for a nullable value type (<c>int? Copies</c>, <c>Guid? ParentId</c>).</summary>
+    public static IRuleBuilderOptionsConditions<T, TSource?> MustBeValueObjectOrNull<T, TSource, TValueObject>(
+        this IRuleBuilder<T, TSource?> ruleBuilder,
+        Func<TSource, Result<TValueObject>> factory)
+        where TSource : struct
+    {
+        ArgumentNullException.ThrowIfNull(factory);
+        return ruleBuilder.Custom((value, ctx) =>
+        {
+            if (value is { } present) Report(factory(present), ctx);
         });
     }
 

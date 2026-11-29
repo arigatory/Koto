@@ -16,6 +16,7 @@ dotnet add package Koto.Validation
 | Type | Purpose |
 |---|---|
 | `KotoValidators.MustBeValueObject<T, TSource, TValueObject>` | Validates a property by calling a domain factory (`Func<TSource, Result<TVO>>`) — any source type |
+| `KotoValidators.MustBeValueObjectOrNull<T, TSource, TValueObject>` | The same for a value that may be absent: `null` is fine, a value that is there must pass the factory |
 | `KotoValidators.ListMustContainNumberOfItems` | Min/max count rule with `Errors.General.CollectionIsTooSmall/Large` |
 | `ValidationBehavior<TRequest, TResponse>` | Runs all validators for the request **sequentially** before the handler |
 | `ValidationRuleFailed` | The error for rules not backed by a domain factory (`validation.rule.failed`, `details.rule` = the rule's code) |
@@ -78,19 +79,20 @@ validator says both things in the open — what must be there, and what may be a
 ```csharp
 public sealed record RegisterCustomerCommand(string Email, string? Phone, int? Age) : ICommand<Guid>;
 
-RuleFor(x => x.Email).MustBeValueObject(Email.Create);                                   // must be there, and be an email
-RuleFor(x => x.Phone).MustBeValueObject(Phone.Create).When(x => x.Phone is not null);    // may be absent; when it is there it must be a phone
-RuleFor(x => x.Age).MustBeValueObject(Age.Create).When(x => x.Age is not null);          // the same for a number
+RuleFor(x => x.Email).MustBeValueObject(Email.Create);         // must be there, and be an email
+RuleFor(x => x.Phone).MustBeValueObjectOrNull(Phone.Create);   // may be absent; when it is there it must be a phone
+RuleFor(x => x.Age).MustBeValueObjectOrNull(Age.Create);       // the same for a number
 ```
 
-| The request sent | `MustBeValueObject(…)` | `MustBeValueObject(…).When(x => x.P is not null)` |
+| The request sent | `MustBeValueObject` | `MustBeValueObjectOrNull` |
 |---|---|---|
 | nothing (`null`) | `general.value.is-required` | fine |
 | `""` or anything the factory refuses | the factory's error | the factory's error |
 | a valid value | fine | fine |
 
-A nullable type alone does not make a value optional: without `When` a missing `Phone` is
-`general.value.is-required`. Nothing about optionality is hidden — not in the domain, not in the library.
+A nullable type alone does not make a value optional: a missing `Phone` under `MustBeValueObject` is
+`general.value.is-required`. Nothing about optionality is hidden — not in the domain, not in the library:
+the name of the rule says it.
 
 In the handler an optional value is parsed only when it is there:
 

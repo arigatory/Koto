@@ -63,17 +63,24 @@ public class KotoValidatorsTests
             RuleFor(x => x.Email).MustBeValueObject(Email.Create);
     }
 
-    // That a value may be absent is said here, in the open: When(… is not null).
+    // That a value may be absent is said here, in the open, by the name of the rule.
     private sealed class WholeRequestValidator : AbstractValidator<Request>
     {
         public WholeRequestValidator()
         {
             RuleFor(x => x.Email).MustBeValueObject(Email.Create);
-            RuleFor(x => x.BackupEmail).MustBeValueObject(Email.Create).When(x => x.BackupEmail is not null);
-            RuleFor(x => x.Copies).MustBeValueObject(Quantity.Create).When(x => x.Copies is not null);
+            RuleFor(x => x.BackupEmail).MustBeValueObjectOrNull(Email.Create);
+            RuleFor(x => x.Copies).MustBeValueObjectOrNull(Quantity.Create);
             RuleForEach(x => x.Cc).MustBeValueObject(Email.Create);
-            RuleFor(x => x.Contact.Email).MustBeValueObject(Email.Create).When(x => x.Contact.Email is not null);
+            RuleFor(x => x.Contact.Email).MustBeValueObjectOrNull(Email.Create);
         }
+    }
+
+    // FluentValidation's own condition says the same in more words; it keeps working.
+    private sealed class WrittenWithWhenValidator : AbstractValidator<Request>
+    {
+        public WrittenWithWhenValidator() =>
+            RuleFor(x => x.BackupEmail).MustBeValueObject(Email.Create).When(x => x.BackupEmail is not null);
     }
 
     // A nullable type alone does not make a value optional: nobody said it may be absent.
@@ -210,6 +217,26 @@ public class KotoValidatorsTests
         BackupOf(null).Value.Should().Be("no backup address");
         BackupOf("b@c.com").Value.Should().Be("b@c.com");
         BackupOf("nope").Should().Match<Result<string>>(r => r.IsFailure && r.FirstError is EmailIsMalformed);
+    }
+
+    [Fact]
+    public void MustBeValueObjectOrNull_does_not_ask_the_factory_about_a_missing_value()
+    {
+        var parsedBefore = Email.Parsed;
+
+        new WholeRequestValidator().Validate(Valid).IsValid.Should().BeTrue();
+
+        Email.Parsed.Should().Be(parsedBefore + 1, "only the required Email was there to parse");
+    }
+
+    [Fact]
+    public void The_same_rule_can_be_written_with_When()
+    {
+        var validator = new WrittenWithWhenValidator();
+
+        validator.Validate(new Request { BackupEmail = null }).IsValid.Should().BeTrue();
+        validator.Validate(new Request { BackupEmail = "nope" }).Errors.Should().ContainSingle()
+            .Which.CustomState.Should().BeOfType<EmailIsMalformed>();
     }
 
     [Fact]
