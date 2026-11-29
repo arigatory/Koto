@@ -1,0 +1,113 @@
+samples/Shop/Shop.Api/Endpoints/Endpoints.cs
+  s_dd29e5ddaae7e7::t_304b313ed1fd0f 1-45
+samples/Shop/Shop.Domain/Orders/OrderLine.cs
+  s_dd29e5ddaae7e7::t_0d08403f91febd 1-25
+src/Koto.Testing/Fakes/FakeRepository.cs
+  s_dd29e5ddaae7e7::t_138429460a3d5c 9-13,17
+src/Koto.Testing/Catalog/DomainMap.cs
+  s_dd29e5ddaae7e7::t_bf97353e52b23f 1-337
+samples/Shop/Shop.Domain/Orders/OrderEvents.cs
+  s_dd29e5ddaae7e7::t_0d08403f91febd 1-10
+samples/Shop/Shop.Tests/OrderTests.cs
+  s_dd29e5ddaae7e7::t_138429460a3d5c 1-79
+samples/Shop/Shop.Domain/Customers/Email.cs
+  s_dd29e5ddaae7e7::t_0d08403f91febd 1-25
+samples/Shop/Shop.Application/Orders/PlaceOrder.cs
+  s_dd29e5ddaae7e7::t_a12b9dc348a2ed 1-34
+samples/Shop.WithoutKoto/Shop.WithoutKoto.csproj
+  s_dd29e5ddaae7e7::t_1b5d49ef0e335c 1-9
+samples/Shop/Shop.Tests/ArchitectureTests.cs
+  s_dd29e5ddaae7e7::t_138429460a3d5c 1-7,9-22,29-30
+  s_dd29e5ddaae7e7::t_f23ca5932266e5 8,23-28
+samples/Shop.Behaviour.Tests/ShopBehaviour.cs
+  s_dd29e5ddaae7e7::t_1b5d49ef0e335c 266-267
+  s_dd29e5ddaae7e7::t_e6ec3b58fd7d53 1-265
+samples/Shop/Shop.Domain/Orders/OrderErrors.cs
+  s_dd29e5ddaae7e7::t_0d08403f91febd 1-25
+samples/Shop.WithoutKoto/Api/Envelope.cs
+  s_dd29e5ddaae7e7::t_1b5d49ef0e335c 1-34
+samples/Shop.WithoutKoto/Api/Middleware.cs
+  s_dd29e5ddaae7e7::t_1b5d49ef0e335c 1-61
+samples/Shop.Behaviour.Tests/Shop.Behaviour.Tests.csproj
+  s_dd29e5ddaae7e7::t_1b5d49ef0e335c 23
+  s_dd29e5ddaae7e7::t_e6ec3b58fd7d53 1-22,24-26
+src/Koto.Application/Errors/ErrorDetails.cs
+  s_dd29e5ddaae7e7::t_e28004122dde7e 14-17,53,68-80
+  s_dd29e5ddaae7e7::t_431b8406895230 81-82
+samples/Shop/Shop.Domain/Customers/CustomerErrors.cs
+  s_dd29e5ddaae7e7::t_0d08403f91febd 1-14
+samples/Shop/Shop.Application/Customers/ICustomerRepository.cs
+  s_dd29e5ddaae7e7::t_a12b9dc348a2ed 1-9
+samples/Shop/Shop.Domain/Orders/Order.cs
+  s_dd29e5ddaae7e7::t_0d08403f91febd 1-59
+samples/Shop/Shop.Domain/Customers/Customer.cs
+  s_dd29e5ddaae7e7::t_0d08403f91febd 1-25
+samples/Shop/Shop.Application/Orders/GetOrder.cs
+  s_dd29e5ddaae7e7::t_a12b9dc348a2ed 1-31
+samples/Shop/Shop.Application/Orders/OrderNotFound.cs
+  s_dd29e5ddaae7e7::t_a12b9dc348a2ed 1-6
+samples/Shop/Shop.Application/Customers/RegisterCustomer.cs
+  s_dd29e5ddaae7e7::t_a12b9dc348a2ed 1-37
+samples/Shop.WithoutKoto/Domain/Email.cs
+  s_dd29e5ddaae7e7::t_1b5d49ef0e335c 1-21
+samples/Shop/Shop.Tests/CancelOrderTests.cs
+  s_dd29e5ddaae7e7::t_138429460a3d5c 1-64
+samples/Shop/Shop.Api/Program.cs
+  s_dd29e5ddaae7e7::t_304b313ed1fd0f 1-28
+samples/Shop/Shop.Api/Shop.Api.csproj
+  s_dd29e5ddaae7e7::t_304b313ed1fd0f 1-14
+samples/Shop/Shop.Tests/OrderLineAndEmailTests.cs
+  s_dd29e5ddaae7e7::t_138429460a3d5c 1-62
+Koto.slnx
+  s_dd29e5ddaae7e7::t_f23ca5932266e5 2-9
+samples/Shop/docs/domain-map.md
+  s_dd29e5ddaae7e7::t_25f9eb0caacb8c 1-68
+samples/Shop.WithoutKoto/Domain/ShopException.cs
+  s_dd29e5ddaae7e7::t_1b5d49ef0e335c 1-92
+samples/README.md
+  s_dd29e5ddaae7e7::t_ab4c7d770171b0 1-61
+samples/Shop.WithoutKoto/Application/ShopService.cs
+  s_dd29e5ddaae7e7::t_1b5d49ef0e335c 1-93
+samples/Shop/Shop.Domain/Shop.Domain.csproj
+  s_dd29e5ddaae7e7::t_0d08403f91febd 1-6,10-16
+  s_dd29e5ddaae7e7::t_f23ca5932266e5 7-9
+samples/Shop/Shop.Api/Infrastructure/InMemoryStorage.cs
+  s_dd29e5ddaae7e7::t_304b313ed1fd0f 1-37
+tests/Koto.Testing.Tests/DomainMapTests.cs
+  s_dd29e5ddaae7e7::t_f23ca5932266e5 1-96
+samples/Shop.WithoutKoto/Domain/Customer.cs
+  s_dd29e5ddaae7e7::t_1b5d49ef0e335c 1-9
+samples/Shop.WithoutKoto/Domain/Order.cs
+  s_dd29e5ddaae7e7::t_1b5d49ef0e335c 1-72
+samples/Shop.WithoutKoto/Infrastructure/InMemoryStorage.cs
+  s_dd29e5ddaae7e7::t_1b5d49ef0e335c 1-27
+samples/Shop.WithoutKoto/Program.cs
+  s_dd29e5ddaae7e7::t_1b5d49ef0e335c 1-40
+tests/Koto.Application.Tests/ErrorDetailsTests.cs
+  s_dd29e5ddaae7e7::t_f94a386f1cdbfc 20-42
+samples/Shop/Shop.Application/Orders/CancelOrder.cs
+  s_dd29e5ddaae7e7::t_a12b9dc348a2ed 1-20
+samples/Shop/Shop.Application/Shop.Application.csproj
+  s_dd29e5ddaae7e7::t_a12b9dc348a2ed 1-6,10-18
+  s_dd29e5ddaae7e7::t_f23ca5932266e5 7-9
+samples/Shop/Shop.Application/Orders/IOrderRepository.cs
+  s_dd29e5ddaae7e7::t_a12b9dc348a2ed 1-6
+samples/Shop/Shop.Tests/Shop.Tests.csproj
+  s_dd29e5ddaae7e7::t_138429460a3d5c 1-25
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "25314707f2d6b28eb7fa6db27301dde01c31b947",
+  "prompts": {},
+  "sessions": {
+    "s_dd29e5ddaae7e7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6f5e616a-606a-48de-9593-3b4010c2a40b",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
