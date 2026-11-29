@@ -21,8 +21,10 @@ public sealed class PlaceOrderHandler(ICustomerRepository customers, IOrderRepos
         var customer = await customers.GetByIdAsync(new CustomerId(command.CustomerId), ct);
         if (customer is null) return new CustomerNotFound(command.CustomerId);
 
+        #region snippet:all-errors
         var lines = Result.Traverse(command.Lines, line => OrderLine.Create(line.Product, line.Quantity));
         if (lines.IsFailure) return lines.Errors.ForField(nameof(command.Lines));
+        #endregion
 
         var placed = Order.Place(customer.Id, lines.Value, clock.GetUtcNow());
         if (placed.IsFailure) return placed.Errors;

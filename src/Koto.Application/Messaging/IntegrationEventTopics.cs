@@ -3,18 +3,19 @@ using System.Reflection;
 namespace Koto.Application;
 
 /// <summary>
-/// Конвенция «тип ↔ топик 1:1»: каждый интеграционный контракт объявляет
-/// <c>public const string Topic = "service.event-name";</c>. Единая точка резолва —
-/// её используют и публикация/подписка (Koto.Messaging.Wolverine), и тестовые
-/// продюсеры (Koto.Testing.Integration).
+/// The "one type, one topic" convention: every integration contract declares
+/// <c>public const string Topic = "service.event-name";</c>. This is the single place that resolves it —
+/// used by publishing and subscribing (Koto.Messaging.Wolverine) and by test producers
+/// (Koto.Testing.Integration).
 /// </summary>
 public static class IntegrationEventTopics
 {
-    /// <summary>Топик контракта <typeparamref name="T"/> из его константы <c>Topic</c>.</summary>
+    /// <summary>The topic of the contract <typeparamref name="T"/>, read from its <c>Topic</c> constant.</summary>
     public static string For<T>()
         where T : IIntegrationEvent => For(typeof(T));
 
-    /// <summary>Топик контракта из его константы <c>Topic</c>; отсутствие константы — ошибка (fail fast).</summary>
+    /// <summary>The topic of a contract, read from its <c>Topic</c> constant.</summary>
+    /// <exception cref="InvalidOperationException">The type declares no <c>Topic</c> constant.</exception>
     public static string For(Type eventType)
     {
         var field = eventType.GetField(

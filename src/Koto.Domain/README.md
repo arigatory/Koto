@@ -1,144 +1,183 @@
 # Koto.Domain
 
-DDD building blocks for .NET microservices. Zero external dependencies.
+What a domain model is built from: aggregates, value objects, typed identifiers, events, and results
+instead of exceptions. No dependencies. Part of the [Koto](https://github.com/arigatory/Koto) suite.
 
 ## Install
 
 ```bash
-dotnet add package Koto.Domain
+dotnet add package Koto.Domain --prerelease
 ```
 
 ## What's included
 
 | Type | Purpose |
 |---|---|
-| `AggregateRoot<TId>` | Base class that collects domain events |
-| `Entity<TId>` | Identity-based equality (transient entities are never equal) |
-| `ValueObject` | Component-based equality |
-| `StronglyTypedId<T>` | Typed wrappers for Guid / int / string IDs |
-| `Error` | **Abstract** record — every error is a record type from a catalog; its properties are the data the error guarantees |
-| `ErrorCode` | Validates codes: `context.entity.problem`, at least three kebab-case segments |
-| `Errors.General` | Shared catalog: `ValueIsRequired`, `InvalidLength`, `NotFound`, `CollectionIsTooSmall`, `CollectionIsTooLarge` |
-| `Result<T>` | A value or an `ErrorList<Error>`; `FirstError` is the headline, `Errors` is the whole list |
-| `ErrorList<TError>` | Immutable error list that converts implicitly into a result: `return other.Errors;` |
-| `Result` (static) | `Success()` / `Failure(…)` for void flows, `Combine`, `Sequence`, `Traverse` |
-| `IDomainEvent` / `DomainEvent` | Event interfaces and base record (`init` properties survive JSON round-trips) |
-| `Unit` | Return type for commands that produce no value |
+| `AggregateRoot<TId>` | An aggregate that keeps its state and records the domain events it raised |
+| `EventSourcedAggregateRoot<TId>` | An aggregate whose state is its events; storage lives in infrastructure (e.g. `Koto.EventSourcing.Marten`) |
+| `Entity<TId>` | Equality by identifier |
+| `ValueObject` | Equality by components, for value objects that need a custom one; a `record` is enough otherwise |
+| `StronglyTypedId<T>` | `OrderId` instead of `Guid` |
+| `Result` / `Result<T>` | The outcome of an operation: success (with a value) or every error that stopped it |
+| `Error` | **Abstract** — each error is a record of its own with a stable code; its properties are its data |
+| `ErrorList<TError>` | The errors of a failed result; returning it propagates all of them |
+| `Errors.General` | A few shared errors: `NotFound`, `ValueIsRequired`, `InvalidLength`, … |
+| `IDomainEvent` / `DomainEvent` | What happened inside the service |
 
-> `IRepository<TAgg, TId>` lives in **Koto.Application** (next to `IUnitOfWork`) — the port
-> belongs to the layer that consumes it (handlers); the domain stays persistence-free.
+> Repositories and the unit of work are ports of the application layer: `IRepository<TAgg, TId>` and
+> `IUnitOfWork` live in **Koto.Application**. The domain knows nothing about storage.
+
+## An aggregate
+
+A rule is one line: a condition and the error it breaks. Success is a value or `Result.Ok`.
+
+<!-- snippet:koto/rules -->
+```csharp
+public static Result<Order> Place(CustomerId customerId, IReadOnlyList<OrderLine> lines, DateTimeOffset now)
+{
+    if (lines.Count == 0) return new OrderHasNoLines();
+    if (lines.Count > MaxLines) return new OrderHasTooManyLines(MaxLines);
+
+    var order = new Order(OrderId.New(), customerId, lines, placedAt: now);
+    order.AddDomainEvent(new OrderPlacedDomainEvent(order.Id, customerId));
+    return order;
+}
+
+public Result Cancel(string reason, DateTimeOffset now)
+{
+    if (IsCancelled) return new OrderAlreadyCancelled(Id);
+    if (now > CancellableUntil) return new CancellationWindowClosed(CancellableUntil);
+
+    IsCancelled = true;
+    AddDomainEvent(new OrderCancelledDomainEvent(Id, reason));
+    return Result.Ok;
+}
+
+private DateTimeOffset CancellableUntil => PlacedAt + CancellationWindow;
+```
+<!-- /snippet -->
+
+The whole class, with its constructor and state:
+[`samples/Shop/Shop.Domain/Orders/Order.cs`](https://github.com/arigatory/Koto/blob/main/samples/Shop/Shop.Domain/Orders/Order.cs).
+
+Habits that keep it readable:
+
+- The numbers a rule uses are named constants with a summary (`Order.MaxLines`, `Order.CancellationWindow`).
+- Time comes in as a parameter (`DateTimeOffset now`); the handler gets it from `TimeProvider`. The model never asks the clock.
+- `AddDomainEvent(...)` records what happened. Events are delivered when the unit of work commits.
 
 ## Errors are types
 
+<!-- snippet:koto/errors -->
 ```csharp
-// Identity.Domain/Errors/OtpErrors.cs — the catalog reads as the contract
-public sealed record OtpExpired(DateTimeOffset ExpiredAt)
-    : Error("identity.otp.expired", "The code has expired.");
+public sealed record OrderHasNoLines()
+    : Error("shop.order.no-lines", "An order needs at least one line.");
 
-public sealed record OtpTooManyAttempts(int RetryAfterSeconds)
-    : Error("identity.otp.too-many-attempts", "Too many attempts. Try again later.");
-```
-
-- There is no `new Error(code, message)`: `Error` is abstract. Define the record in the layer that
-  detects the condition — domain, application or infrastructure.
-- The record's properties are the error's guaranteed data. They reach clients as `details`
-  (`{ "retryAfterSeconds": 42 }`), and C# code can pattern-match on the type.
-- Codes are validated on construction (`ErrorCode.Pattern`): `orders.order.not-found`,
-  `general.value.is-required`. `Koto.Testing`'s `ErrorCatalog.ShouldBeValid(assembly)` checks the
-  format and the uniqueness of codes across the whole catalog.
-- Shared errors are created the same way: `new Errors.General.NotFound("order", id)`.
-
-## Usage
-
-### Value Object
-
-```csharp
-public sealed record Email
-{
-    public string Value { get; }
-    private Email(string value) => Value = value;
-
-    public static Result<Email> Create(string value) =>
-        string.IsNullOrWhiteSpace(value) ? new Errors.General.ValueIsRequired() :
-        value.Length > 150              ? new Errors.General.InvalidLength(1, 150) :
-                                          new Email(value);
-}
-```
-
-### Aggregate Root
-
-```csharp
-public sealed record OrderId(Guid Value) : StronglyTypedId<Guid>(Value)
-{
-    public static OrderId New() => new(Guid.NewGuid());
-}
+public sealed record OrderHasTooManyLines(int MaxLines)
+    : Error("shop.order.too-many-lines", $"An order can hold at most {MaxLines} lines.");
 
 public sealed record OrderAlreadyCancelled(OrderId OrderId)
-    : Error("orders.order.already-cancelled", "The order is already cancelled.");
+    : Error("shop.order.already-cancelled", "The order is already cancelled.");
 
-public class Order : AggregateRoot<OrderId>
+public sealed record CancellationWindowClosed(DateTimeOffset ClosedAt)
+    : Error("shop.order.cancellation-window-closed", "It is too late to cancel this order.");
+```
+<!-- /snippet -->
+
+- `Error` is abstract: there is no `new Error(code, message)`. Define the record where the condition is
+  detected — in the domain, or in the application layer when only a handler can know (`OrderNotFound`).
+- A record's properties are the data it promises. They reach the client as `details`
+  (`{ "orderId": "7c9e…" }` — a `StronglyTypedId` is sent as its value).
+- A code is `context.entity.problem`: at least three kebab-case segments, validated when the error is created.
+  The HTTP status follows from it: `*.not-found` → 404, `*.already-*` → 409.
+- `Koto.Testing`'s `ErrorCatalog.ShouldBeValid(assembly)` checks every code and its uniqueness in one test.
+
+## A value object
+
+The only way in is a factory that can refuse, so a value of this type is always valid.
+
+<!-- snippet:koto/value-object -->
+```csharp
+/// <summary>The address a customer is known by.</summary>
+public sealed record Email
 {
-    public static Result<Order> Place(IReadOnlyList<OrderItem> items)
-    {
-        if (items.Count == 0)
-            return new Errors.General.CollectionIsTooSmall(1, 0);
+    /// <summary>The longest address the shop accepts.</summary>
+    public const int MaxLength = 150;
 
-        var order = new Order(OrderId.New());
-        order.AddDomainEvent(new OrderPlacedDomainEvent(order.Id));
-        return order;
+    private Email(string address) => Address = address;
+
+    public string Address { get; }
+
+    public static Result<Email> Create(string? address)
+    {
+        if (string.IsNullOrWhiteSpace(address)) return new EmailIsRequired();
+        if (address.Length > MaxLength) return new EmailIsTooLong(MaxLength);
+        if (!address.Contains('@')) return new EmailIsMalformed();
+
+        return new Email(address.Trim().ToLowerInvariant());
+    }
+}
+```
+<!-- /snippet -->
+
+## Results
+
+```csharp
+// propagate every error of a failed result
+var email = Email.Create(command.Email);
+if (email.IsFailure) return email.Errors;
+
+// several factories at once — all errors are collected
+var parsed = Result.Combine(Email.Create(dto.Email), Name.Create(dto.Name));
+if (parsed.IsFailure) return parsed.Errors;
+var (address, name) = parsed.Value;
+
+// a collection — every bad element is reported
+Result<IReadOnlyList<OrderLine>> lines = Result.Traverse(dto.Lines, line => OrderLine.Create(line.Product, line.Quantity));
+```
+
+`FirstError` is the headline of a failure — for a log line or a test. To pass a failure on, return
+`Errors`: returning `FirstError` would drop the rest.
+
+`Result<T>` also has `Map`, `Bind`, `Tap`, `Ensure`, `Match` and their async forms for those who prefer chains.
+
+## An event-sourced aggregate
+
+State changes only by raising events; `Apply` is the one place that mutates it.
+
+```csharp
+public sealed class Account : EventSourcedAggregateRoot<AccountId>
+{
+    private Account() { }
+
+    public int Balance { get; private set; }
+
+    public Result Withdraw(int amount)
+    {
+        if (amount > Balance) return new InsufficientFunds(Balance, amount);
+
+        RaiseEvent(new CoinsWithdrawn(amount));
+        return Result.Ok;
     }
 
-    public Result<Unit> Cancel(string reason)
+    protected override void Apply(IDomainEvent @event)
     {
-        if (Status == OrderStatus.Cancelled)
-            return new OrderAlreadyCancelled(Id);
-
-        Status = OrderStatus.Cancelled;
-        AddDomainEvent(new OrderCancelledDomainEvent(Id, reason));
-        return Unit.Value;
+        switch (@event)
+        {
+            case CoinsDeposited deposited: Balance += deposited.Amount; break;
+            case CoinsWithdrawn withdrawn: Balance -= withdrawn.Amount; break;
+        }
     }
 }
 ```
 
-### Propagate all errors, not the first
+The base class is part of this package, so an event-sourced domain project references `Koto.Domain` only.
 
-```csharp
-var email = Email.Create(dto.Email);
-if (email.IsFailure)
-    return email.Errors;        // every error travels on — as short as it gets
+## Upgrading
 
-// Not this: `return email.FirstError;` keeps one error of N. FirstError is for display and
-// for the HTTP status, not for propagation.
-```
-
-### Combine several factories (all errors are collected)
-
-```csharp
-var fields = Result.Combine(Email.Create(dto.Email), Name.Create(dto.Name));
-if (fields.IsFailure)
-    return fields.Errors;
-
-var (email, name) = fields.Value;
-```
-
-### Fold collections
-
-```csharp
-Result<IReadOnlyList<Money>> prices = Result.Traverse(lines, l => Money.Create(l.Amount));
-var jumps = await Result.TraverseAsync(request.Jumps, ResolveJumpAsync, FailureMode.FailFast, ct);
-```
-
-### Match
-
-```csharp
-return result.Match(
-    onSuccess: order => Ok(order),
-    onFailure: errors => Problem(errors[0].Message, errors.Count));
-```
-
-## Upgrading from 0.4
-
-0.5 makes `Error` abstract — every error is a record in a catalog — and renames `Result<T>.Error` to `FirstError`; `Errors` is an `ErrorList<Error>`, `TapError`, `IDomainService` and `IResultFactory` are gone, the `Errors.General` codes changed. The step-by-step guide for the whole suite, with before/after code, is
+From 0.4: `Error` became abstract and `Result<T>.Error` became `FirstError`. Within 0.5 (preview.2):
+`Result<Unit>` is `Result` and ends with `return Result.Ok;`, and `EventSourcedAggregateRoot<TId>` moved
+here from `Koto.EventSourcing.Marten`. The step-by-step guide with before/after code:
 [docs/migrations/0.4-to-0.5.md](https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md).
 
 ## License

@@ -64,7 +64,9 @@ public static class DomainMap
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         ArgumentNullException.ThrowIfNull(assemblies);
 
-        var file = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(testFile) ?? "", path));
+        var file = Path.IsPathRooted(path)
+            ? Path.GetFullPath(path)
+            : Path.GetFullPath(Path.Combine(DirectoryOf(testFile), path));
         var expected = Describe([.. assemblies]);
         var actual = File.Exists(file) ? File.ReadAllText(file).ReplaceLineEndings("\n") : null;
         if (actual == expected)
@@ -75,6 +77,32 @@ public static class DomainMap
         throw new InvalidOperationException(
             $"The domain map '{file}' was {(actual is null ? "missing" : "out of date")} and has been rewritten from the code. " +
             "Review the change and commit the file; the test passes on the next run.");
+    }
+
+    /// <summary>
+    /// The directory of the calling test file. A deterministic build (<c>ContinuousIntegrationBuild=true</c>)
+    /// compiles a mapped path such as <c>/_/tests/Shop.Tests/ArchitectureTests.cs</c> into
+    /// <c>[CallerFilePath]</c>; the real file is then found by its trailing segments above the test binaries.
+    /// </summary>
+    private static string DirectoryOf(string testFile)
+    {
+        if (File.Exists(testFile))
+            return Path.GetDirectoryName(testFile)!;
+
+        var segments = testFile.Split('/', '\\').Where(segment => segment.Length > 0).ToArray();
+        for (var root = new DirectoryInfo(AppContext.BaseDirectory); root is not null; root = root.Parent)
+        {
+            for (var skip = 0; skip < segments.Length; skip++)
+            {
+                var candidate = Path.Combine([root.FullName, .. segments[skip..]]);
+                if (File.Exists(candidate))
+                    return Path.GetDirectoryName(candidate)!;
+            }
+        }
+
+        throw new InvalidOperationException(
+            $"Cannot find the test file '{testFile}' on disk, so a relative path has nothing to be relative to. " +
+            "Pass an absolute path to DomainMap.ShouldBeUpToDate.");
     }
 
     // ── Sections ───────────────────────────────────────────────────────────────

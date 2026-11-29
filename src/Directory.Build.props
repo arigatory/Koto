@@ -3,7 +3,7 @@
   <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
 
   <PropertyGroup>
-    <Version>0.5.0-preview.1</Version>
+    <Version>0.5.0-preview.2</Version>
     <Authors>Ivan Panchenko</Authors>
     <Company>Ivan Panchenko</Company>
     <Copyright>Copyright © 2026 Ivan Panchenko</Copyright>
@@ -12,7 +12,7 @@
     <RepositoryUrl>https://github.com/arigatory/Koto</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageTags>ddd;cqrs;domain;microservices;dotnet</PackageTags>
-    <PackageReleaseNotes>0.5.0-preview.1 — new error model: abstract Error catalog, AppResult for handlers, one Envelope response for every transport (ADR-026). Breaking for 0.4 consumers; migration guide: https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md</PackageReleaseNotes>
+    <PackageReleaseNotes>0.5.0-preview.2 — a shorter happy path (ADR-027): Result / AppResult without Unit, domain errors and results convert into AppResult implicitly, EventSourcedAggregateRoot lives in Koto.Domain; Koto.Testing gets typed error assertions, event assertions on the aggregate, Layers checks and DomainMap. Breaking for 0.4 and 0.5.0-preview.1 consumers; migration guide: https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md</PackageReleaseNotes>
 
     <!-- XML docs for IntelliSense -->
     <GenerateDocumentationFile>true</GenerateDocumentationFile>

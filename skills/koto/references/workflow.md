@@ -28,12 +28,13 @@ Any decision someone might later ask "why?" about gets an ADR (pattern: `adr/ADR
 ## 4. Implement test-first
 
 - Each package/feature has a paired test project (`tests/<Package>.Tests`).
-- Use `Koto.Testing` helpers: `AggregateTestFixture` (Given/When/Then), `FakeRepository`, `Result`/`AppResult` assertions, `ErrorCatalog`.
+- Use `Koto.Testing` helpers: `Should()` for results and aggregates, `Given.History`, `FakeRepository`, `Layers`, `ErrorCatalog`, `DomainMap`.
+- A change to the happy path goes into `samples/Shop` first: README and skill snippets are copied from it by `python3 scripts/sync-snippets.py` (CI runs it with `--check`).
 - Warnings are errors; `ConfigureAwait(false)` in libraries (CA2007 = error).
 
 ## 5. Definition of done
 
-A change is done when **spec, ADRs, tests, the package README and the agent skill (`skills/koto/`) are all consistent** with the code — README and skill updates ship in the same change, not later. If the public API changed, update the guide in `docs/migrations/`, the `PLAN.md` entry and the skill's migration checklist.
+A change is done when **ADRs, tests, the sample (`samples/Shop`), the package README and the agent skill (`skills/koto/`) are all consistent** with the code — README and skill updates ship in the same change, not later. If the public API changed, update the guide in `docs/migrations/`, the `PLAN.md` entry and the skill's migration checklist.
 
 ## 6. Release
 

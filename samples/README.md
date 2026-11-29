@@ -55,7 +55,7 @@ lone braces not counted). The difference is where the complexity lives:
 | Reporting every bad line, not the first | `Result.Traverse(...)` | a loop with `try`/`catch` around each line |
 | Saying which request field was wrong | the validator knows; `ForField(...)` when the handler knows better | `try`/`catch`, set the field, rethrow |
 | One response shape, correlation id, unexpected errors | `AddKotoApi()` | three classes you write, test and keep |
-| A broken rule can be ignored | the result is a value you have to return | nothing to ignore — and nothing in the signature says the method can refuse |
+| Knowing that an operation can refuse | `Result` in its signature | nothing in the signature says so |
 | Domain depends on infrastructure | a one-line test fails | nobody notices |
 
 And without Koto the next service starts by copying those three classes.

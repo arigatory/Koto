@@ -4,13 +4,20 @@ Open-source набор NuGet-пакетов для DDD, CQRS, Event Sourcing и 
 Референс-потребитель: **agent-server** (`/Users/ivan/source/sk-agent-demo/koto-agent/apps/agent-server`) — реальный wiring всех слоёв (Domain/Application/Validation/EFCore/FastEndpoints/Observability) через PackageReference.
 
 ## Текущий статус
-- Все **14 пакетов** опубликованы на nuget.org (профиль `arigatory`); стабильная `0.4.0`, в работе `0.5.0-preview.1`
-  (новая модель ошибок и конверт ответа — ADR-026, `docs/packages/16-error-model-envelope.md`).
+- Все **14 пакетов** опубликованы на nuget.org (профиль `arigatory`); стабильная `0.4.0`, опубликована
+  `0.5.0-preview.1` (модель ошибок и конверт — ADR-026), в работе `0.5.0-preview.2` (результат без `Unit`,
+  неявный переход домен → приложение, проверки слоёв, карта домена — ADR-027).
+- **Главный критерий:** код домена читается как спецификация, примеры понятны новичку, сложность берёт на себя
+  библиотека. Эталон — `samples/Shop` (компилируется и тестируется в CI); рядом `samples/Shop.WithoutKoto` —
+  тот же сервис без Koto. Сниппеты README и скилла копируются из примера: `python3 scripts/sync-snippets.py`
+  (CI запускает с `--check`). Меняешь счастливый путь — сначала меняй пример.
 - Релиз: bump `<Version>` в `src/Directory.Build.props` → тег `vX.Y.Z` → push → CI `publish.yml` пакует (версия из тега) и пушит все пакеты на nuget.org
   через Trusted Publishing (OIDC + `NuGet/login`, политика на nuget.org для `arigatory/Koto` + `publish.yml`, глоб `Koto.*`); API-ключей с истекающим сроком нет.
 - Breaking changes: руководство для потребителей `docs/migrations/<from>-to-<to>.md` (англ., код до/после), на него ссылаются
   README затронутых пакетов («Upgrading from …») и `PackageReleaseNotes` в `src/Directory.Build.props`; `PLAN.md` — русская история релизов.
-- Шаблоны (`Koto.Templates`, Phase 5) — НЕ начаты; новые сервисы скаффолдятся вручную.
+- Шаблоны (`Koto.Templates`, Phase 5) — НЕ начаты; новые сервисы скаффолдятся вручную по `samples/Shop`.
+- Лендинг с документацией — отдельный репозиторий (`/Users/ivan/Learn/arch-learn/koto-web`), страницы пакетов там —
+  копии `src/*/README.md`.
 - Детальный индекс фаз: `PLAN.md`
 - Планы пакетов: `docs/packages/`
 - ADR: `adr/ADR-NNN-<slug>.md` по шаблону `ADR_.md`, на русском. Скиллы `domain-modeling` / `grill-with-docs`
@@ -32,6 +39,8 @@ Open-source набор NuGet-пакетов для DDD, CQRS, Event Sourcing и 
 ### DDD
 - Агрегат — единственная точка изменения состояния. Никаких прямых изменений через репозиторий.
 - `AggregateRoot<TId>` хранит uncommitted domain events; диспатч через Wolverine outbox.
+  `EventSourcedAggregateRoot<TId>` тоже в `Koto.Domain` — домен никогда не ссылается на Marten.
+- Домен ссылается только на `Koto.Domain`: проверяется тестом `Layers.DomainShouldBePure(assembly)` (`Koto.Testing`).
 - Value Object = `record` (простые) или `ValueObject` abstract base (кастомная equality).
 - Валидация живёт в фабричных методах: `Email.Create(string) → Result<Email>`.
 - Репозиторий: `Add`/`Delete` — синхронные (change tracker), `GetByIdAsync` — async. Коммит = зона UoW.
@@ -43,16 +52,20 @@ Open-source набор NuGet-пакетов для DDD, CQRS, Event Sourcing и 
   Behaviors регистрируются как open generic и закрываются по **конкретному** типу команды/запроса.
   `AddKotoApplication` падает при старте, если у команды/запроса нет хендлера (или их несколько).
 
-### Result, Error, AppResult, Envelope (v0.5, ADR-026)
-- Три слоя: домен возвращает `Result<T>` (ошибки `Error`), хендлеры — `AppResult<T>` (ошибки `EnrichedError`),
-  API отдаёт `Envelope<T>` `{ success, result, errors[{code,message,field,details}], correlationId, timestamp }`.
-  Неявной конверсии `Result<T>` → `AppResult<T>` нет: `return x.Errors.ForField("email")` / `.Enrich()` / `.Enrich(map)`.
+### Result, Error, AppResult, Envelope (v0.5, ADR-026, ADR-027)
+- Три слоя: домен возвращает `Result` / `Result<T>` (ошибки `Error`), хендлеры — `AppResult` / `AppResult<T>`
+  (ошибки `EnrichedError`), API отдаёт `Envelope<T>` `{ success, result, errors[{code,message,field,details}], correlationId, timestamp }`.
+- Операция без значения — `Result`, заканчивается `return Result.Ok;`. Типа `Unit` нет (`[Obsolete(error: true)]`).
+- Доменный исход входит в `AppResult` неявно: `return new OrderNotFound(id);`, `return x.Errors;`,
+  `return order.Cancel(reason, now);`. `ForField("email")` / `Enrich(map)` — только когда хендлеру есть что добавить.
 - `Error` **абстрактный**: каждая ошибка — record из каталога (`sealed record OtpExpired(DateTimeOffset At) : Error("identity.otp.expired", "…")`),
   свойства record = гарантированные `details`. Код ≥3 kebab-case сегментов, валидируется при создании.
   Общие: `new Errors.General.NotFound("order", id)`, `ValueIsRequired()`, `InvalidLength(min, max)`.
 - Проброс всех ошибок: `return x.Errors;` (`ErrorList` неявно → результат). Первая ошибка — `FirstError`
   (заголовок, статус), пробрасывать её нельзя.
-- `Result.Combine(...)`, `Result.Sequence/Traverse` собирают все ошибки; `Result.Success()/Failure()` для void.
+- `Result.Combine(...)`, `Result.Sequence/Traverse` собирают все ошибки.
+- Результат нельзя отбрасывать (`order.Cancel(...);` отдельной строкой прячет отказ) — анализатора пока нет.
+- Время в домен приходит параметром `DateTimeOffset now`; хендлер берёт его из `TimeProvider`.
 - HTTP-статус — грубый класс (`*.not-found` 404, `*.already-*` 409, `general.*`/с полем 400, иначе 422), при нескольких
   ошибках решает первая; `KotoApiOptions.Map(...)` для исключений. Исключения — только для неожиданного (500).
 - Нет `Maybe<T>` — используем C# nullable (`T?`, `??`, `?.`). Нет `ErrorType` enum — смысл несёт код.

@@ -53,8 +53,9 @@ public class DeleteOrderEndpoint : CommandEndpoint<DeleteOrderCommand>
     }
 }
 
-// Command with result → 200 { success: true, result: <OrderId> }
-public class PlaceOrderEndpoint : CommandEndpoint<PlaceOrderCommand, OrderId>
+// Command with result → 200 { success: true, result: "7c9e…" }
+// The result type is what goes to the wire: return the Guid of a new order, not its OrderId.
+public class PlaceOrderEndpoint : CommandEndpoint<PlaceOrderCommand, Guid>
 {
     public override void Configure() => Post("/orders");
 }

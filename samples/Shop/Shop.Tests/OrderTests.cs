@@ -32,7 +32,6 @@ public class OrderTests
             .Which.MaxLines.Should().Be(20);
     }
 
-    #region snippet:test
     [Fact]
     public void Placing_an_order_raises_OrderPlaced()
     {
@@ -43,6 +42,7 @@ public class OrderTests
 
     // ── Cancelling ─────────────────────────────────────────────────────────────
 
+    #region snippet:test
     [Fact]
     public void An_order_can_be_cancelled_for_thirty_minutes()
     {

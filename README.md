@@ -1,123 +1,519 @@
 # Koto
 
-Composable .NET building blocks for microservices that take domain modelling seriously.
+Building blocks for .NET services whose domain code reads like the specification.
 
 ---
 
 ## What it is
 
-Koto is a set of small, focused NuGet packages that wire together the best free .NET libraries — Wolverine, Marten, FastEndpoints, EF Core — with opinionated conventions for DDD, CQRS, and Event Sourcing. Use what you need, leave the rest.
+Business software is hard because the business is complicated — not because of HTTP, transactions or JSON.
+Koto takes the second kind of complexity off your hands so the first kind can be written down plainly:
+a rule is one line, an error is a named type, a use case is three statements.
+
+Koto is a set of small NuGet packages over free .NET libraries — EF Core, Wolverine, Marten, FastEndpoints.
+Take the ones you need.
+
+Every example below is copied by a script from [`samples/Shop`](samples/), a service that compiles and is
+tested on every commit. Under each one is the same thing written without Koto.
 
 ## What it looks like
 
-**A domain model that can't be created in an invalid state:**
+### A rule is one line
 
+A condition, and the error it breaks. `Result` in the signature says the operation can refuse.
+
+<!-- snippet:koto/rules -->
 ```csharp
+public static Result<Order> Place(CustomerId customerId, IReadOnlyList<OrderLine> lines, DateTimeOffset now)
+{
+    if (lines.Count == 0) return new OrderHasNoLines();
+    if (lines.Count > MaxLines) return new OrderHasTooManyLines(MaxLines);
+
+    var order = new Order(OrderId.New(), customerId, lines, placedAt: now);
+    order.AddDomainEvent(new OrderPlacedDomainEvent(order.Id, customerId));
+    return order;
+}
+
+public Result Cancel(string reason, DateTimeOffset now)
+{
+    if (IsCancelled) return new OrderAlreadyCancelled(Id);
+    if (now > CancellableUntil) return new CancellationWindowClosed(CancellableUntil);
+
+    IsCancelled = true;
+    AddDomainEvent(new OrderCancelledDomainEvent(Id, reason));
+    return Result.Ok;
+}
+
+private DateTimeOffset CancellableUntil => PlacedAt + CancellationWindow;
+```
+<!-- /snippet -->
+
+<details>
+<summary>Without Koto — the rules throw, and nothing in the signature says so</summary>
+
+<!-- snippet:plain/aggregate -->
+```csharp
+/// <summary>What a customer asked the shop to deliver.</summary>
+public sealed class Order
+{
+    /// <summary>An order holds at most this many lines.</summary>
+    public const int MaxLines = 20;
+
+    /// <summary>A customer may cancel an order this long after placing it.</summary>
+    public static readonly TimeSpan CancellationWindow = TimeSpan.FromMinutes(30);
+
+    // Domain events are collected by hand; something else has to remember to publish and clear them.
+    private readonly List<object> _events = [];
+
+    public Order(Guid customerId, IReadOnlyList<OrderLine> lines, DateTimeOffset now)
+    {
+        if (lines.Count == 0) throw new OrderHasNoLinesException();
+        if (lines.Count > MaxLines) throw new OrderHasTooManyLinesException(MaxLines);
+
+        Id = Guid.NewGuid();
+        CustomerId = customerId;
+        Lines = lines;
+        PlacedAt = now;
+        _events.Add(new OrderPlaced(Id, customerId));
+    }
+
+    public Guid Id { get; }
+
+    public Guid CustomerId { get; }
+
+    public IReadOnlyList<OrderLine> Lines { get; }
+
+    public DateTimeOffset PlacedAt { get; }
+
+    public bool IsCancelled { get; private set; }
+
+    public IReadOnlyList<object> Events => _events;
+
+    public void Cancel(string reason, DateTimeOffset now)
+    {
+        if (IsCancelled) throw new OrderAlreadyCancelledException(Id);
+        if (now > CancellableUntil) throw new CancellationWindowClosedException(CancellableUntil);
+
+        IsCancelled = true;
+        _events.Add(new OrderCancelled(Id, reason));
+    }
+
+    private DateTimeOffset CancellableUntil => PlacedAt + CancellationWindow;
+}
+```
+<!-- /snippet -->
+
+</details>
+
+### An error is a type
+
+The list of errors is the list of rules. A record's properties are the data the client gets.
+
+<!-- snippet:koto/errors -->
+```csharp
+public sealed record OrderHasNoLines()
+    : Error("shop.order.no-lines", "An order needs at least one line.");
+
+public sealed record OrderHasTooManyLines(int MaxLines)
+    : Error("shop.order.too-many-lines", $"An order can hold at most {MaxLines} lines.");
+
+public sealed record OrderAlreadyCancelled(OrderId OrderId)
+    : Error("shop.order.already-cancelled", "The order is already cancelled.");
+
+public sealed record CancellationWindowClosed(DateTimeOffset ClosedAt)
+    : Error("shop.order.cancellation-window-closed", "It is too late to cancel this order.");
+```
+<!-- /snippet -->
+
+<details>
+<summary>Without Koto — an exception class per rule, its data kept in sync by hand</summary>
+
+<!-- snippet:plain/errors -->
+```csharp
+public abstract class ShopException(string code, string message) : Exception(message)
+{
+    public string Code { get; } = code;
+
+    /// <summary>The request field the error belongs to; set by whoever knows the request.</summary>
+    public string? Field { get; set; }
+
+    /// <summary>The data of the rule, by wire name. Kept in sync with the constructor by hand.</summary>
+    public virtual IReadOnlyDictionary<string, object?> Details { get; } = new Dictionary<string, object?>();
+}
+
+public sealed class OrderHasNoLinesException()
+    : ShopException("shop.order.no-lines", "An order needs at least one line.");
+
+public sealed class OrderHasTooManyLinesException(int maxLines)
+    : ShopException("shop.order.too-many-lines", $"An order can hold at most {maxLines} lines.")
+{
+    public override IReadOnlyDictionary<string, object?> Details { get; } =
+        new Dictionary<string, object?> { ["maxLines"] = maxLines };
+}
+
+public sealed class OrderAlreadyCancelledException(Guid orderId)
+    : ShopException("shop.order.already-cancelled", "The order is already cancelled.")
+{
+    public override IReadOnlyDictionary<string, object?> Details { get; } =
+        new Dictionary<string, object?> { ["orderId"] = orderId };
+}
+
+public sealed class CancellationWindowClosedException(DateTimeOffset closedAt)
+    : ShopException("shop.order.cancellation-window-closed", "It is too late to cancel this order.")
+{
+    public override IReadOnlyDictionary<string, object?> Details { get; } =
+        new Dictionary<string, object?> { ["closedAt"] = closedAt };
+}
+```
+<!-- /snippet -->
+
+</details>
+
+### A value that cannot be wrong
+
+There is no way to hold an `Email` that is not an email: the only way in is `Create`.
+
+<!-- snippet:koto/value-object -->
+```csharp
+/// <summary>The address a customer is known by.</summary>
 public sealed record Email
 {
-    public string Value { get; }
-    private Email(string value) => Value = value;
+    /// <summary>The longest address the shop accepts.</summary>
+    public const int MaxLength = 150;
 
-    public static Result<Email> Create(string value) =>
-        string.IsNullOrWhiteSpace(value) ? new Errors.General.ValueIsRequired() :
-        value.Length > 150              ? new Errors.General.InvalidLength(1, 150) :
-                                          new Email(value);
-}
-```
+    private Email(string address) => Address = address;
 
-**Errors that are types — the catalog is the contract:**
+    public string Address { get; }
 
-```csharp
-public sealed record OrderAlreadyCancelled(OrderId OrderId)
-    : Error("orders.order.already-cancelled", "The order is already cancelled.");
-
-public sealed record OtpTooManyAttempts(int RetryAfterSeconds)      // RetryAfterSeconds reaches the client as details
-    : Error("identity.otp.too-many-attempts", "Too many attempts.");
-```
-
-**An aggregate that tells you what happened:**
-
-```csharp
-public class Order : AggregateRoot<OrderId>
-{
-    public static Result<Order> Place(Customer customer, IReadOnlyList<OrderItem> items)
+    public static Result<Email> Create(string? address)
     {
-        if (items.Count == 0)
-            return new Errors.General.CollectionIsTooSmall(1, 0);
+        if (string.IsNullOrWhiteSpace(address)) return new EmailIsRequired();
+        if (address.Length > MaxLength) return new EmailIsTooLong(MaxLength);
+        if (!address.Contains('@')) return new EmailIsMalformed();
 
-        var order = new Order(OrderId.New(), customer.Id);
-        order.AddDomainEvent(new OrderPlacedDomainEvent(order.Id, customer.Id));
-        return order;
-    }
-
-    public Result<Unit> Cancel(string reason)
-    {
-        if (Status == OrderStatus.Cancelled)
-            return new OrderAlreadyCancelled(Id);
-
-        Status = OrderStatus.Cancelled;
-        AddDomainEvent(new OrderCancelledDomainEvent(Id, reason));
-        return Unit.Value;
+        return new Email(address.Trim().ToLowerInvariant());
     }
 }
 ```
+<!-- /snippet -->
 
-**A handler that enriches explicitly and never drops an error:**
+### A use case is what it says
 
+Load, ask the aggregate, return what it said. A domain outcome is the handler's answer as it is.
+
+<!-- snippet:koto/handler -->
 ```csharp
-public async Task<AppResult<OrderId>> HandleAsync(PlaceOrderCommand cmd, CancellationToken ct = default)
+public sealed record CancelOrderCommand(Guid OrderId, string Reason) : ICommand;
+
+public sealed class CancelOrderHandler(IOrderRepository orders, TimeProvider clock)
+    : ICommandHandler<CancelOrderCommand>
 {
-    var customer = await customers.GetByIdAsync(cmd.CustomerId, ct);
-    if (customer is null) return new Errors.General.NotFound("customer", cmd.CustomerId).ForField("customerId");
-
-    var order = Order.Place(customer, cmd.Items);
-    if (order.IsFailure) return order.Errors.Enrich();        // all errors, explicitly "nothing to add"
-
-    orders.Add(order.Value);
-    return order.Value.Id;
-}
-```
-
-**Validation that delegates to the domain:**
-
-```csharp
-public class CreateOrderValidator : AbstractValidator<CreateOrderRequest>
-{
-    public CreateOrderValidator()
+    public async Task<AppResult> HandleAsync(CancelOrderCommand command, CancellationToken ct = default)
     {
-        RuleFor(x => x.Email).MustBeValueObject(Email.Create);
-        RuleFor(x => x.Items).ListMustContainNumberOfItems(min: 1, max: 50);
+        var order = await orders.GetByIdAsync(new OrderId(command.OrderId), ct);
+        if (order is null) return new OrderNotFound(command.OrderId);
+
+        return order.Cancel(command.Reason, clock.GetUtcNow());
     }
 }
 ```
+<!-- /snippet -->
 
-**An endpoint that stays out of the way — and one response shape for every transport:**
+When a request can be wrong in several places, every error comes back, not the first one:
 
+<!-- snippet:koto/all-errors -->
 ```csharp
-public class PlaceOrderEndpoint : CommandEndpoint<PlaceOrderCommand, OrderId>
+var lines = Result.Traverse(command.Lines, line => OrderLine.Create(line.Product, line.Quantity));
+if (lines.IsFailure) return lines.Errors.ForField(nameof(command.Lines));
+```
+<!-- /snippet -->
+
+<details>
+<summary>Without Koto — collecting every error means catching them one by one</summary>
+
+<!-- snippet:plain/all-errors -->
+```csharp
+// An exception stops at the first broken rule. To report every bad line, catch them one by one.
+var lines = new List<OrderLine>();
+var broken = new List<ShopException>();
+foreach (var line in request.Lines ?? [])
 {
-    public override void Configure() => Post("/orders");
+    try
+    {
+        lines.Add(new OrderLine(line.Product, line.Quantity));
+    }
+    catch (ShopException rule)
+    {
+        rule.Field = "lines";
+        broken.Add(rule);
+    }
+}
+
+if (broken.Count > 0)
+    throw new SeveralRulesBrokenException(broken);
+```
+<!-- /snippet -->
+
+</details>
+
+### An endpoint names the route
+
+<!-- snippet:koto/endpoint -->
+```csharp
+public sealed class CancelOrderEndpoint : CommandEndpoint<CancelOrderCommand>
+{
+    public override void Configure()
+    {
+        Post("/orders/{orderId}/cancel");
+        AllowAnonymous();
+    }
 }
 ```
+<!-- /snippet -->
+
+Every response has one shape. The status follows from the error code; the client branches on `success` and `code`.
 
 ```json
-HTTP 200  { "success": true,  "result": "7c9e…", "errors": [], "correlationId": "0f3c…", "timestamp": "2026-11-08T02:11:03Z" }
-HTTP 422  { "success": false, "result": null,
-            "errors": [ { "code": "identity.otp.too-many-attempts", "message": "Too many attempts.",
-                          "field": null, "details": { "retryAfterSeconds": 42 } } ],
-            "correlationId": "0f3c…", "timestamp": "2026-11-08T02:11:09Z" }
+HTTP 200  { "success": true,  "result": null, "errors": [], "correlationId": "0f3c…", "timestamp": "2026-11-29T12:05:00Z" }
+
+HTTP 409  { "success": false, "result": null,
+            "errors": [ { "code": "shop.order.already-cancelled", "message": "The order is already cancelled.",
+                          "field": null, "details": { "orderId": "7c9e…" } } ],
+            "correlationId": "0f3c…", "timestamp": "2026-11-29T12:05:09Z" }
 ```
 
-**Events that flow from domain to Kafka automatically:**
+<details>
+<summary>Without Koto — the envelope, the correlation id and the status of every rule are yours to write</summary>
 
+<!-- snippet:plain/endpoint -->
+```csharp
+app.MapPost("/customers", async (RegisterCustomerRequest request, ShopService shop, HttpContext http, CancellationToken ct) =>
+    Reply.Ok(http, await shop.RegisterCustomerAsync(request, ct)));
+
+app.MapPost("/orders", async (PlaceOrderRequest request, ShopService shop, HttpContext http, CancellationToken ct) =>
+    Reply.Ok(http, await shop.PlaceOrderAsync(request, ct)));
+
+app.MapPost("/orders/{orderId:guid}/cancel", async (Guid orderId, CancelOrderRequest request, ShopService shop, HttpContext http, CancellationToken ct) =>
+{
+    await shop.CancelOrderAsync(orderId, request, ct);
+    return Reply.Ok(http);
+});
+
+app.MapGet("/orders/{orderId:guid}", async (Guid orderId, ShopService shop, HttpContext http, CancellationToken ct) =>
+    Reply.Ok(http, await shop.GetOrderAsync(orderId, ct)));
 ```
-Order.Cancel()
-  → AddDomainEvent(OrderCancelledDomainEvent)
-  → DbContext.SaveChangesAsync()            // domain event stored in outbox, same transaction
-  → Wolverine delivers to in-process handler
-  → handler publishes OrderCancelledIntegrationEvent
-  → Kafka → other services
+<!-- /snippet -->
+
+<!-- snippet:plain/envelope -->
+```csharp
+/// <summary>One response shape for every endpoint, so clients have a single thing to parse.</summary>
+public sealed record Envelope(
+    bool Success,
+    object? Result,
+    IReadOnlyList<EnvelopeError> Errors,
+    string? CorrelationId,
+    DateTimeOffset Timestamp);
+
+public sealed record EnvelopeError(string Code, string Message, string? Field, IReadOnlyDictionary<string, object?> Details)
+{
+    public static EnvelopeError From(ShopException error) =>
+        new(error.Code, error.Message, error.Field, error.Details);
+}
+
+public static class Reply
+{
+    public static IResult Ok(HttpContext http, object? result = null) =>
+        Results.Json(new Envelope(true, result, [], http.CorrelationId(), http.Now()));
+
+    public static Envelope Fail(HttpContext http, IEnumerable<EnvelopeError> errors) =>
+        new(false, null, [.. errors], http.CorrelationId(), http.Now());
+
+    public static string? CorrelationId(this HttpContext http) =>
+        http.Items[CorrelationIdMiddleware.Key] as string;
+
+    public static DateTimeOffset Now(this HttpContext http) =>
+        http.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow();
+}
 ```
+<!-- /snippet -->
+
+<!-- snippet:plain/error-handling -->
+```csharp
+/// <summary>Turns exceptions into the envelope. The status of every rule is decided here, far from the rule.</summary>
+public sealed class ErrorHandlingMiddleware(RequestDelegate next, ILogger<ErrorHandlingMiddleware> logger)
+{
+    public async Task InvokeAsync(HttpContext http)
+    {
+        try
+        {
+            await next(http);
+        }
+        catch (SeveralRulesBrokenException several)
+        {
+            await WriteAsync(http, StatusOf(several.Errors[0]), several.Errors);
+        }
+        catch (ShopException broken)
+        {
+            await WriteAsync(http, StatusOf(broken), [broken]);
+        }
+        catch (Exception unexpected)
+        {
+            logger.LogError(unexpected, "Unhandled exception");
+            http.Response.StatusCode = StatusCodes.Status500InternalServerError;
+            await http.Response.WriteAsJsonAsync(Reply.Fail(http,
+                [new EnvelopeError("shop.server.unexpected", "Something went wrong.", null, new Dictionary<string, object?>())]));
+        }
+    }
+
+    private static int StatusOf(ShopException error) => error switch
+    {
+        CustomerNotFoundException or OrderNotFoundException => StatusCodes.Status404NotFound,
+        OrderAlreadyCancelledException or EmailAlreadyRegisteredException => StatusCodes.Status409Conflict,
+        { Field: not null } => StatusCodes.Status400BadRequest,
+        _ => StatusCodes.Status422UnprocessableEntity,
+    };
+
+    private static Task WriteAsync(HttpContext http, int status, IReadOnlyList<ShopException> errors)
+    {
+        http.Response.StatusCode = status;
+        return http.Response.WriteAsJsonAsync(Reply.Fail(http, errors.Select(EnvelopeError.From)));
+    }
+}
+```
+<!-- /snippet -->
+
+</details>
+
+### Validation asks the domain
+
+The rule lives once, in `Email.Create`. The validator calls it and binds the error to the request field.
+
+<!-- snippet:koto/validator -->
+```csharp
+public sealed class RegisterCustomerValidator : AbstractValidator<RegisterCustomerCommand>
+{
+    public RegisterCustomerValidator() =>
+        RuleFor(command => command.Email).MustBeValueObject(Email.Create);
+}
+```
+<!-- /snippet -->
+
+### Tests read as the rules
+
+<!-- snippet:koto/test -->
+```csharp
+[Fact]
+public void An_order_can_be_cancelled_for_thirty_minutes()
+{
+    var order = OrderPlacedAtNoon();
+
+    order.Cancel("Changed my mind", now: Noon.AddMinutes(30)).Should().BeSuccess();
+
+    order.IsCancelled.Should().BeTrue();
+    order.Should().HaveRaised<OrderCancelledDomainEvent>().Which.Reason.Should().Be("Changed my mind");
+}
+
+[Fact]
+public void An_order_cannot_be_cancelled_once_the_window_has_closed()
+{
+    var order = OrderPlacedAtNoon();
+
+    order.Cancel("Too late", now: Noon.AddMinutes(31)).Should().BeFailureWith<CancellationWindowClosed>()
+        .Which.ClosedAt.Should().Be(Noon.AddMinutes(30));
+
+    order.IsCancelled.Should().BeFalse();
+    order.Should().NotHaveRaised<OrderCancelledDomainEvent>();
+}
+
+[Fact]
+public void An_order_cannot_be_cancelled_twice()
+{
+    var order = OrderPlacedAtNoon();
+    order.Cancel("Changed my mind", Noon);
+
+    order.Cancel("Again", Noon).Should().BeFailureWith<OrderAlreadyCancelled>()
+        .Which.OrderId.Should().Be(order.Id);
+}
+```
+<!-- /snippet -->
+
+### The structure keeps itself honest
+
+One line per guarantee: the domain knows no infrastructure, the use cases know no database, every error
+code is valid and unique.
+
+<!-- snippet:koto/architecture -->
+```csharp
+[Fact]
+public void The_domain_depends_on_nothing_but_Koto_Domain() =>
+    Layers.DomainShouldBePure(typeof(Order).Assembly);
+
+[Fact]
+public void The_use_cases_know_no_infrastructure() =>
+    Layers.ShouldNotReference(typeof(PlaceOrderHandler).Assembly, Layers.Infrastructure);
+
+[Fact]
+public void Every_error_has_a_valid_and_unique_code() =>
+    ErrorCatalog.ShouldBeValid(typeof(Order).Assembly, typeof(PlaceOrderHandler).Assembly);
+```
+<!-- /snippet -->
+
+And one more keeps a map of the domain — aggregates, operations, events, errors, use cases — generated
+from the code, so nobody maintains a specification next to it:
+[`samples/Shop/docs/domain-map.md`](samples/Shop/docs/domain-map.md).
+
+<!-- snippet:koto/domain-map -->
+```csharp
+[Fact]
+public void The_domain_map_is_up_to_date() =>
+    DomainMap.ShouldBeUpToDate("../docs/domain-map.md", [typeof(Order).Assembly, typeof(PlaceOrderHandler).Assembly]);
+```
+<!-- /snippet -->
+
+---
+
+## Getting started
+
+```bash
+dotnet add package Koto.Domain --prerelease
+dotnet add package Koto.Application --prerelease
+dotnet add package Koto.Api.FastEndpoints --prerelease
+dotnet add package Koto.Testing --prerelease
+```
+
+Four projects, each with one job:
+
+| Project | Holds | Koto packages |
+|---|---|---|
+| `MyService.Domain` | the model: aggregates, value objects, errors, events | `Koto.Domain` |
+| `MyService.Application` | the use cases: commands, queries, handlers | `Koto.Application`, `Koto.Validation` |
+| `MyService.Infrastructure` | storage, messaging, calls to other services | `Koto.Infrastructure.EFCore`, … |
+| `MyService.Api` | routes and wiring | `Koto.Api.FastEndpoints`, `Koto.Observability` |
+
+`Program.cs`:
+
+<!-- snippet:koto/wiring -->
+```csharp
+builder.Services.AddKotoApi();
+builder.Services.AddFastEndpoints();
+builder.Services.AddKotoApplication(
+    behaviors => behaviors.AddLoggingBehavior().AddValidationBehavior(),
+    typeof(PlaceOrderHandler).Assembly);
+builder.Services.AddKotoValidation(typeof(PlaceOrderHandler).Assembly);
+```
+<!-- /snippet -->
+
+```csharp
+var app = builder.Build();
+app.UseKotoApi();              // correlation id, unexpected errors as the envelope
+app.UseKotoFastEndpoints();    // the endpoints
+```
+
+Add `AddKotoEFCore<TContext>()` with `AddTransactionBehavior()`, `AddKotoWolverine(...)`,
+`AddKotoMarten(...)`, `AddKotoObservability()` or `AddKotoScheduling(...)` as the service grows.
+
+The current line is **0.5.0-preview**. It changes the error model of 0.4:
+[0.4 → 0.5 migration guide](docs/migrations/0.4-to-0.5.md).
 
 ---
 
@@ -125,120 +521,68 @@ Order.Cancel()
 
 | Package | Purpose |
 |---|---|
-| [`Koto.Domain`](https://www.nuget.org/packages/Koto.Domain) | `AggregateRoot`, `ValueObject`, `Result<T>`, the `Error` catalog, strongly-typed IDs |
-| [`Koto.Application`](https://www.nuget.org/packages/Koto.Application) | CQRS dispatcher, pipeline behaviors, `AppResult<T>`, `EnrichedError`, `Envelope<T>`, `IRepository`, integration interfaces |
-| [`Koto.Validation`](https://www.nuget.org/packages/Koto.Validation) | FluentValidation extensions: `MustBeValueObject`, `AddValidationBehavior` |
-| [`Koto.Infrastructure.EFCore`](https://www.nuget.org/packages/Koto.Infrastructure.EFCore) | EF Core base context, generic repository, outbox wiring |
-| [`Koto.Infrastructure.Http`](https://www.nuget.org/packages/Koto.Infrastructure.Http) | HTTP client base for calling other services (ACL pattern) |
-| [`Koto.EventSourcing.Marten`](https://www.nuget.org/packages/Koto.EventSourcing.Marten) | Event-sourced aggregates on PostgreSQL via Marten |
-| [`Koto.Messaging.Wolverine`](https://www.nuget.org/packages/Koto.Messaging.Wolverine) | Integration event/command publisher and consumer bases |
-| [`Koto.Messaging.Wolverine.Postgres`](https://www.nuget.org/packages/Koto.Messaging.Wolverine.Postgres) | Durable PostgreSQL idempotency store for consumers |
-| [`Koto.Api.AspNetCore`](https://www.nuget.org/packages/Koto.Api.AspNetCore) | `AppResult<T>` → `Envelope<T>` for Minimal API / MVC, coarse status classifier, `EnrichmentGuard` |
-| [`Koto.Api.FastEndpoints`](https://www.nuget.org/packages/Koto.Api.FastEndpoints) | Command and query endpoints responding with the envelope, correlation ID, exception handler |
-| [`Koto.Observability`](https://www.nuget.org/packages/Koto.Observability) | One-line Serilog + OpenTelemetry setup |
-| [`Koto.Scheduling`](https://www.nuget.org/packages/Koto.Scheduling) | Quartz.NET-based scheduled jobs and batch processing |
-| [`Koto.Testing`](https://www.nuget.org/packages/Koto.Testing) | Aggregate test fixture, fake repository, `Result`/`AppResult` assertions, `ErrorCatalog` |
-| [`Koto.Testing.Integration`](https://www.nuget.org/packages/Koto.Testing.Integration) | Header test auth for WebApplicationFactory, `Eventually` assertions, raw-JSON Kafka test producer |
-
----
-
-## Getting started
-
-Packages are published to [nuget.org](https://www.nuget.org/profiles/arigatory). v0.5.0-preview.1 is the
-first preview of the new error model and a **breaking release**: coming from 0.4.x, follow the
-[0.4 → 0.5 migration guide](docs/migrations/0.4-to-0.5.md) (every change with before/after code).
-
-```bash
-dotnet add package Koto.Domain
-dotnet add package Koto.Application
-dotnet add package Koto.Infrastructure.EFCore
-```
-
-### Scaffold a service by hand
-
-The typical clean-architecture layout is four projects, each referencing one slice of Koto:
-
-| Project | Koto packages |
-|---|---|
-| `MyService.Domain` | `Koto.Domain` |
-| `MyService.Application` | `Koto.Application`, `Koto.Validation` |
-| `MyService.Infrastructure` | `Koto.Infrastructure.EFCore` |
-| `MyService.Api` | `Koto.Api.FastEndpoints`, `Koto.Observability` |
-
-Wire it up in `Program.cs`:
-
-```csharp
-builder.Services.AddKotoApi();          // Envelope responses, status classifier, correlation ID
-builder.Services.AddFastEndpoints();
-builder.Services.AddKotoApplication(    // CQRS handlers + opt-in behaviors (order = execution order)
-    o => o.AddLoggingBehavior().AddValidationBehavior().AddTransactionBehavior(),
-    typeof(PlaceOrderHandler).Assembly);
-builder.Services.AddKotoValidation(typeof(PlaceOrderHandler).Assembly);
-
-var app = builder.Build();
-app.UseKotoApi();                       // correlation middleware + global exception handler
-app.UseKotoFastEndpoints();             // FastEndpoints with binding errors in the envelope
-```
-
-Add `AddKotoValidation(...)`, `AddKotoObservability(...)`, `AddKotoWolverine(...)`, `AddKotoMarten(...)` or `AddKotoScheduling(...)` as your service grows — every package is independent and opt-in.
-
-> `AddKotoEFCore<TContext>` wires the Wolverine outbox and expects Wolverine to be configured. Without Wolverine, register your `KotoDbContext` with plain `AddDbContext` and hand-written repositories — everything else works the same.
+| [`Koto.Domain`](https://www.nuget.org/packages/Koto.Domain) | `AggregateRoot`, `EventSourcedAggregateRoot`, `ValueObject`, `Result`, the `Error` catalog, strongly-typed IDs. No dependencies |
+| [`Koto.Application`](https://www.nuget.org/packages/Koto.Application) | Commands, queries, the dispatcher and its pipeline, `AppResult`, `Envelope`, `IRepository`, `IUnitOfWork` |
+| [`Koto.Validation`](https://www.nuget.org/packages/Koto.Validation) | FluentValidation rules that call the domain: `MustBeValueObject` |
+| [`Koto.Infrastructure.EFCore`](https://www.nuget.org/packages/Koto.Infrastructure.EFCore) | EF Core context, repositories, unit of work, outbox |
+| [`Koto.EventSourcing.Marten`](https://www.nuget.org/packages/Koto.EventSourcing.Marten) | Storage for event-sourced aggregates on PostgreSQL |
+| [`Koto.Infrastructure.Http`](https://www.nuget.org/packages/Koto.Infrastructure.Http) | Calling another service and reading its envelope into a `Result` |
+| [`Koto.Messaging.Wolverine`](https://www.nuget.org/packages/Koto.Messaging.Wolverine) | Integration events and commands over Kafka |
+| [`Koto.Messaging.Wolverine.Postgres`](https://www.nuget.org/packages/Koto.Messaging.Wolverine.Postgres) | Durable outbox and consumer idempotency on PostgreSQL |
+| [`Koto.Api.AspNetCore`](https://www.nuget.org/packages/Koto.Api.AspNetCore) | `AppResult` → the envelope for Minimal API and MVC |
+| [`Koto.Api.FastEndpoints`](https://www.nuget.org/packages/Koto.Api.FastEndpoints) | Command and query endpoints |
+| [`Koto.Observability`](https://www.nuget.org/packages/Koto.Observability) | Serilog and OpenTelemetry in one call |
+| [`Koto.Scheduling`](https://www.nuget.org/packages/Koto.Scheduling) | Scheduled and batch jobs on Quartz.NET |
+| [`Koto.Testing`](https://www.nuget.org/packages/Koto.Testing) | Assertions for results and aggregates, layer checks, the error catalog, the domain map |
+| [`Koto.Testing.Integration`](https://www.nuget.org/packages/Koto.Testing.Integration) | Test authentication, `Eventually`, a raw-JSON Kafka producer |
 
 ---
 
 ## Skill for coding agents
 
-Koto ships an [Agent Skill](https://agentskills.io) in [`skills/koto/`](skills/koto/) that teaches Claude Code, Codex,
-Cursor and other agents what this README only hints at: the three-layer result rail, the error catalog, handler and
-endpoint signatures, package selection, the wiring, the Kafka and EF Core gotchas, and the 0.4 → 0.5 migration. With it
-an agent reaches for `AppResult<T>`, `ForField`/`Enrich` and the envelope instead of guessing from a MediatR-shaped memory.
-
-Install it into one service repo, or globally with `-g`, using the [skills CLI](https://github.com/vercel-labs/skills):
+Koto ships an [Agent Skill](https://agentskills.io) in [`skills/koto/`](skills/koto/): the conventions, the
+wiring and the migration checklist, so that Claude Code, Codex, Cursor and other agents write Koto code
+instead of guessing from memory of other libraries.
 
 ```bash
-npx skills add arigatory/Koto --skill koto                      # add -g for all projects, -a claude-code -y to skip prompts
-npx skills add arigatory/Koto@v0.5.0-preview.1 --skill koto     # pin the skill to the tag you compiled against
+npx skills add arigatory/Koto --skill koto                      # add -g for all projects
+npx skills add arigatory/Koto@v0.5.0-preview.2 --skill koto     # pin the skill to the version you compile against
 ```
 
-Or without tooling — clone Koto and link the folder, so the skill follows the checked-out version:
+Or clone the repository and link the folder, so the skill follows the checkout:
 
 ```bash
 git clone https://github.com/arigatory/Koto.git ~/src/Koto
-ln -s ~/src/Koto/skills/koto ~/.claude/skills/koto         # Claude Code, every project
-# or: ln -s ~/src/Koto/skills/koto .claude/skills/koto     # one project only
+ln -s ~/src/Koto/skills/koto ~/.claude/skills/koto
 ```
-
-The skill is versioned with the packages: install it from the tag that matches your `Koto.*` version (`@v0.5.0-preview.1`
-above, or `git checkout v0.5.0-preview.1` in the clone) so it describes the API you compiled against. It sends agents to the package READMEs and ADRs for exact signatures, so nothing
-has to be memorized.
 
 ---
 
 ## Documentation
 
-- Per-package guides: `src/<Package>/README.md` (also shown on each package's nuget.org page)
-- Architecture decision records: [`adr/`](adr/) — 26 ADRs covering Result, errors, the envelope, repositories, events, versioning
-- Design principles in depth: [`docs/principles/`](docs/principles/) — DDD, errors-and-results, architecture, naming
-- Migration guides: [`docs/migrations/`](docs/migrations/) — one per breaking release, starting with [0.4 → 0.5](docs/migrations/0.4-to-0.5.md)
-- Agent skill: [`skills/koto/`](skills/koto/) — conventions, wiring and the 0.4 → 0.5 migration checklist for coding agents
+- [`samples/`](samples/) — a complete small service, and the same service without Koto
+- Per-package guides: `src/<Package>/README.md`, also shown on each package's nuget.org page
+- Migration guides: [`docs/migrations/`](docs/migrations/)
+- Decisions and their reasons: [`adr/`](adr/)
+- Principles in depth: [`docs/principles/`](docs/principles/)
 
 ---
 
-## Design principles
+## Principles
 
-**Always valid.** Domain objects cannot be constructed in an invalid state. Validation lives in factory methods, not in validators.
+**The code is the specification.** Rules, errors and use cases are named in the code the way the business
+names them. What a document would say, a type or a test says — and it cannot go out of date.
 
-**Explicit errors.** No exceptions for expected failures. `Result<T>` leaves the domain, `AppResult<T>` leaves the handler, `Envelope<T>` leaves the API — one rail, no exceptions between layers.
+**Always valid.** A domain object cannot exist in a wrong state: the only way in is a factory that can refuse.
 
-**Errors are types.** `Error` is abstract; every error is a record whose properties are the data it guarantees. The catalog is machine-readable, codes are validated, and the compiler enforces the contract where the error is created.
+**No exceptions for what is expected.** A refusal is a value. Exceptions are for what nobody planned.
 
-**One response shape.** `{ success, result, errors[{ code, message, field, details }], correlationId, timestamp }` for HTTP, SignalR and Kafka replies alike. HTTP statuses stay meaningful but coarse.
+**Errors are types.** Every error is a record with a stable code; its properties are the data it promises.
 
-**One source of truth.** Validation rules live once — in the domain. FluentValidation calls them, not duplicates them.
+**One response shape.** `{ success, result, errors, correlationId, timestamp }` on every transport.
 
-**Events are internal.** Domain events are a private implementation detail. Integration events are the public contract. They are different types, versioned independently.
-
-**No magic.** No runtime reflection on hot paths. No hidden conventions that surprise you at 2am. The code you write is the code that runs.
+**Mistakes fail early.** A missing handler stops the application at start. A domain that references a
+database fails a one-line test. The library prefers a compile error to a convention.
 
 ---
 

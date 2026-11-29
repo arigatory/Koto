@@ -76,6 +76,42 @@ public class DomainMapTests
     }
 
     [Fact]
+    public void A_path_is_resolved_next_to_the_test_file_even_when_the_build_mapped_source_paths()
+    {
+        // ContinuousIntegrationBuild=true compiles "/_/tests/…/DomainMapTests.cs" into [CallerFilePath].
+        const string mapped = "/_/tests/Koto.Testing.Tests/DomainMapTests.cs";
+        var relative = $"obj/domain-map-tests/{Guid.NewGuid():N}.md";
+        var expectedFile = Path.Combine(TestProjectDirectory(), relative);
+        try
+        {
+            var run = () => DomainMap.ShouldBeUpToDate(relative, [typeof(Order).Assembly], mapped);
+
+            run.Should().Throw<InvalidOperationException>().WithMessage("*missing*");
+            File.Exists(expectedFile).Should().BeTrue();
+        }
+        finally
+        {
+            File.Delete(expectedFile);
+        }
+    }
+
+    [Fact]
+    public void A_test_file_that_cannot_be_found_is_reported_instead_of_writing_somewhere_else()
+    {
+        var run = () => DomainMap.ShouldBeUpToDate("map.md", [typeof(Order).Assembly], "/_/nowhere/NoSuchTests.cs");
+
+        run.Should().Throw<InvalidOperationException>().WithMessage("*NoSuchTests.cs*absolute path*");
+    }
+
+    private static string TestProjectDirectory()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "Koto.Testing.Tests.csproj")))
+            directory = directory.Parent;
+        return directory!.FullName;
+    }
+
+    [Fact]
     public void A_stale_map_is_rewritten_and_the_test_fails_once()
     {
         var file = Path.Combine(Path.GetTempPath(), $"koto-domain-map-{Guid.NewGuid():N}", "domain-map.md");

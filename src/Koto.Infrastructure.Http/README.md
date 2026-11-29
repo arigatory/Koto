@@ -45,6 +45,12 @@ public class PaymentServiceHttpClient : ServiceHttpClient, IPaymentService
             new { Amount = amount.Amount, Currency = amount.Currency }, ct);
         return await ReadResultAsync<PaymentId>(response, ct);
     }
+
+    public async Task<Result> RefundAsync(PaymentId payment, CancellationToken ct)
+    {
+        var response = await Http.PostAsync($"/charges/{payment.Value}/refund", content: null, ct);
+        return await ReadResultAsync(response, ct);   // no value expected: Result.Ok or the remote errors
+    }
 }
 ```
 
@@ -63,8 +69,9 @@ Standard resilience pipeline is applied automatically (3 retries with exponentia
 
 ### Reading responses
 
-`ReadResultAsync<T>` returns a domain `Result<T>` — the calling handler enriches it like any other
-domain result (`ForField`, `Enrich`).
+`ReadResultAsync<T>` returns a domain `Result<T>`, `ReadResultAsync` a `Result` for calls that return
+no value. The calling handler returns them like any other domain result. An empty success body where a
+value is expected is `HttpErrors.ResponseEmpty`.
 
 - A Koto **envelope** body is unwrapped: `result` on success, each entry of `errors` as a
   `RemoteError` (the remote `code`, `message`, `field` and `details`) on failure. Domain codes cross the

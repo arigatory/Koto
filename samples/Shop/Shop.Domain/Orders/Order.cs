@@ -8,7 +8,6 @@ public sealed record OrderId(Guid Value) : StronglyTypedId<Guid>(Value)
     public static OrderId New() => new(Guid.NewGuid());
 }
 
-#region snippet:aggregate
 /// <summary>What a customer asked the shop to deliver.</summary>
 public sealed class Order : AggregateRoot<OrderId>
 {
@@ -34,6 +33,7 @@ public sealed class Order : AggregateRoot<OrderId>
 
     public bool IsCancelled { get; private set; }
 
+    #region snippet:rules
     public static Result<Order> Place(CustomerId customerId, IReadOnlyList<OrderLine> lines, DateTimeOffset now)
     {
         if (lines.Count == 0) return new OrderHasNoLines();
@@ -55,5 +55,5 @@ public sealed class Order : AggregateRoot<OrderId>
     }
 
     private DateTimeOffset CancellableUntil => PlacedAt + CancellationWindow;
+    #endregion
 }
-#endregion

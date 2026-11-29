@@ -1,36 +1,36 @@
 namespace Koto.Application;
 
 /// <summary>
-/// Страница результата запроса с метаданными пагинации.
-/// Возвращайте из query-хендлеров: <c>IQuery&lt;PagedList&lt;OrderDto&gt;&gt;</c>.
-/// Материализация из EF Core — <c>ToPagedListAsync</c> в <c>Koto.Infrastructure.EFCore</c>.
+/// One page of a query result with its paging metadata.
+/// Return it from query handlers: <c>IQuery&lt;PagedList&lt;OrderDto&gt;&gt;</c>.
+/// Materialize it from EF Core with <c>ToPagedListAsync</c> in <c>Koto.Infrastructure.EFCore</c>.
 /// </summary>
-/// <typeparam name="T">Тип элемента страницы.</typeparam>
+/// <typeparam name="T">The type of the items on the page.</typeparam>
 public sealed class PagedList<T>
 {
-    /// <summary>Элементы текущей страницы.</summary>
+    /// <summary>The items of this page.</summary>
     public IReadOnlyList<T> Items { get; }
 
-    /// <summary>Номер страницы (нумерация с 1).</summary>
+    /// <summary>The page number, starting at 1.</summary>
     public int Page { get; }
 
-    /// <summary>Размер страницы, запрошенный вызывающим.</summary>
+    /// <summary>The page size the caller asked for.</summary>
     public int PageSize { get; }
 
-    /// <summary>Общее число элементов во всех страницах.</summary>
+    /// <summary>The number of items across all pages.</summary>
     public int TotalCount { get; }
 
-    /// <summary>Общее число страниц.</summary>
+    /// <summary>The number of pages.</summary>
     public int TotalPages => PageSize == 0 ? 0 : (int)Math.Ceiling((double)TotalCount / PageSize);
 
-    /// <summary>Есть ли страница после текущей.</summary>
+    /// <summary><c>true</c> when a page follows this one.</summary>
     public bool HasNextPage => Page < TotalPages;
 
-    /// <summary>Есть ли страница до текущей.</summary>
+    /// <summary><c>true</c> when a page precedes this one.</summary>
     public bool HasPreviousPage => Page > 1;
 
-    /// <summary>Создаёт страницу.</summary>
-    /// <exception cref="ArgumentOutOfRangeException">page &lt; 1, pageSize &lt; 1 или totalCount &lt; 0.</exception>
+    /// <summary>Creates a page.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">page &lt; 1, pageSize &lt; 1 or totalCount &lt; 0.</exception>
     public PagedList(IReadOnlyList<T> items, int page, int pageSize, int totalCount)
     {
         ArgumentNullException.ThrowIfNull(items);
@@ -44,11 +44,11 @@ public sealed class PagedList<T>
         TotalCount = totalCount;
     }
 
-    /// <summary>Пустая страница.</summary>
+    /// <summary>An empty page.</summary>
     public static PagedList<T> Empty(int page = 1, int pageSize = 20) =>
         new([], page, pageSize, 0);
 
-    /// <summary>Проецирует элементы страницы, сохраняя метаданные пагинации.</summary>
+    /// <summary>Projects the items of the page, keeping the paging metadata.</summary>
     public PagedList<TResult> Map<TResult>(Func<T, TResult> selector)
     {
         ArgumentNullException.ThrowIfNull(selector);

@@ -12,7 +12,7 @@ dotnet add package Koto.EventSourcing.Marten
 
 | Type | Purpose |
 |---|---|
-| `EventSourcedAggregateRoot<TId>` | Base class with `RaiseEvent`, `Apply`, and `Reconstitute` |
+| `MartenUnitOfWork` | `IUnitOfWork` over a Marten session: several aggregates and documents commit together |
 | `IEventSourcedRepository<TAgg, TId>` | Persistence contract for event-sourced aggregates |
 | `MartenEventSourcedRepository<TAgg, TId>` | Marten-backed implementation |
 | `InlineProjection<TReadModel, TId>` | Base for inline single-stream projections |
@@ -23,7 +23,12 @@ dotnet add package Koto.EventSourcing.Marten
 
 ### 1 — Define an event-sourced aggregate
 
+The base class `EventSourcedAggregateRoot<TId>` lives in **Koto.Domain**: the domain project references
+`Koto.Domain` only, and this package belongs to infrastructure.
+
 ```csharp
+using Koto.Domain;
+
 public sealed class Order : EventSourcedAggregateRoot<OrderId>
 {
     public decimal Total { get; private set; }

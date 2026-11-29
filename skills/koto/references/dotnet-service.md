@@ -1,16 +1,16 @@
 # Building a .NET service with Koto
 
-Exact signatures can shift between minor releases (Koto is pre-1.0; the current line is **0.5.0-preview.1**) — before writing code against a package, skim its README (`src/<Package>/README.md` in the Koto repo, or the nuget.org package page). The error model (records, `AppResult`, envelope, migration from 0.4) has its own reference: [error-model.md](error-model.md).
+Exact signatures can shift between minor releases (Koto is pre-1.0; the current line is **0.5.0-preview.2**) — before writing code against a package, skim its README (`src/<Package>/README.md` in the Koto repo, or the nuget.org package page). How to write the domain itself — rules, errors, value objects, tests — is in [domain-as-spec.md](domain-as-spec.md); the error model and the migration checklists are in [error-model.md](error-model.md). The whole recipe below exists as a compiled service: `samples/Shop` in the Koto repo.
 
 ## Package selection
 
 | Layer / need | Package |
 |---|---|
-| Domain model (always) | `Koto.Domain` — zero deps: `AggregateRoot<TId>`, `Entity<TId>`, `ValueObject`, `StronglyTypedId<T>`, `Result<T>`, abstract `Error` (catalog of records), `ErrorCode`, `Errors.General`, `IDomainEvent`, `Unit` |
-| Application layer (always) | `Koto.Application` — `ICommand`/`IQuery` + handlers, `ICqrsDispatcher`, behaviors, `AppResult<T>`, `EnrichedError`, `Envelope<T>`, `IRepository`, `IUnitOfWork`, `PagedList<T>`, integration contracts |
+| Domain model (always) | `Koto.Domain` — zero deps: `AggregateRoot<TId>`, `EventSourcedAggregateRoot<TId>`, `Entity<TId>`, `ValueObject`, `StronglyTypedId<T>`, `Result` / `Result<T>`, abstract `Error` (catalog of records), `ErrorCode`, `Errors.General`, `IDomainEvent` |
+| Application layer (always) | `Koto.Application` — `ICommand`/`IQuery` + handlers, `ICqrsDispatcher`, behaviors, `AppResult` / `AppResult<T>`, `EnrichedError`, `Envelope<T>`, `IRepository`, `IUnitOfWork`, `PagedList<T>`, integration contracts |
 | Request validation | `Koto.Validation` — FluentValidation v12 extensions (`MustBeValueObject`, `ListMustContainNumberOfItems`), `ValidationBehavior`, `AddValidationBehavior()`, `AddKotoValidation(asm)` |
 | State-based persistence | `Koto.Infrastructure.EFCore` — `KotoDbContext`, generic `Repository<TAgg,TId>`, `EfCoreUnitOfWork<TContext>`, strongly-typed-id conventions, `ToPagedListAsync`, Wolverine outbox wiring (`AddKotoEFCore<TContext>`) |
-| Event sourcing | `Koto.EventSourcing.Marten` — `EventSourcedAggregateRoot<TId>`, projections (PostgreSQL/Marten 9) |
+| Event sourcing (storage) | `Koto.EventSourcing.Marten` — `IEventSourcedRepository<,>`, `MartenUnitOfWork`, projections (PostgreSQL/Marten 9). Infrastructure only: the aggregate base `EventSourcedAggregateRoot<TId>` is in `Koto.Domain` |
 | HTTP API (FastEndpoints) | `Koto.Api.FastEndpoints` — `CommandEndpoint`/`QueryEndpoint`/`Mapped*`, `AddKotoApi`/`UseKotoApi`/`UseKotoFastEndpoints`, correlation, exception handler; pulls in `Koto.Api.AspNetCore` and `Koto.Validation` |
 | HTTP API (Minimal API / MVC, no FastEndpoints) | `Koto.Api.AspNetCore` — `AddKotoAspNetCore`, `ToHttpResult()` / `ToActionResult()` over `AppResult<T>` → `Envelope<T>`, `KotoApiOptions`, `EnrichmentGuard` |
 | Kafka messaging | `Koto.Messaging.Wolverine` — publishers/consumers, idempotency + correlation middleware |
@@ -18,7 +18,7 @@ Exact signatures can shift between minor releases (Koto is pre-1.0; the current 
 | Calling other services | `Koto.Infrastructure.Http` — `ServiceHttpClient` (envelope → `Result<T>`, ACL pattern), `RemoteError`, retry/circuit-breaker, `X-Service-Key` auth |
 | Logs/traces/metrics | `Koto.Observability` — `AddKotoObservability` (Serilog + OpenTelemetry) |
 | Cron/batch jobs | `Koto.Scheduling` — Quartz: `ScheduledJobBase`, `BatchJobBase<TItem>` |
-| Tests (domain/unit) | `Koto.Testing` — `AggregateTestFixture`, `FakeRepository`, `Result`/`AppResult` assertions (AwesomeAssertions), `ErrorCatalog` |
+| Tests (domain/unit) | `Koto.Testing` — `Should()` for results and aggregates (AwesomeAssertions), `Given.History`, `Layers`, `ErrorCatalog`, `DomainMap`, `FakeRepository` |
 | Tests (integration) | `Koto.Testing.Integration` — `HeaderTestAuthHandler` (+`AddHeaderTestAuthentication`/`WithTestUser`), `Eventually.AssertAsync`, `RawJsonKafkaProducer` (topic from the `Topic` const via `IntegrationEventTopics`); composes with Testcontainers/WebApplicationFactory, no container deps of its own |
 
 ## Namespaces (`using` lines agents guess wrong)
@@ -27,8 +27,8 @@ Most packages put everything in the namespace equal to the package id; the excep
 
 | `using` | Brings |
 |---|---|
-| `Koto.Domain` | all of Koto.Domain: `AggregateRoot<TId>`, `Entity<TId>`, `ValueObject`, `StronglyTypedId<T>`, `Result<T>`, `Result`, `Error`, `Errors`, `ErrorList<T>`, `Unit`, `DomainEvent`, `IDomainEvent`, `IHasDomainEvents` |
-| `Koto.Application` | all of Koto.Application: `ICommand`/`IQuery` + handlers, `ICqrsDispatcher`, `AppResult<T>`, `EnrichedError`, the `ForField`/`Enrich`/`WithDetails` verbs, `Envelope<T>`, `IRepository<,>`, `IUnitOfWork`, `PagedList<T>`, `KotoApplicationOptions`, `AddKotoApplication`, integration contracts |
+| `Koto.Domain` | all of Koto.Domain: `AggregateRoot<TId>`, `EventSourcedAggregateRoot<TId>`, `Entity<TId>`, `ValueObject`, `StronglyTypedId<T>`, `Result<T>`, `Result`, `Error`, `Errors`, `ErrorList<T>`, `DomainEvent`, `IDomainEvent`, `IHasDomainEvents` |
+| `Koto.Application` | all of Koto.Application: `ICommand`/`IQuery` + handlers, `ICqrsDispatcher`, `AppResult<T>`, `AppResult`, `EnrichedError`, the `ForField`/`Enrich`/`WithDetails` verbs, `Envelope<T>`, `IRepository<,>`, `IUnitOfWork`, `PagedList<T>`, `KotoApplicationOptions`, `AddKotoApplication`, integration contracts |
 | `Koto.Validation` | `MustBeValueObject`, `ListMustContainNumberOfItems`, `AddValidationBehavior`, `AddKotoValidation` |
 | `Koto.Infrastructure.EFCore` | `KotoDbContext`, `Repository<TAgg,TId>`, `EfCoreUnitOfWork<TContext>`, `AddKotoEFCore`, `ToPagedListAsync` |
 | `Koto.Api.FastEndpoints` | `AddKotoApi`, `UseKotoApi`, `UseKotoFastEndpoints`, `MapKotoFastEndpoints` |
@@ -39,10 +39,10 @@ Most packages put everything in the namespace equal to the package id; the excep
 | `Koto.Infrastructure.Http` | `ServiceHttpClient`, `RemoteError`, `HttpErrors`, `AddServiceHttpClient`, `AddServiceKey` |
 | `Koto.Messaging.Wolverine` · `.Consuming` · `.Publishing` | `UseKotoKafka`, `KotoWolverineOptions` · `IntegrationEventConsumerBase<T>`, `IntegrationCommandConsumerBase<T>`, `IProcessedMessageStore` · the Wolverine publisher/dispatcher |
 | `Koto.Messaging.Wolverine.Postgres` | `AddPostgresProcessedMessageStore` |
-| `Koto.EventSourcing.Marten` · `.Projections` | `EventSourcedAggregateRoot<TId>`, `IEventSourcedRepository<,>`, `AddKotoMarten` · `InlineProjection<,>`, `AsyncProjection<,>` |
+| `Koto.EventSourcing.Marten` · `.Projections` | `IEventSourcedRepository<,>`, `MartenUnitOfWork`, `AddKotoMarten` · `InlineProjection<,>`, `AsyncProjection<,>` |
 | `Koto.Observability` | `AddKotoObservability` |
 | `Koto.Scheduling` | `ScheduledJobBase`, `BatchJobBase<TItem>`, `AddKotoScheduling` |
-| `Koto.Testing.Assertions` · `.Catalog` · `.Aggregates` · `.Fakes` | `Should()` for `Result`/`AppResult` · `ErrorCatalog` · `AggregateTestFixture<TAgg>` · `FakeRepository<,>`, `FakeIntegrationEventPublisher` |
+| `Koto.Testing.Assertions` · `.Aggregates` · `.Architecture` · `.Catalog` · `.Fakes` | `Should()` for results and aggregates · `Given.History<T>` · `Layers` · `ErrorCatalog`, `DomainMap` · `FakeRepository<,>`, `FakeIntegrationEventPublisher` |
 | `Koto.Testing.Integration` | `HeaderTestAuthHandler`, `AddHeaderTestAuthentication`, `WithTestUser`, `Eventually`, `RawJsonKafkaProducer` |
 
 ## Scaffold recipe (clean architecture, 4 projects)
@@ -54,12 +54,14 @@ MyService.Domain          → Koto.Domain
 MyService.Application     → Koto.Application, Koto.Validation   (+ ProjectRef: Domain)
 MyService.Infrastructure  → Koto.Infrastructure.EFCore, Npgsql.EntityFrameworkCore.PostgreSQL   (+ ProjectRef: Application)
 MyService.Api             → Koto.Api.FastEndpoints, FastEndpoints, Koto.Observability   (+ ProjectRef: Infrastructure)
-MyService.Domain.Tests    → Koto.Testing, xunit   (+ ProjectRef: Domain, Application)
+MyService.Tests           → Koto.Testing, xunit, AwesomeAssertions   (+ ProjectRef: Application)
 ```
 
-All Koto packages: `dotnet add package <Name> --prerelease` (0.5 is a preview line; keep one version across projects, e.g. `<PackageReference Include="Koto.Domain" Version="0.5.0-preview.1" />`). `net10.0`, nullable and implicit usings on.
+All Koto packages: `dotnet add package <Name> --prerelease` (0.5 is a preview line; keep one version across projects, e.g. `<PackageReference Include="Koto.Domain" Version="0.5.0-preview.2" />`). `net10.0`, nullable and implicit usings on.
 
 ### Domain
+
+Folder per aggregate (`Orders/Order.cs`, `Orders/OrderErrors.cs`, `Orders/OrderEvents.cs`). The full recipe for an aggregate, its errors, a value object and their tests is in [domain-as-spec.md](domain-as-spec.md); the short form:
 
 ```csharp
 public sealed record OrderId(Guid Value) : StronglyTypedId<Guid>(Value)
@@ -67,61 +69,98 @@ public sealed record OrderId(Guid Value) : StronglyTypedId<Guid>(Value)
     public static OrderId New() => new(Guid.NewGuid());
 }
 
-public sealed record Email
-{
-    public string Value { get; }
-    private Email(string value) => Value = value;
+public sealed record OrderHasNoLines() : Error("shop.order.no-lines", "An order needs at least one line.");
 
-    public static Result<Email> Create(string value) =>
-        string.IsNullOrWhiteSpace(value) ? new Errors.General.ValueIsRequired() :
-        value.Length > 150              ? new Errors.General.InvalidLength(1, 150) :
-                                          new Email(value);
-}
-
-public sealed record OrderHasNoItems() : Error("orders.order.no-items", "Order must contain at least one item.");
+public sealed record OrderAlreadyCancelled(OrderId OrderId) : Error("shop.order.already-cancelled", "The order is already cancelled.");
 
 public sealed record OrderPlacedDomainEvent(OrderId OrderId, CustomerId CustomerId) : DomainEvent;   // base record adds EventId, OccurredAt
 
-public class Order : AggregateRoot<OrderId>
+public sealed record OrderCancelledDomainEvent(OrderId OrderId, string Reason) : DomainEvent;
+
+public sealed class Order : AggregateRoot<OrderId>
 {
-    private Order() { }                                                                  // EF Core materialization (base has a protected parameterless ctor)
-    private Order(OrderId id, CustomerId customer) : base(id) => CustomerId = customer;
-    public CustomerId CustomerId { get; private set; } = default!;
-
-    public static Result<Order> Place(CustomerId customer, IReadOnlyList<OrderItem> items)
+    private Order(OrderId id, CustomerId customerId, IReadOnlyList<OrderLine> lines, DateTimeOffset placedAt) : base(id)
     {
-        if (items.Count == 0)
-            return new OrderHasNoItems();
+        CustomerId = customerId;
+        Lines = lines;
+        PlacedAt = placedAt;
+    }
 
-        var order = new Order(OrderId.New(), customer);
-        order.AddDomainEvent(new OrderPlacedDomainEvent(order.Id, customer));
+    public CustomerId CustomerId { get; }
+    public IReadOnlyList<OrderLine> Lines { get; }
+    public DateTimeOffset PlacedAt { get; }
+    public bool IsCancelled { get; private set; }
+
+    public static Result<Order> Place(CustomerId customerId, IReadOnlyList<OrderLine> lines, DateTimeOffset now)
+    {
+        if (lines.Count == 0) return new OrderHasNoLines();
+
+        var order = new Order(OrderId.New(), customerId, lines, placedAt: now);
+        order.AddDomainEvent(new OrderPlacedDomainEvent(order.Id, customerId));
         return order;
+    }
+
+    public Result Cancel(string reason, DateTimeOffset now)     // no value to return: Result, ends with Result.Ok
+    {
+        if (IsCancelled) return new OrderAlreadyCancelled(Id);
+
+        IsCancelled = true;
+        AddDomainEvent(new OrderCancelledDomainEvent(Id, reason));
+        return Result.Ok;
     }
 }
 ```
 
-For custom-equality value objects use the `ValueObject` base class + `GetEqualityComponents()`; simple ones are plain records (ADR-004). Every error is a `sealed record … : Error(code, message)` with a ≥3-segment code; `Error` itself is abstract — see [error-model.md](error-model.md).
+With EF Core add `private Order() { }` for materialization and give the properties `private set`.
 
 ### Application
 
-```csharp
-public record PlaceOrderCommand(Guid CustomerId, IReadOnlyList<OrderItemDto> Items) : ICommand<OrderId>;
+One file per use case: the command, its validator, its handler.
 
-public sealed class PlaceOrderHandler(IOrderRepository orders) : ICommandHandler<PlaceOrderCommand, OrderId>
+```csharp
+public sealed record PlaceOrderCommand(Guid CustomerId, IReadOnlyList<PlaceOrderLine> Lines) : ICommand<Guid>;
+
+public sealed record PlaceOrderLine(string Product, int Quantity);
+
+public sealed record CustomerNotFound(Guid CustomerId) : Error("shop.customer.not-found", "This customer is not registered.");
+
+public sealed class PlaceOrderHandler(ICustomerRepository customers, IOrderRepository orders, TimeProvider clock)
+    : ICommandHandler<PlaceOrderCommand, Guid>
 {
-    public async Task<AppResult<OrderId>> HandleAsync(PlaceOrderCommand command, CancellationToken ct = default)
+    public async Task<AppResult<Guid>> HandleAsync(PlaceOrderCommand command, CancellationToken ct = default)
     {
-        var order = Order.Place(new CustomerId(command.CustomerId), items);
-        if (order.IsFailure) return order.Errors.Enrich();   // all errors; "nothing to add" said explicitly
-        orders.Add(order.Value);                             // sync — change tracker; commit is UoW/TransactionBehavior's job
-        return order.Value.Id;
+        var customer = await customers.GetByIdAsync(new CustomerId(command.CustomerId), ct);
+        if (customer is null) return new CustomerNotFound(command.CustomerId);
+
+        var lines = Result.Traverse(command.Lines, line => OrderLine.Create(line.Product, line.Quantity));
+        if (lines.IsFailure) return lines.Errors.ForField(nameof(command.Lines));   // every bad line, bound to the field
+
+        var placed = Order.Place(customer.Id, lines.Value, clock.GetUtcNow());
+        if (placed.IsFailure) return placed.Errors;                                 // all errors, nothing to add
+
+        var order = placed.Value;
+        orders.Add(order);                                 // sync — the write happens when the unit of work commits
+        return order.Id.Value;                             // the raw id goes to the wire
+    }
+}
+
+public sealed record CancelOrderCommand(Guid OrderId, string Reason) : ICommand;      // no result
+
+public sealed class CancelOrderHandler(IOrderRepository orders, TimeProvider clock) : ICommandHandler<CancelOrderCommand>
+{
+    public async Task<AppResult> HandleAsync(CancelOrderCommand command, CancellationToken ct = default)
+    {
+        var order = await orders.GetByIdAsync(new OrderId(command.OrderId), ct);
+        if (order is null) return new OrderNotFound(command.OrderId);
+
+        return order.Cancel(command.Reason, clock.GetUtcNow());                     // the domain's answer is the handler's answer
     }
 }
 ```
 
-Void commands: `record CancelOrderCommand(Guid OrderId) : ICommand;` + `ICommandHandler<CancelOrderCommand>` with `Task<AppResult<Unit>> HandleAsync(...)` returning `Unit.Value`. Queries: `IQuery<TResult>` + `IQueryHandler<TQuery, TResult>`.
+Queries: `record GetOrderQuery(Guid OrderId) : IQuery<OrderDto>` + `IQueryHandler<GetOrderQuery, OrderDto>` with `Task<AppResult<OrderDto>> HandleAsync(...)`. `TimeProvider` is registered by `AddKotoApi()` / `AddKotoAspNetCore()`.
 
-Repository interfaces (`IOrderRepository : IRepository<Order, OrderId>`) belong to the **Application** layer. The exact contract (do not wrap in `Result<>`):
+Repository interfaces (`IOrderRepository : IRepository<Order, OrderId>`) belong to the **Application** project. The exact contract (do not wrap in `Result<>`):
 
 ```csharp
 public interface IRepository<TAgg, TId> where TAgg : AggregateRoot<TId> where TId : notnull
@@ -132,17 +171,13 @@ public interface IRepository<TAgg, TId> where TAgg : AggregateRoot<TId> where TI
 }
 ```
 
-Validators delegate to the domain and are keyed by the concrete command type:
+A validator is keyed by the **command** type and calls the domain:
 
 ```csharp
-public class PlaceOrderValidator : AbstractValidator<PlaceOrderCommand>
+public sealed class RegisterCustomerValidator : AbstractValidator<RegisterCustomerCommand>
 {
-    public PlaceOrderValidator()
-    {
-        RuleFor(x => x.Email).MustBeValueObject(Email.Create);
-        RuleFor(x => x.Items).ListMustContainNumberOfItems(min: 1, max: 50);
-        RuleFor(x => x.CustomerId).NotEmpty();                       // plain rule → validation.rule.failed + details.rule
-    }
+    public RegisterCustomerValidator() =>
+        RuleFor(command => command.Email).MustBeValueObject(Email.Create);   // the error is bound to `email` by the library
 }
 ```
 
@@ -210,31 +245,61 @@ builder.Services.AddKotoApplication(
 builder.Services.AddKotoValidation(typeof(PlaceOrderValidator).Assembly);           // scans IValidator<T> implementations
 builder.Services.AddDbContext<OrderDbContext>(o => o.UseNpgsql(conn));
 builder.Services.AddScoped<IOrderRepository, OrderRepository>();
-builder.Services.AddScoped<IUnitOfWork, OrderUnitOfWork>();                          // or AddKotoEFCore<OrderDbContext> with Wolverine
+builder.Services.AddScoped<IUnitOfWork, OrderUnitOfWork>();                          // or AddKotoEFCore<OrderDbContext> with Wolverine; required by AddTransactionBehavior()
 
 var app = builder.Build();
 app.UseKotoApi();                                    // correlation middleware + global exception handler
 app.UseKotoFastEndpoints();                          // instead of UseFastEndpoints(): binding errors in the envelope too
 ```
 
-`AddKotoApplication` validates at startup that every `ICommand`/`IQuery` in the scanned assemblies has exactly one handler (`o.ValidateHandlers = false` to opt out).
+`AddKotoApplication` validates at startup that every `ICommand`/`IQuery` in the scanned assemblies has exactly one handler and a bare result type (`o.ValidateHandlers = false` to opt out); with `AddTransactionBehavior()` the host refuses to start when no `IUnitOfWork` is registered.
 
 ### Tests
 
 ```csharp
-public class ErrorCatalogTests
+using Koto.Testing.Assertions;      // Should() for results and aggregates
+using Koto.Testing.Architecture;    // Layers
+using Koto.Testing.Catalog;         // ErrorCatalog, DomainMap
+using Koto.Testing.Fakes;           // FakeRepository
+
+[Fact]
+public void An_order_cannot_be_cancelled_twice()
 {
-    [Fact]
-    public void Catalog_is_valid() =>
-        ErrorCatalog.ShouldBeValid(typeof(Order).Assembly, typeof(PlaceOrderHandler).Assembly);
+    var order = Order.Place(customer, lines, Noon).Value;
+    order.Cancel("Changed my mind", Noon);
+
+    order.Cancel("Again", Noon).Should().BeFailureWith<OrderAlreadyCancelled>().Which.OrderId.Should().Be(order.Id);
 }
 
 [Fact]
-public void Place_without_items_fails() =>
-    Order.Place(customer, []).Should().BeFailureWith("orders.order.no-items");
+public void Cancelling_raises_OrderCancelled()
+{
+    var order = Order.Place(customer, lines, Noon).Value;
+
+    order.Cancel("Changed my mind", Noon).Should().BeSuccess();
+
+    order.Should().HaveRaised<OrderCancelledDomainEvent>().Which.Reason.Should().Be("Changed my mind");
+}
+
+// a handler with a fake repository standing in for your own interface
+private sealed class FakeOrders : FakeRepository<Order, OrderId>, IOrderRepository;
+
+[Fact]
+public async Task Refuses_an_unknown_order()
+{
+    var result = await new CancelOrderHandler(new FakeOrders(), TimeProvider.System).HandleAsync(new CancelOrderCommand(Guid.NewGuid(), "Whatever"));
+
+    result.Should().BeFailureWith<OrderNotFound>();
+}
+
+// the structure of the service — four one-line tests
+[Fact] public void The_domain_depends_on_nothing_but_Koto_Domain() => Layers.DomainShouldBePure(typeof(Order).Assembly);
+[Fact] public void The_use_cases_know_no_infrastructure() => Layers.ShouldNotReference(typeof(PlaceOrderHandler).Assembly, Layers.Infrastructure);
+[Fact] public void Every_error_has_a_valid_and_unique_code() => ErrorCatalog.ShouldBeValid(typeof(Order).Assembly, typeof(PlaceOrderHandler).Assembly);
+[Fact] public void The_domain_map_is_up_to_date() => DomainMap.ShouldBeUpToDate("../docs/domain-map.md", [typeof(Order).Assembly, typeof(PlaceOrderHandler).Assembly]);
 ```
 
-Namespaces: `Koto.Testing.Assertions` for `Should()`, `Koto.Testing.Catalog` for `ErrorCatalog` (see the Namespaces table above).
+`FakeRepository<TAgg, TId>` has `Add`, `Delete`, `GetByIdAsync` and `All`; add the extra queries of your interface in the derived class. There is no `AggregateTestFixture`.
 
 ## Gotchas
 
@@ -247,8 +312,12 @@ Namespaces: `Koto.Testing.Assertions` for `Should()`, `Koto.Testing.Catalog` for
 - Kafka consumer group: `UseKotoKafka` **requires an explicit consumer group** (0.4.0 breaking — there is no default). Contracts are schema-transparent (raw JSON by convention, no envelope).
 - Consumer retries: `UseKotoKafka` installs a default failure policy — inline retries 200ms/1s/3s, then scheduled 10s/30s/60s, then dead letter. Multi-topic races («prerequisite event not consumed yet») are routine: **throw** from the consumer to trigger a retry; a silent `return` loses data forever. Service-specific `opts.Policies.OnException<T>()` policies override the default. For dedup across restarts add `Koto.Messaging.Wolverine.Postgres` (`AddPostgresProcessedMessageStore`).
 - Service-to-service auth: `X-Service-Key` header + `ServiceKey` scheme; `AddServiceHttpClient` no longer needs a hand-written `ICorrelationIdAccessor`.
-- Pagination: return `PagedList<T>` via `ToPagedListAsync` — don't hand-roll skip/take. Fold `Result<T>` collections with `Result.Sequence`/`Traverse`; `Result` carries multiple errors, combine with `Result.Combine`, propagate with `return x.Errors;` (never `FirstError`).
-- Handler results: handlers return `AppResult<T>`; a domain `Result<T>` leaves through `ForField(...)`, `Enrich()` or `Enrich(map)` — the compiler rejects a bare `Result<T>`/`Error`. `EnrichmentGuard` (Development) throws when a fuller typed error exists but was not used.
-- Http ACL: derive from `ServiceHttpClient`, register with `AddServiceHttpClient<TInterface, TImpl>(...)`; Koto envelopes are unwrapped into `Result<T>` with `RemoteError`s; map non-envelope downstream errors in `MapErrorResponse` (defaults in `HttpErrors`).
+- Pagination: return `PagedList<T>` via `ToPagedListAsync` — don't hand-roll skip/take. Fold `Result<T>` collections with `Result.Sequence`/`Traverse`; a result carries multiple errors, combine with `Result.Combine`, propagate with `return x.Errors;` (never `FirstError`).
+- Handler results: handlers return `AppResult` / `AppResult<T>`; a domain error, `x.Errors` or a whole `Result` converts implicitly — add `ForField(...)` or `Enrich(map)` only when there is something to add. `EnrichmentGuard` (Development) throws when a fuller typed error exists but was not used.
+- Typed ids at the edge: a command's properties and its result use the raw value (`Guid`); convert in the handler (`new OrderId(command.OrderId)`, `return order.Id.Value;`). A typed id as a result is serialized as `{ "value": … }`.
+- A dropped result: `order.Cancel(reason, now);` on a line of its own compiles and hides a refusal. Return the result or check `IsFailure`.
+- A handler with nothing to `await` is not `async`; wrap the answer: `return Task.FromResult<AppResult<Guid>>(order.Id.Value);` (`Task.FromResult(AppResult.Ok)` for a command without a value).
+- Http ACL: derive from `ServiceHttpClient`, register with `AddServiceHttpClient<TInterface, TImpl>(...)`; Koto envelopes are unwrapped into `Result<T>` (`ReadResultAsync<T>`) or `Result` (`ReadResultAsync`, no value) with `RemoteError`s; map non-envelope downstream errors in `MapErrorResponse` (defaults in `HttpErrors`).
 - Domain events: `EfCoreUnitOfWork.CommitAsync` throws if events were raised and no outbox is registered — wire Wolverine or your own `IUnitOfWork`.
-- Testing: `Result`/`AppResult` assertions come from `Koto.Testing` with **AwesomeAssertions** (`.Should().BeSuccess()`, `.BeFailureWith("code")`, `.HaveErrorForField("email")`); never add FluentAssertions v8+.
+- Testing: assertions come from `Koto.Testing` with **AwesomeAssertions** (`.Should().BeSuccess()`, `.BeFailureWith<TError>()`, `.HaveErrorForField("email")`, `aggregate.Should().HaveRaised<TEvent>()`); never add FluentAssertions v8+.
+- Event sourcing: the domain project derives aggregates from `EventSourcedAggregateRoot<TId>` in `Koto.Domain` and does not reference `Koto.EventSourcing.Marten`; only infrastructure does.

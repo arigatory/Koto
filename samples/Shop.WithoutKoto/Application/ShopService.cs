@@ -44,6 +44,7 @@ public sealed class ShopService(Customers customers, Orders orders, TimeProvider
         var customer = await customers.FindAsync(request.CustomerId, ct)
             ?? throw new CustomerNotFoundException(request.CustomerId);
 
+        #region snippet:all-errors
         // An exception stops at the first broken rule. To report every bad line, catch them one by one.
         var lines = new List<OrderLine>();
         var broken = new List<ShopException>();
@@ -62,6 +63,7 @@ public sealed class ShopService(Customers customers, Orders orders, TimeProvider
 
         if (broken.Count > 0)
             throw new SeveralRulesBrokenException(broken);
+        #endregion
 
         var order = new Order(customer.Id, lines, clock.GetUtcNow());
         orders.Add(order);

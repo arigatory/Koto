@@ -20,54 +20,53 @@ Koto.Testing        (зависит от Domain + Application, только дл
 
 ## Clean Architecture
 
+Папки названы по предметной области, а не по виду класса: структура проекта «кричит» о том, чем занят сервис.
+
 ```
 YourService/
-  YourService.Domain/
-    Aggregates/
-      Order.cs
-      OrderId.cs
-    ValueObjects/
-      Money.cs
-    Events/
-      OrderPlacedDomainEvent.cs
-    Errors/
-      OrderErrors.cs
-    Interfaces/
-      IOrderRepository.cs
+  YourService.Domain/            → Koto.Domain и ничего больше
+    Orders/
+      Order.cs                   ← агрегат и его OrderId
+      OrderLine.cs               ← value object
+      OrderErrors.cs             ← все правила агрегата по именам
+      OrderEvents.cs             ← что с ним происходило
+    Customers/
+      Customer.cs
+      Email.cs
+      CustomerErrors.cs
 
-  YourService.Application/
-    Commands/
-      PlaceOrder/
-        PlaceOrderCommand.cs
-        PlaceOrderHandler.cs
-        PlaceOrderValidator.cs
-    Queries/
-      GetOrder/
-        GetOrderQuery.cs
-        GetOrderHandler.cs
-        OrderDto.cs
-    EventHandlers/
-      OrderPlacedDomainEventHandler.cs   ← in-process, конвертирует в IntegrationEvent
+  YourService.Application/       → Koto.Application, Koto.Validation
+    Orders/
+      PlaceOrder.cs              ← сценарий в одном файле: команда, валидатор, хендлер
+      CancelOrder.cs
+      GetOrder.cs                ← запрос, DTO, хендлер
+      IOrderRepository.cs        ← порт принадлежит слою, который им пользуется (ADR-005)
+      OrderNotFound.cs           ← ошибка, которую может обнаружить только хендлер
+    Customers/
+      RegisterCustomer.cs
+      ICustomerRepository.cs
     IntegrationEvents/
-      OrderPlacedIntegrationEvent.cs
+      OrderPlacedV1.cs
 
-  YourService.Infrastructure/
+  YourService.Infrastructure/    → Koto.Infrastructure.EFCore, …
     Persistence/
-      OrderRepository.cs
       AppDbContext.cs
-      Configurations/
-        OrderConfiguration.cs
+      OrderRepository.cs
+      Configurations/OrderConfiguration.cs
     HttpClients/
       PaymentServiceHttpClient.cs
-    Messaging/
-      (Wolverine конфигурация, consumer bases)
 
-  YourService.Api/
+  YourService.Api/               → Koto.Api.FastEndpoints
     Endpoints/
-      Orders/
-        PlaceOrderEndpoint.cs
-        GetOrderEndpoint.cs
+      OrderEndpoints.cs
+
+  YourService.Tests/             → Koto.Testing
+    OrderTests.cs                ← правила как предложения
+    ArchitectureTests.cs         ← слои, каталог ошибок, карта домена
+  docs/domain-map.md             ← генерируется тестом из кода, руками не правится
 ```
+
+Работающий пример этой раскладки — `samples/Shop`.
 
 ## Vertical Slice Architecture
 
@@ -89,9 +88,9 @@ YourService/
     CancelOrder/
       ...
   Domain/
-    Order.cs              ← агрегат (shared между фичами)
-    OrderId.cs
-    OrderErrors.cs
+    Orders/
+      Order.cs            ← агрегат (shared между фичами)
+      OrderErrors.cs
   Infrastructure/
     AppDbContext.cs
     OrderRepository.cs
@@ -101,10 +100,22 @@ YourService/
 
 ## Правила зависимостей в сервисе
 
-- **Domain** — не знает об Application, Infrastructure, API. Чистый C#.
+- **Domain** — не знает об Application, Infrastructure, API. Чистый C# и `Koto.Domain`.
 - **Application** — знает только о Domain. Никаких `using EntityFrameworkCore`, `using Kafka` и т.д.
-- **Infrastructure** — реализует интерфейсы из Domain и Application. Знает об EF Core, Wolverine, HttpClient.
+- **Infrastructure** — реализует интерфейсы из Application. Знает об EF Core, Wolverine, HttpClient.
 - **API** — знает об Application (диспатчит команды/запросы, принимает только `AppResult<T>`). Не знает об Infrastructure напрямую.
+
+Первые два правила проверяются тестами в одну строку (`Koto.Testing.Architecture`):
+
+```csharp
+[Fact] public void The_domain_depends_on_nothing_but_Koto_Domain() =>
+    Layers.DomainShouldBePure(typeof(Order).Assembly);
+
+[Fact] public void The_use_cases_know_no_infrastructure() =>
+    Layers.ShouldNotReference(typeof(PlaceOrderHandler).Assembly, Layers.Infrastructure);
+```
+
+Для Vertical Slice, где домен делит проект с остальным кодом, — `Layers.DomainNamespaceShouldBePure(assembly, "YourService.Domain")`.
 
 ## Поток данных
 

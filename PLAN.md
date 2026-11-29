@@ -7,6 +7,45 @@
 
 ## История релизов
 
+- **v0.5.0-preview.2** — **простота счастливого пути и гарантии «код домена = спека»**
+  ([ADR-027](adr/ADR-027-simple-happy-path.md), ревизии ADR-007, ADR-015, ADR-018). Поводом стало ревью на восьми
+  сервисах-потребителях: строительных блоков хватает, не хватало гарантий и простоты в примерах.
+  Руководство: раздел «From 0.5.0-preview.1 to preview.2» в [docs/migrations/0.4-to-0.5.md](docs/migrations/0.4-to-0.5.md).
+  **Breaking changes:**
+  1. **Результат без `Unit`.** `Result` и `AppResult` — самостоятельные типы для операций без значения:
+     `public Result Cancel(...)` … `return Result.Ok;`; `ICommandHandler<TCommand>` и
+     `ICqrsDispatcher.SendAsync(ICommand)` возвращают `Task<AppResult>`. `Unit` помечен
+     `[Obsolete(error: true)]` с текстом замены, уйдёт в 0.6.
+  2. **`EventSourcedAggregateRoot<TId>` и `IEventSourcedAggregate` — в `Koto.Domain`.** Доменный проект
+     с event-sourced агрегатом больше не ссылается на Marten.
+  3. **`Koto.Testing`:** удалены `AggregateTestFixture`, `AggregateAssertions`, `IAggregateApply` (ими не
+     пользовался ни один потребитель).
+  4. `ServiceHttpClient.ReadResultAsync<Unit>` → `ReadResultAsync` (возвращает `Result`).
+
+  **Новое (не ломает):**
+  - Доменный исход входит в `AppResult` неявно: `return new OrderNotFound(id);`, `return x.Errors;`,
+    `return order.Cancel(reason, now);`. `Enrich()` больше не обязателен; `ForField` / `Enrich(map)` — когда
+    хендлеру есть что добавить.
+  - `Koto.Testing`: `BeFailureWith<TError>()` / `HaveError<TError>()`; `aggregate.Should().HaveRaised<TEvent>()`,
+    `NotHaveRaised`, `HaveRaisedNothing`; `Given.History<T>(events)`; `Layers.DomainShouldBePure` /
+    `DomainNamespaceShouldBePure` / `ShouldNotReference` + `Layers.Infrastructure`; `DomainMap.Describe` /
+    `ShouldBeUpToDate`; `FakeRepository` больше не `sealed`.
+  - Ранние ошибки: `ICommand<Result<T>>` и `AddTransactionBehavior()` без `IUnitOfWork` останавливают приложение
+    на старте (`Koto.Application` зависит от `Microsoft.Extensions.Hosting.Abstractions`).
+  - `ErrorDetails`: `StronglyTypedId` в ошибке уходит на провод своим значением.
+  - `samples/Shop` — эталонный сервис; `samples/Shop.WithoutKoto` — тот же сервис без Koto; одни и те же
+    13 HTTP-сценариев проходят на обоих. Сниппеты README и скилла копируются из примера
+    (`scripts/sync-snippets.py`, CI проверяет `--check`).
+  - Скилл: новый справочник `references/domain-as-spec.md`.
+
+  **Исправлено:** пустое тело успешного ответа в `ReadResultAsync<T>` давало `InvalidCastException`, теперь —
+  `HttpErrors.ResponseEmpty`.
+
+  **Отложено:** Roslyn-анализаторы («`Result` нельзя отбросить», проброс `FirstError`); JSON-конвертер для
+  `StronglyTypedId` (сейчас типизированный id как результат команды сериализуется объектом — на границе
+  используется `Guid`); синхронная форма хендлера (хендлер без `await` вынужден писать `Task.FromResult<AppResult<T>>(…)`);
+  фиксация публичного API; замечания из `ai-ai-ai/docs/koto-feedback.md`.
+
 - **v0.5.0-preview.1** — **новая модель ошибок и конверт ответа** ([ADR-026](adr/ADR-026-error-model-and-envelope.md),
   спека [docs/packages/16](docs/packages/16-error-model-envelope.md)). Цель: отказ едет как значение от агрегата
   до клиента по одному рельсу, все ошибки доходят, у каждой есть типизированные `details`, формат ответа один на
@@ -220,7 +259,7 @@
 | `Koto.Observability` | [docs/packages/09-observability.md](docs/packages/09-observability.md) | DONE |
 | `Koto.Testing` | [docs/packages/10-testing.md](docs/packages/10-testing.md) | DONE |
 | `Koto.Scheduling` | [docs/packages/11-scheduling.md](docs/packages/11-scheduling.md) | DONE |
-| `Koto.Testing.Architecture` | [docs/packages/12-testing-architecture.md](docs/packages/12-testing-architecture.md) | OPTIONAL — пропустить |
+| `Koto.Testing.Architecture` | [docs/packages/12-testing-architecture.md](docs/packages/12-testing-architecture.md) | Отдельный пакет не выпускается: проверки слоёв — `Koto.Testing.Architecture.Layers` в `Koto.Testing` (v0.5.0-preview.2, ревизия ADR-015) |
 
 ### Phase 5 — Templates
 **Status: NOT STARTED**

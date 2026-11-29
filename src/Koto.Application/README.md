@@ -15,15 +15,15 @@ dotnet add package Koto.Application
 | Type | Purpose |
 |---|---|
 | `ICommand` / `ICommand<TResult>` / `IQuery<TResult>` | Marker interfaces for write and read operations |
-| `ICommandHandler<T>` / `ICommandHandler<T, TResult>` / `IQueryHandler<TQuery, TResult>` | Handler contracts — all return `Task<AppResult<…>>` |
+| `ICommandHandler<T>` / `ICommandHandler<T, TResult>` / `IQueryHandler<TQuery, TResult>` | Handler contracts: `Task<AppResult>` for a command without a value, `Task<AppResult<TResult>>` otherwise |
 | `ICqrsDispatcher` | Dispatches commands and queries through the pipeline |
 | `IPipelineBehavior<TRequest, TResponse>` | Middleware for the CQRS pipeline |
 | `KotoApplicationOptions` | Opt-in behaviors (`AddLoggingBehavior()`, `AddTransactionBehavior()`, `AddBehavior(type)`), `ValidateHandlers` |
 | `LoggingBehavior<,>` / `TransactionBehavior<,>` | Built-in behaviors |
 | `IUnitOfWork` / `IRepository<TAgg, TId>` | Persistence ports implemented by infrastructure |
-| `AppResult<T>` | The result type of handlers: a value or an `ErrorList<EnrichedError>` |
+| `AppResult` / `AppResult<T>` | What a handler returns: success (with a value) or an `ErrorList<EnrichedError>`. Domain errors and results convert implicitly |
 | `EnrichedError` | A domain `Error` plus request context: `Field` and optional `Details`; keeps the original as `Inner` |
-| `ErrorEnrichment` | The explicit verbs `ForField`, `Enrich()`, `Enrich(map)`, `WithDetails` |
+| `ErrorEnrichment` | What a handler can add to an error: `ForField`, `Enrich(map)`, `WithDetails` |
 | `ErrorDetails` | Flattens an error's record properties into wire `details` |
 | `Envelope<T>` / `EnvelopeError` | The one response shape for every transport |
 | `IIntegrationEvent` / `IntegrationEvent` / `IIntegrationCommand` | Cross-service contracts |
@@ -41,68 +41,82 @@ builder.Services.AddKotoApplication(
 builder.Services.AddKotoValidation(typeof(PlaceOrderHandler).Assembly);           // scans validators
 ```
 
-`AddKotoApplication` fails at startup when a command or query in the scanned assemblies has no
-handler, or more than one — a missing handler is found before the first request, not by it.
+Wiring mistakes stop the application at start, not at the first request:
+
+- a command or query in the scanned assemblies has no handler, or more than one;
+- a command or query declares a result wrapper as its result — `ICommand<Result<OrderId>>` instead of `ICommand<OrderId>`;
+- `AddTransactionBehavior()` is enabled and no `IUnitOfWork` is registered.
+
 Set `o.ValidateHandlers = false` if handlers are registered by hand.
 
-## Three layers, two result types
+## From the domain to the client
 
 | Layer | Returns | Errors |
 |---|---|---|
-| Domain | `Result<T>` | `Error` records from the catalog |
-| Application (handlers) | `AppResult<T>` | `EnrichedError` |
+| Domain | `Result` / `Result<T>` | `Error` records from the catalog |
+| Application (handlers) | `AppResult` / `AppResult<T>` | `EnrichedError` |
 | API | `Envelope<T>` | `EnvelopeError` (flat: `code`, `message`, `field`, `details`) |
 
-There is **no implicit conversion** from `Result<T>` to `AppResult<T>`. Leaving a handler, a failure
-goes through one of three explicit verbs, and each says what was added:
+A domain outcome is the handler's answer as it is. An `Error`, `x.Errors` or a whole `Result` converts
+implicitly into `AppResult`, and every error is kept:
 
+<!-- snippet:koto/handler -->
 ```csharp
-public sealed class VerifyOtpHandler(IOtpRepository otps, IMeetupRepository meetups, IUnitOfWork uow)
-    : ICommandHandler<VerifyOtpCommand, TokenPairDto>
+public sealed record CancelOrderCommand(Guid OrderId, string Reason) : ICommand;
+
+public sealed class CancelOrderHandler(IOrderRepository orders, TimeProvider clock)
+    : ICommandHandler<CancelOrderCommand>
 {
-    public async Task<AppResult<TokenPairDto>> HandleAsync(VerifyOtpCommand command, CancellationToken ct = default)
+    public async Task<AppResult> HandleAsync(CancelOrderCommand command, CancellationToken ct = default)
     {
-        var email = Email.Create(command.Email);
-        if (email.IsFailure) return email.Errors.ForField(nameof(command.Email));   // 1. bound to a request field
+        var order = await orders.GetByIdAsync(new OrderId(command.OrderId), ct);
+        if (order is null) return new OrderNotFound(command.OrderId);
 
-        var challenge = await otps.GetLatestAsync(email.Value, ct);
-        if (challenge is null) return new OtpInvalidCode(attemptsLeft: 0).Enrich();   // application-level error
-
-        var verified = challenge.Verify(command.Code, DateTimeOffset.UtcNow);
-        if (verified.IsFailure) return verified.Errors.Enrich();                      // 2. nothing to add — said explicitly
-
-        var joined = meetup.Join(user.Id);
-        if (joined.IsFailure)
-            return joined.Errors.Enrich(e => e is MeetupFull full                      // 3. fuller typed error with data from the DB
-                ? new MeetupFullWithAlternative(full, alternative.Id)
-                : e.Enrich());
-
-        await uow.CommitAsync(ct);
-        return new TokenPairDto(...);                                                   // success: implicit
+        return order.Cancel(command.Reason, clock.GetUtcNow());
     }
 }
 ```
+<!-- /snippet -->
 
-Typed enrichment is a record deriving from `EnrichedError` that wraps the domain error and adds
-guaranteed properties:
+A command that returns a value declares it — `ICommand<Guid>` — and its handler returns
+`Task<AppResult<Guid>>`. The value converts implicitly too: `return order.Id.Value;`.
+
+### When the handler knows more than the domain
+
+Three verbs add to an error on its way out. Use them only when there is something to add.
+
+```csharp
+// which request field was wrong — the client highlights the input
+if (await customers.IsRegisteredAsync(email, ct))
+    return new EmailAlreadyRegistered(email.Address).ForField(nameof(command.Email));
+
+// every error of a failed result, bound to one field
+var lines = Result.Traverse(command.Lines, line => OrderLine.Create(line.Product, line.Quantity));
+if (lines.IsFailure) return lines.Errors.ForField(nameof(command.Lines));
+
+// a fuller error with data only the application has
+var joined = meetup.Join(user.Id);
+if (joined.IsFailure)
+    return joined.Errors.Enrich(error => error is MeetupFull full
+        ? new MeetupFullWithAlternative(full, alternative.Id)
+        : error.Enrich());
+```
+
+A fuller error is a record deriving from `EnrichedError` that wraps the domain error and adds its own
+properties:
 
 ```csharp
 public sealed record MeetupFullWithAlternative(MeetupFull Cause, Guid AlternativeMeetupId)
     : EnrichedError(Cause);
 ```
 
-On the wire the chain is flattened: `details = { "capacity": 8, "alternativeMeetupId": "…" }`.
-`EnrichedError.Details` (dictionary, via `WithDetails`) is for optional additions only — the
-record properties are the contract.
+On the wire the chain is flat: `details = { "capacity": 8, "alternativeMeetupId": "…" }`. A
+`StronglyTypedId` in an error (`OrderAlreadyCancelled(OrderId OrderId)`) is sent as its value:
+`"orderId": "7c9e…"`. `WithDetails(...)` is for optional extras; the record properties are the contract.
 
-Several domain results can be bound to fields first and combined later:
+Errors found by a validator are bound to their field by the library (see `Koto.Validation`).
 
-```csharp
-var fields = Result.Combine(
-    Email.Create(cmd.Email).ForField("email"),
-    Phone.Create(cmd.Phone).ForField("phone"));
-if (fields.IsFailure) return fields.Errors.Enrich();
-```
+Do not return `x.FirstError` — it is one error of several. Return `x.Errors`.
 
 ## Envelope — one shape for every transport
 
@@ -136,7 +150,7 @@ are chosen by the API layer (`Koto.Api.AspNetCore`).
 Behaviors are resolved against the **concrete** command/query type: an open-generic registration
 like `ValidationBehavior<,>` closes over `PlaceOrderCommand` at dispatch time, so
 `IValidator<PlaceOrderCommand>` is discovered. A behavior can also target a single request by
-implementing `IPipelineBehavior<PlaceOrderCommand, AppResult<OrderId>>`.
+implementing `IPipelineBehavior<PlaceOrderCommand, AppResult<Guid>>`.
 
 `TransactionBehavior` commits on success and rolls back on a failed `AppResult`; commands marked
 `INonTransactionalCommand` manage `IUnitOfWork` themselves.
@@ -149,5 +163,5 @@ EF Core with `ToPagedListAsync` in `Koto.Infrastructure.EFCore`.
 
 ## Upgrading from 0.4
 
-0.5 changes the handler contract: handlers and `ICqrsDispatcher` return `AppResult<T>`, a domain `Result<T>` leaves a handler through `ForField` / `Enrich()` / `Enrich(map)`, `Error.Field` moved to `EnrichedError`, and `AddKotoApplication` fails at startup when a command has no handler. The step-by-step guide for the whole suite, with before/after code, is
+0.5 changes the handler contract: handlers and `ICqrsDispatcher` return `AppResult` / `AppResult<T>` (no `Unit`), domain errors and results convert into them implicitly, `Error.Field` moved to `EnrichedError`, and `AddKotoApplication` fails at startup when a command has no handler. The step-by-step guide for the whole suite, with before/after code, is
 [docs/migrations/0.4-to-0.5.md](https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md).

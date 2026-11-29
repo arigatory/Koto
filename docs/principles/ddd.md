@@ -1,5 +1,9 @@
 # DDD Принципы Koto
 
+> Главный принцип: **код домена — это спецификация.** Правило — одна строка, ошибка — именованный тип,
+> тест — правило, записанное предложением. Эталон — `samples/Shop`; как писать такой код — в
+> `skills/koto/references/domain-as-spec.md`.
+
 ## Агрегаты
 
 - Агрегат — единственная точка изменения состояния для своего bounded context.
@@ -18,7 +22,7 @@ order.Items.Add(new OrderItem(...));
 
 ## Доменные события
 
-- Агрегат поднимает события через `AddDomainEvent(new SomethingHappenedEvent(...))`.
+- Агрегат поднимает события через `AddDomainEvent(new SomethingHappenedDomainEvent(...))`; event-sourced агрегат (`EventSourcedAggregateRoot<TId>`, тоже в `Koto.Domain`) — через `RaiseEvent(...)`, который ещё и применяет событие к состоянию.
 - Событие описывает **что произошло**, а не что нужно сделать. Имя — прошедшее время: `OrderPlaced`, `PaymentFailed`.
 - Domain events — **внутренний** контракт сервиса. Никогда не публикуются напрямую в Kafka.
 - Для межсервисного взаимодействия создаётся отдельный `IIntegrationEvent`.
@@ -32,20 +36,25 @@ order.Items.Add(new OrderItem(...));
 ```csharp
 public sealed record Email
 {
-    public string Value { get; }
-    private Email(string value) => Value = value;
+    /// <summary>The longest address the shop accepts.</summary>
+    public const int MaxLength = 150;
 
-    public static Result<Email> Create(string value)
+    private Email(string address) => Address = address;
+
+    public string Address { get; }
+
+    public static Result<Email> Create(string? address)
     {
-        if (string.IsNullOrWhiteSpace(value))
-            return new Errors.General.ValueIsRequired();
-        if (value.Length > 150)
-            return new Errors.General.InvalidLength(1, 150);
-        // формат email...
-        return new Email(value);
+        if (string.IsNullOrWhiteSpace(address)) return new EmailIsRequired();
+        if (address.Length > MaxLength) return new EmailIsTooLong(MaxLength);
+        if (!address.Contains('@')) return new EmailIsMalformed();
+
+        return new Email(address.Trim().ToLowerInvariant());
     }
 }
 ```
+
+Число, которым пользуется правило, — именованная константа с `<summary>`, ошибка — своя запись с именем правила.
 
 **2. ValueObject abstract base (когда нужна кастомная equality)**
 ```csharp
@@ -77,16 +86,19 @@ public sealed class Money : ValueObject
 - Интерфейс репозитория (`IRepository<TAgg, TId>` и свои `IOrderRepository`) определяется в **Application** (ревизия ADR-005: порт принадлежит хендлерам), реализация — в инфраструктуре (`Koto.Infrastructure.EFCore`). Домен не знает о персистентности.
 - `Add(aggregate)` и `Delete(aggregate)` — синхронные, только регистрируют намерение в change tracker, не делают I/O.
 - `GetByIdAsync(id, ct)` — async, читает из БД.
-- **Нет `SaveAsync`** — коммит делает Unit of Work (`DbContext.SaveChangesAsync`) в application layer, не репозиторий.
+- **Нет `SaveAsync`** — коммит делает Unit of Work: `TransactionBehavior` вызывает `IUnitOfWork.CommitAsync` после успешной команды. Хендлер не знает ни о `DbContext`, ни о транзакции.
 - Репозиторий работает только с агрегатами, не с отдельными сущностями внутри агрегата.
 
 ```csharp
 // Application layer (Command Handler):
-var order = await _repository.GetByIdAsync(id, ct);
-order.Cancel(reason);           // изменение через агрегат
-_repository.Delete(order);      // регистрация намерения
-await _db.SaveChangesAsync(ct); // коммит через UoW
+var order = await orders.GetByIdAsync(new OrderId(command.OrderId), ct);
+if (order is null) return new OrderNotFound(command.OrderId);
+
+return order.Cancel(command.Reason, clock.GetUtcNow());   // результат агрегата — ответ хендлера; коммит сделает TransactionBehavior
 ```
+
+Результат метода агрегата нельзя отбрасывать: `order.Cancel(...);` отдельной строкой компилируется, прячет отказ,
+а изменения всё равно будут закоммичены.
 
 ## Strongly Typed IDs
 
@@ -103,7 +115,7 @@ Record (не struct), унаследованный от `StronglyTypedId<T>`: EF
 
 ## Создание агрегатов — только через фабричные методы
 
-`Entity<TId>.Id` имеет `protected set`, а конструкторы агрегатов — `protected`. Это сделано намеренно
+`Entity<TId>.Id` имеет `protected set`, конструкторы базовых классов — `protected`, а конструкторы самого агрегата — `private`. Это сделано намеренно
 (Always Valid Domain Model): нельзя создать невалидный агрегат снаружи и нельзя через
 object-initializer (`new Order { Id = ... }`). Создавайте через статический фабричный метод, который
 возвращает `Result<T>`:
@@ -130,15 +142,20 @@ public sealed class Order : AggregateRoot<OrderId>
 public sealed record OrderAlreadyCancelled(OrderId OrderId)
     : Error("orders.order.already-cancelled", "Заказ уже отменён.");
 
-public Result<Unit> Cancel(string reason)
+public Result Cancel(string reason, DateTimeOffset now)
 {
-    if (Status == OrderStatus.Cancelled)
-        return new OrderAlreadyCancelled(Id);
+    if (IsCancelled) return new OrderAlreadyCancelled(Id);
     …
+    return Result.Ok;
 }
 ```
 
-Агрегат возвращает `Result<T>` и никогда не бросает исключения для ожидаемых отказов.
+Агрегат возвращает `Result` (операция без значения) или `Result<T>` и никогда не бросает исключения для ожидаемых отказов.
+
+## Время
+
+Метод домена, зависящий от времени, принимает `DateTimeOffset now` параметром; хендлер берёт его из `TimeProvider`.
+Доменная модель не читает часы: правило «отменить можно в течение 30 минут» тестируется без ожидания и подмен.
 
 ## Domain Services
 

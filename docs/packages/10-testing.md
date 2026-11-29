@@ -1,6 +1,11 @@
 # Koto.Testing — Plan
 
-**Phase:** 4 | **Status:** NOT STARTED
+**Phase:** 4 | **Status:** DONE (v0.3), пересмотрено в v0.5.0-preview.2
+
+> Это исходный план пакета, он оставлен как история. Актуальный API — в `src/Koto.Testing/README.md`:
+> `AggregateTestFixture`, `AggregateAssertions` и `IAggregateApply` удалены (ревизия ADR-018), добавлены
+> типизированные утверждения, `Given.History`, `Layers`, `DomainMap`. `IntegrationTestBase` не выпускался —
+> интеграционные помощники живут в `Koto.Testing.Integration`.
 **Depends on:** Koto.Domain + Koto.Application + xUnit + Testcontainers.NET + AwesomeAssertions
 
 ---

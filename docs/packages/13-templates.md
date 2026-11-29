@@ -1,6 +1,10 @@
 # Koto.Templates — Plan
 
 **Phase:** 5 | **Status:** NOT STARTED
+
+> При реализации шаблонов раскладку брать из `samples/Shop`, а не из дерева ниже: папки по агрегатам
+> (`Orders/Order.cs`, `Orders/OrderErrors.cs`), сценарий в одном файле (`Orders/PlaceOrder.cs`), интерфейсы
+> репозиториев — в Application (ADR-005), тесты слоёв и карта домена — в тестовом проекте.
 **NuGet package:** `Koto.Templates` (установка: `dotnet new install Koto.Templates`)
 
 ---

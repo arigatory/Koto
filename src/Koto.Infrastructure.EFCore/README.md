@@ -72,13 +72,14 @@ domain events from tracked aggregates and publishes them through Wolverine's EF 
 in the same transaction as your entity changes:
 
 ```csharp
-public async Task<AppResult<OrderId>> HandleAsync(PlaceOrderCommand cmd, CancellationToken ct = default)
+public async Task<AppResult<Guid>> HandleAsync(PlaceOrderCommand command, CancellationToken ct = default)
 {
-    var order = Order.Place(...);          // AddDomainEvent(...) inside
-    if (order.IsFailure) return order.Errors.Enrich();
-    _orders.Add(order.Value);
-    await _unitOfWork.CommitAsync(ct);     // entities + envelopes in one transaction → handler
-    return order.Value.Id;
+    var placed = Order.Place(...);         // AddDomainEvent(...) inside
+    if (placed.IsFailure) return placed.Errors;
+
+    _orders.Add(placed.Value);
+    await _unitOfWork.CommitAsync(ct);     // entities + outbox messages in one transaction
+    return placed.Value.Id.Value;
 }
 ```
 
