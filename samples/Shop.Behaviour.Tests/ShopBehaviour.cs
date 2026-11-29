@@ -1,0 +1,267 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using AwesomeAssertions;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Shop.Behaviour.Tests;
+
+/// <summary>
+/// What the shop does, told over HTTP. The scenarios know nothing about how the shop is built, so the same
+/// class runs against both implementations.
+/// </summary>
+/// <typeparam name="TApp">Any type of the web application under test.</typeparam>
+public abstract class ShopBehaviour<TApp> : IDisposable
+    where TApp : class
+{
+    private static readonly DateTimeOffset Noon = new(2026, 11, 29, 12, 0, 0, TimeSpan.Zero);
+
+    private readonly WebApplicationFactory<TApp> _app;
+    private readonly HttpClient _http;
+    private readonly Clock _clock = new(Noon);
+
+    protected ShopBehaviour()
+    {
+        _app = new WebApplicationFactory<TApp>().WithWebHostBuilder(host =>
+            host.ConfigureServices(services => services.AddSingleton<TimeProvider>(_clock)));
+        _http = _app.CreateClient();
+    }
+
+    public void Dispose()
+    {
+        _http.Dispose();
+        _app.Dispose();
+    }
+
+    // ── Customers ──────────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task Registering_a_customer_answers_with_the_new_id()
+    {
+        var reply = await Post("/customers", new { email = "ann@example.com" });
+
+        reply.Status.Should().Be(HttpStatusCode.OK);
+        reply.Success.Should().BeTrue();
+        reply.Result.GetGuid().Should().NotBeEmpty();
+        reply.Errors.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Registering_without_an_email_names_the_field_and_the_rule()
+    {
+        var reply = await Post("/customers", new { email = "" });
+
+        reply.Status.Should().Be(HttpStatusCode.BadRequest);
+        reply.Success.Should().BeFalse();
+        reply.Errors.Should().ContainSingle();
+        reply.Errors[0].Code.Should().Be("shop.email.required");
+        reply.Errors[0].Field.Should().Be("email");
+    }
+
+    [Fact]
+    public async Task An_email_address_can_be_registered_only_once()
+    {
+        await Post("/customers", new { email = "ann@example.com" });
+
+        var reply = await Post("/customers", new { email = "Ann@Example.com" });
+
+        reply.Status.Should().Be(HttpStatusCode.Conflict);
+        reply.Errors[0].Code.Should().Be("shop.email.already-registered");
+        reply.Errors[0].Field.Should().Be("email");
+        reply.Errors[0].Details.GetProperty("email").GetString().Should().Be("ann@example.com");
+    }
+
+    // ── Placing an order ───────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task A_placed_order_can_be_read_back()
+    {
+        var customer = await RegisteredCustomer();
+
+        var placed = await Post("/orders", new { customerId = customer, lines = new[] { new { product = "Green tea", quantity = 2 } } });
+        var order = await Get($"/orders/{placed.Result.GetGuid()}");
+
+        placed.Status.Should().Be(HttpStatusCode.OK);
+        order.Status.Should().Be(HttpStatusCode.OK);
+        order.Result.GetProperty("customerId").GetGuid().Should().Be(customer);
+        order.Result.GetProperty("isCancelled").GetBoolean().Should().BeFalse();
+        order.Result.GetProperty("placedAt").GetDateTimeOffset().Should().Be(Noon);
+        order.Result.GetProperty("lines")[0].GetProperty("product").GetString().Should().Be("Green tea");
+        order.Result.GetProperty("lines")[0].GetProperty("quantity").GetInt32().Should().Be(2);
+    }
+
+    [Fact]
+    public async Task An_order_for_an_unknown_customer_is_refused()
+    {
+        var stranger = Guid.NewGuid();
+
+        var reply = await Post("/orders", new { customerId = stranger, lines = new[] { new { product = "Green tea", quantity = 1 } } });
+
+        reply.Status.Should().Be(HttpStatusCode.NotFound);
+        reply.Errors[0].Code.Should().Be("shop.customer.not-found");
+        reply.Errors[0].Details.GetProperty("customerId").GetGuid().Should().Be(stranger);
+    }
+
+    [Fact]
+    public async Task An_order_needs_at_least_one_line()
+    {
+        var customer = await RegisteredCustomer();
+
+        var reply = await Post("/orders", new { customerId = customer, lines = Array.Empty<object>() });
+
+        reply.Status.Should().Be(HttpStatusCode.UnprocessableEntity);
+        reply.Errors.Should().ContainSingle().Which.Code.Should().Be("shop.order.no-lines");
+    }
+
+    [Fact]
+    public async Task Every_bad_line_is_reported_not_only_the_first()
+    {
+        var customer = await RegisteredCustomer();
+
+        var reply = await Post("/orders", new
+        {
+            customerId = customer,
+            lines = new[] { new { product = "", quantity = 1 }, new { product = "Green tea", quantity = 0 } },
+        });
+
+        reply.Status.Should().Be(HttpStatusCode.BadRequest);
+        reply.Errors.Select(error => error.Code)
+            .Should().Equal("shop.order-line.product-required", "shop.order-line.quantity-not-positive");
+        reply.Errors.Should().OnlyContain(error => error.Field == "lines");
+        reply.Errors[1].Details.GetProperty("quantity").GetInt32().Should().Be(0);
+    }
+
+    // ── Cancelling an order ────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task An_order_can_be_cancelled_shortly_after_it_was_placed()
+    {
+        var order = await PlacedOrder();
+        _clock.Advance(TimeSpan.FromMinutes(29));
+
+        var reply = await Post($"/orders/{order}/cancel", new { reason = "Changed my mind" });
+        var after = await Get($"/orders/{order}");
+
+        reply.Status.Should().Be(HttpStatusCode.OK);
+        reply.Success.Should().BeTrue();
+        reply.Result.ValueKind.Should().Be(JsonValueKind.Null);
+        after.Result.GetProperty("isCancelled").GetBoolean().Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task An_order_cannot_be_cancelled_twice()
+    {
+        var order = await PlacedOrder();
+        await Post($"/orders/{order}/cancel", new { reason = "Changed my mind" });
+
+        var reply = await Post($"/orders/{order}/cancel", new { reason = "Again" });
+
+        reply.Status.Should().Be(HttpStatusCode.Conflict);
+        reply.Errors[0].Code.Should().Be("shop.order.already-cancelled");
+        reply.Errors[0].Details.GetProperty("orderId").GetGuid().Should().Be(order);
+    }
+
+    [Fact]
+    public async Task An_order_cannot_be_cancelled_once_the_window_has_closed()
+    {
+        var order = await PlacedOrder();
+        _clock.Advance(TimeSpan.FromMinutes(31));
+
+        var reply = await Post($"/orders/{order}/cancel", new { reason = "Too late" });
+
+        reply.Status.Should().Be(HttpStatusCode.UnprocessableEntity);
+        reply.Errors[0].Code.Should().Be("shop.order.cancellation-window-closed");
+        reply.Errors[0].Details.GetProperty("closedAt").GetDateTimeOffset().Should().Be(Noon.AddMinutes(30));
+    }
+
+    [Fact]
+    public async Task Cancelling_an_unknown_order_is_refused()
+    {
+        var unknown = Guid.NewGuid();
+
+        var reply = await Post($"/orders/{unknown}/cancel", new { reason = "Whatever" });
+
+        reply.Status.Should().Be(HttpStatusCode.NotFound);
+        reply.Errors[0].Code.Should().Be("shop.order.not-found");
+        reply.Errors[0].Details.GetProperty("orderId").GetGuid().Should().Be(unknown);
+    }
+
+    [Fact]
+    public async Task Reading_an_unknown_order_is_refused()
+    {
+        var reply = await Get($"/orders/{Guid.NewGuid()}");
+
+        reply.Status.Should().Be(HttpStatusCode.NotFound);
+        reply.Errors[0].Code.Should().Be("shop.order.not-found");
+    }
+
+    // ── Every answer ───────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task Every_answer_carries_the_time_and_the_correlation_id_of_the_request()
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/customers") { Content = JsonContent.Create(new { email = "" }) };
+        request.Headers.Add("X-Correlation-Id", "trace-42");
+
+        var reply = await Reply.From(await _http.SendAsync(request));
+
+        reply.Body.GetProperty("timestamp").GetDateTimeOffset().Should().Be(Noon);
+        reply.Body.GetProperty("correlationId").GetString().Should().Be("trace-42");
+    }
+
+    // ── Helpers ────────────────────────────────────────────────────────────────
+
+    private async Task<Guid> RegisteredCustomer() =>
+        (await Post("/customers", new { email = "ann@example.com" })).Result.GetGuid();
+
+    private async Task<Guid> PlacedOrder()
+    {
+        var customer = await RegisteredCustomer();
+        var placed = await Post("/orders", new { customerId = customer, lines = new[] { new { product = "Green tea", quantity = 2 } } });
+        return placed.Result.GetGuid();
+    }
+
+    private async Task<Reply> Post(string path, object body) =>
+        await Reply.From(await _http.PostAsJsonAsync(path, body));
+
+    private async Task<Reply> Get(string path) =>
+        await Reply.From(await _http.GetAsync(path));
+
+    private sealed record Reply(HttpStatusCode Status, JsonElement Body)
+    {
+        public bool Success => Body.GetProperty("success").GetBoolean();
+
+        public JsonElement Result => Body.GetProperty("result");
+
+        public IReadOnlyList<ReplyError> Errors =>
+        [
+            .. Body.GetProperty("errors").EnumerateArray().Select(error => new ReplyError(
+                error.GetProperty("code").GetString()!,
+                error.GetProperty("field").GetString(),
+                error.GetProperty("details"))),
+        ];
+
+        public static async Task<Reply> From(HttpResponseMessage response)
+        {
+            var text = await response.Content.ReadAsStringAsync();
+            using var document = JsonDocument.Parse(text.Length == 0 ? "{}" : text);
+            return new Reply(response.StatusCode, document.RootElement.Clone());
+        }
+    }
+
+    private sealed record ReplyError(string Code, string? Field, JsonElement Details);
+
+    private sealed class Clock(DateTimeOffset now) : TimeProvider
+    {
+        private DateTimeOffset _now = now;
+
+        public override DateTimeOffset GetUtcNow() => _now;
+
+        public void Advance(TimeSpan by) => _now += by;
+    }
+}
+
+public sealed class Shop_built_with_Koto : ShopBehaviour<Shop.Api.Endpoints.PlaceOrderEndpoint>;
+
+public sealed class Shop_built_without_Koto : ShopBehaviour<Shop.WithoutKoto.EntryPoint>;

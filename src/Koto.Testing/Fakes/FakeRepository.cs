@@ -6,10 +6,15 @@ namespace Koto.Testing.Fakes;
 
 /// <summary>
 /// Thread-safe in-memory implementation of <see cref="IRepository{TAgg,TId}"/> for use in tests.
+/// Derive from it to stand in for a repository interface of your own:
+/// <code>
+/// sealed class FakeOrders : FakeRepository&lt;Order, OrderId&gt;, IOrderRepository;
+/// </code>
+/// Extra queries of that interface read from <see cref="All"/>.
 /// </summary>
 /// <typeparam name="TAgg">The aggregate root type.</typeparam>
 /// <typeparam name="TId">The aggregate ID type.</typeparam>
-public sealed class FakeRepository<TAgg, TId> : IRepository<TAgg, TId>
+public class FakeRepository<TAgg, TId> : IRepository<TAgg, TId>
     where TAgg : AggregateRoot<TId>
     where TId : notnull
 {

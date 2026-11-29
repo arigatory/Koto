@@ -1,4 +1,12 @@
 <Solution>
+  <Folder Name="/samples/">
+    <Project Path="samples/Shop.Behaviour.Tests/Shop.Behaviour.Tests.csproj" />
+    <Project Path="samples/Shop.WithoutKoto/Shop.WithoutKoto.csproj" />
+    <Project Path="samples/Shop/Shop.Api/Shop.Api.csproj" />
+    <Project Path="samples/Shop/Shop.Application/Shop.Application.csproj" />
+    <Project Path="samples/Shop/Shop.Domain/Shop.Domain.csproj" />
+    <Project Path="samples/Shop/Shop.Tests/Shop.Tests.csproj" />
+  </Folder>
   <Folder Name="/src/">
     <Project Path="src/Koto.Api.AspNetCore/Koto.Api.AspNetCore.csproj" />
     <Project Path="src/Koto.Api.FastEndpoints/Koto.Api.FastEndpoints.csproj" />

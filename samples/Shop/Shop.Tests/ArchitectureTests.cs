@@ -1,0 +1,30 @@
+using Koto.Testing.Architecture;
+using Koto.Testing.Catalog;
+using Shop.Application.Orders;
+using Shop.Domain.Orders;
+
+namespace Shop.Tests;
+
+/// <summary>One-line tests keep the structure of the service honest and its map current.</summary>
+public class ArchitectureTests
+{
+    #region snippet:architecture
+    [Fact]
+    public void The_domain_depends_on_nothing_but_Koto_Domain() =>
+        Layers.DomainShouldBePure(typeof(Order).Assembly);
+
+    [Fact]
+    public void The_use_cases_know_no_infrastructure() =>
+        Layers.ShouldNotReference(typeof(PlaceOrderHandler).Assembly, Layers.Infrastructure);
+
+    [Fact]
+    public void Every_error_has_a_valid_and_unique_code() =>
+        ErrorCatalog.ShouldBeValid(typeof(Order).Assembly, typeof(PlaceOrderHandler).Assembly);
+    #endregion
+
+    #region snippet:domain-map
+    [Fact]
+    public void The_domain_map_is_up_to_date() =>
+        DomainMap.ShouldBeUpToDate("../docs/domain-map.md", [typeof(Order).Assembly, typeof(PlaceOrderHandler).Assembly]);
+    #endregion
+}

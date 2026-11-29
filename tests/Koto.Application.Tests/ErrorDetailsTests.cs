@@ -17,6 +17,29 @@ public class ErrorDetailsTests
         public Error? Next { get; set; }
     }
 
+    private sealed record OrderId(Guid Value) : StronglyTypedId<Guid>(Value);
+    private sealed record OrderNumber(int Value) : StronglyTypedId<int>(Value);
+    private sealed record OrderAlreadyCancelled(OrderId OrderId, OrderNumber? Number)
+        : Error("test.details.already-cancelled", "Already cancelled.");
+
+    // A domain error names the order by its typed id; a client wants the id itself, not { "value": … }.
+    [Fact]
+    public void A_strongly_typed_id_goes_to_the_wire_as_its_value()
+    {
+        var id = Guid.NewGuid();
+
+        var details = ErrorDetails.Of(new OrderAlreadyCancelled(new OrderId(id), new OrderNumber(42)));
+
+        details["orderId"].Should().Be(id);
+        details["number"].Should().Be(42);
+    }
+
+    [Fact]
+    public void A_missing_strongly_typed_id_stays_null()
+    {
+        ErrorDetails.Of(new OrderAlreadyCancelled(new OrderId(Guid.Empty), null))["number"].Should().BeNull();
+    }
+
     [Fact]
     public void Plain_error_without_properties_yields_empty()
     {

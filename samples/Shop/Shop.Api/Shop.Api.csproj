@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <!-- The HTTP edge and the infrastructure (here: in-memory storage, so the sample runs without a database). -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Shop.Application\Shop.Application.csproj" />
+    <ProjectReference Include="..\..\..\src\Koto.Api.FastEndpoints\Koto.Api.FastEndpoints.csproj" />
+  </ItemGroup>
+
+</Project>

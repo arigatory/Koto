@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The domain model. Its only dependency is Koto.Domain — in your service: <PackageReference Include="Koto.Domain" />. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <!-- The summaries end up in docs/domain-map.md. Undocumented members are fine (CS1591). -->
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\Koto.Domain\Koto.Domain.csproj" />
+  </ItemGroup>
+
+</Project>

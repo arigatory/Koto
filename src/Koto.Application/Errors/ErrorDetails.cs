@@ -11,7 +11,10 @@ namespace Koto.Application;
 /// and <see cref="EnrichedError"/> themselves (<c>Code</c>, <c>Message</c>, <c>Inner</c>, <c>Field</c>,
 /// <c>Details</c>) are not details; a property with one of those names declared on your own record is.
 /// Properties holding an <see cref="Error"/> are flattened recursively (each error visited once).
-/// Outer properties override inner ones, and the explicit details dictionary overrides both.
+/// A <see cref="StronglyTypedId{T}"/> goes to the wire as its underlying value, so an error can name an
+/// entity by its typed id (<c>OrderAlreadyCancelled(OrderId OrderId)</c>) and the client still reads
+/// <c>"orderId": "7c9e…"</c>. Outer properties override inner ones, and the explicit details dictionary
+/// overrides both.
 /// </summary>
 public static class ErrorDetails
 {
@@ -47,7 +50,7 @@ public static class ErrorDetails
             }
             else
             {
-                scalars.Add((JsonNamingPolicy.CamelCase.ConvertName(property.Name), value));
+                scalars.Add((JsonNamingPolicy.CamelCase.ConvertName(property.Name), Unwrap(value)));
             }
         }
 
@@ -60,6 +63,21 @@ public static class ErrorDetails
             foreach (var (key, value) in enriched.Details)
                 details[key] = value;
         }
+    }
+
+    // OrderId(Guid Value) → the Guid: clients read ids, not { "value": … } wrappers.
+    private static object? Unwrap(object? value)
+    {
+        if (value is null)
+            return null;
+
+        for (var type = value.GetType().BaseType; type is not null; type = type.BaseType)
+        {
+            if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(StronglyTypedId<>))
+                return type.GetProperty(nameof(StronglyTypedId<int>.Value))!.GetValue(value);
+        }
+
+        return value;
     }
 
     private static PropertyInfo[] PropertiesOf(Type type) =>
