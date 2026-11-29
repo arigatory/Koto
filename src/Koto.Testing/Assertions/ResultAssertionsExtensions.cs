@@ -98,6 +98,59 @@ public abstract class ResultAssertionsBase<TSubject, TAssertions> : ReferenceTyp
         return new AndConstraint<TAssertions>(Self);
     }
 
+    /// <summary>
+    /// Asserts that the result is a failure whose first error is the rule <typeparamref name="TError"/>;
+    /// <c>Which</c> is that error, so its data can be asserted:
+    /// <c>result.Should().BeFailureWith&lt;InsufficientFunds&gt;().Which.Available.Should().Be(10);</c>
+    /// On an application result the domain error is looked up inside the <see cref="EnrichedError"/> that carries it.
+    /// </summary>
+    public AndWhichConstraint<TAssertions, TError> BeFailureWith<TError>(string because = "", params object[] becauseArgs)
+        where TError : Error
+    {
+        var first = Subject.IsFailure ? Subject.Errors[0] : null;
+        var match = first is null ? null : Find<TError>(first);
+        CurrentAssertionChain
+            .BecauseOf(because, becauseArgs)
+            .ForCondition(Subject.IsFailure)
+            .FailWith("Expected result to be a failure with " + typeof(TError).Name + "{reason}, but it succeeded.")
+            .Then
+            .ForCondition(match is not null)
+            .FailWith("Expected result to be a failure with " + typeof(TError).Name + "{reason}, but its first error is " + Escape(Describe(first)) + ".");
+        return new AndWhichConstraint<TAssertions, TError>(Self, match!);
+    }
+
+    /// <summary>
+    /// Asserts that the result is a failure carrying the rule <typeparamref name="TError"/> anywhere among
+    /// its errors; <c>Which</c> is the first such error.
+    /// </summary>
+    public AndWhichConstraint<TAssertions, TError> HaveError<TError>(string because = "", params object[] becauseArgs)
+        where TError : Error
+    {
+        var match = Subject.Errors.Select(Find<TError>).FirstOrDefault(found => found is not null);
+        CurrentAssertionChain
+            .BecauseOf(because, becauseArgs)
+            .ForCondition(Subject.IsFailure)
+            .FailWith("Expected result to have the error " + typeof(TError).Name + "{reason}, but it succeeded.")
+            .Then
+            .ForCondition(match is not null)
+            .FailWith("Expected result to have the error " + typeof(TError).Name + "{reason}, but found " +
+                      Escape(string.Join(", ", Subject.Errors.Select(Describe))) + ".");
+        return new AndWhichConstraint<TAssertions, TError>(Self, match!);
+    }
+
+    // A handler's error is an EnrichedError around the domain error: look through the wrapper.
+    private static TError? Find<TError>(Error error)
+        where TError : Error =>
+        error as TError ?? (error is EnrichedError enriched ? Find<TError>(enriched.Inner) : null);
+
+    private static string Describe(Error? error)
+    {
+        if (error is null)
+            return "(none)";
+        var rule = error is EnrichedError enriched && error.GetType() == typeof(EnrichedError) ? enriched.Inner : error;
+        return $"{rule.GetType().Name} ({error.Code})";
+    }
+
     /// <summary>Asserts success with <paramref name="expected"/> as the value; shared by the results that carry one.</summary>
     private protected AndConstraint<TAssertions> HaveValueCore<T>(T? actual, T expected, string because, object[] becauseArgs)
     {

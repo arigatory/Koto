@@ -143,3 +143,47 @@ publisher.GetPublishedEvent<OrderPlacedEvent>().OrderId.Should().Be(orderId);
 
 4. **Подмена интеграционных тестов модульными из-за удобства фейков**  
    *Меры:* Чётко разграничить в документации: `FakeRepository` — для логики use-case; реальное поведение БД/Kafka проверяется интеграционными тестами на Testcontainers.
+
+---
+
+## Ревизия 2026-11-29 (v0.5.0-preview.2)
+
+**`AggregateTestFixture`, `AggregateAssertions` (с методами `ShouldHaveRaised…`) и `IAggregateApply<TEvent>` удалены.
+Вместо них — утверждения прямо на результате и на агрегате и одна функция для истории событий.**
+
+Что показала ревизия восьми сервисов-потребителей:
+
+- Фикстуру не использовал ни один. Тесты пишут напрямую: вызвали метод агрегата, проверили результат.
+- `Given(events)` требовал, чтобы агрегат реализовал `IAggregateApply<TEvent>` — интерфейс из **тестового**
+  пакета; домен должен был бы ссылаться на `Koto.Testing`.
+- Фикстура требовала `IHasDomainEvents`, которого нет у `EventSourcedAggregateRoot` — то есть не работала именно
+  с теми агрегатами, для которых стиль «дано: прошлые события» естественен.
+- `When(Action<TAgg>)` выбрасывал `Result`: отказ — главное содержание спеки — проверить было нельзя.
+- Ошибки проверяли строкой кода (`BeFailureWith("events.meetup.full")`, 65 раз), хотя с 0.5 ошибка — тип.
+
+Что выпущено:
+
+```csharp
+// правило названо типом, данные ошибки доступны
+order.Cancel("again").Should().BeFailureWith<OrderAlreadyCancelled>().Which.OrderId.Should().Be(order.Id);
+
+// события — на самом агрегате (DomainEvents либо UncommittedEvents)
+order.Should().HaveRaised<OrderCancelledDomainEvent>().Which.Reason.Should().Be("changed my mind");
+order.Should().HaveRaisedNothing();
+
+// event-sourced агрегат: дано — история, дальше обычный код
+var account = Given.History<Account>(new AccountOpened(id), new CoinsDeposited(10));
+account.Withdraw(15).Should().BeFailureWith<InsufficientFunds>();
+```
+
+- `BeFailureWith<TError>()` / `HaveError<TError>()` — на `Result`, `Result<T>`, `AppResult`, `AppResult<T>`;
+  в прикладном результате доменная ошибка находится внутри `EnrichedError`.
+- `HaveRaised<TEvent>()`, `HaveRaised<TEvent>(condition)`, `NotHaveRaised<TEvent>()`, `HaveRaisedNothing()` —
+  `Should()` для агрегата; обычные утверждения об объекте (`NotBeNull`, `Be`, `BeSameAs`) сохраняются.
+- `Given.History<TAggregate>(events…)` — восстанавливает event-sourced агрегат так же, как репозиторий.
+
+Почему нет `When` и `Then`: это обычные строки C#. Обёртка над вызовом метода ничего не добавляла, а результат
+прятала. Тест читается сверху вниз как сценарий без специального DSL.
+
+Строковые `BeFailureWith("code")` и `HaveErrors("a", "b")` остаются: код — контракт с клиентами, и проверять
+его текстом на границе сервиса уместно.
