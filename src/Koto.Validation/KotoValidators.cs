@@ -1,4 +1,3 @@
-using System.Reflection;
 using FluentValidation;
 using FluentValidation.Results;
 using Koto.Domain;
@@ -20,14 +19,10 @@ public static class KotoValidators
     /// Works for any source type: <see cref="string"/>, <see cref="int"/>, <see cref="Guid"/>, …
     /// <para>
     /// A factory parses: it answers whether what it was given is a valid value, and is never asked about a
-    /// value that is not there. Whether a value is needed is said by the request itself, in the type of the
-    /// property:
-    /// <list type="bullet">
-    /// <item><description><c>string Email</c> — required: a missing value is reported as <see cref="Errors.General.ValueIsRequired"/>;</description></item>
-    /// <item><description><c>string? Phone</c>, <c>int? Copies</c> — optional: it may be absent, and when it is there it must be valid.</description></item>
-    /// </list>
-    /// The line in the validator is the same for both. A request compiled without nullable annotations says
-    /// nothing about absence, so its values are required.
+    /// value that is not there. A missing value (<c>null</c>) is reported as
+    /// <see cref="Errors.General.ValueIsRequired"/> — whether a value is needed is the request's rule, not the
+    /// value object's. That a value may be absent is said by the validator, in the open:
+    /// <c>RuleFor(x =&gt; x.Phone).MustBeValueObject(Phone.Create).When(x =&gt; x.Phone is not null)</c>.
     /// </para>
     /// </summary>
     public static IRuleBuilderOptionsConditions<T, TSource?> MustBeValueObject<T, TSource, TValueObject>(
@@ -36,24 +31,14 @@ public static class KotoValidators
         where TSource : notnull
     {
         ArgumentNullException.ThrowIfNull(factory);
-        var mayBeAbsent = MayBeAbsent(ruleBuilder);
         return ruleBuilder.Custom((value, ctx) =>
         {
-            if (value is null)
-            {
-                if (!mayBeAbsent)
-                    ctx.AddFailure(CreateFailure(ctx.PropertyPath, new Errors.General.ValueIsRequired()));
-                return;
-            }
-
-            Report(factory(value), ctx);
+            if (value is null) Report(new Errors.General.ValueIsRequired(), ctx);
+            else Report(factory(value), ctx);
         });
     }
 
-    /// <summary>
-    /// The same rule for an optional value type (<c>int? Copies</c>, <c>Guid? ParentId</c>): the property may
-    /// be absent, and when it is there the factory decides.
-    /// </summary>
+    /// <summary>The same rule for a nullable value type (<c>int? Copies</c>, <c>Guid? ParentId</c>).</summary>
     public static IRuleBuilderOptionsConditions<T, TSource?> MustBeValueObject<T, TSource, TValueObject>(
         this IRuleBuilder<T, TSource?> ruleBuilder,
         Func<TSource, Result<TValueObject>> factory)
@@ -63,6 +48,7 @@ public static class KotoValidators
         return ruleBuilder.Custom((value, ctx) =>
         {
             if (value is { } present) Report(factory(present), ctx);
+            else Report(new Errors.General.ValueIsRequired(), ctx);
         });
     }
 
@@ -87,31 +73,11 @@ public static class KotoValidators
 
     private static void Report<T, TValueObject>(Result<TValueObject> parsed, ValidationContext<T> ctx)
     {
-        foreach (var error in parsed.Errors)
-            ctx.AddFailure(CreateFailure(ctx.PropertyPath, error));
+        foreach (var error in parsed.Errors) Report(error, ctx);
     }
 
-    // Did the request declare the property as one that may be absent (string?, a list of string?)?
-    private static bool MayBeAbsent<T, TProperty>(IRuleBuilder<T, TProperty> ruleBuilder)
-    {
-        // FluentValidation hands out the rule behind a builder through Configure.
-        IValidationRule<T, TProperty>? rule = null;
-        if (ruleBuilder is IRuleBuilderOptions<T, TProperty> options) options.Configure(configured => rule = configured);
-        else if (ruleBuilder is IRuleBuilderInitial<T, TProperty> initial) initial.Configure(configured => rule = configured);
-
-        var declared = rule?.Member switch
-        {
-            PropertyInfo property => new NullabilityInfoContext().Create(property),
-            FieldInfo field => new NullabilityInfoContext().Create(field),
-            _ => null,
-        };
-
-        // RuleForEach: the rule is about the elements of the collection the member holds.
-        if (rule is ICollectionRule<T, TProperty>)
-            declared = declared?.ElementType ?? declared?.GenericTypeArguments.FirstOrDefault();
-
-        return declared?.ReadState == NullabilityState.Nullable;
-    }
+    private static void Report<T>(Error error, ValidationContext<T> ctx) =>
+        ctx.AddFailure(CreateFailure(ctx.PropertyPath, error));
 
     private static ValidationFailure CreateFailure(string propertyPath, Error error) =>
         new(propertyPath, error.Message)

@@ -43,7 +43,6 @@ public class KotoValidatorsTests
         protected override IEnumerable<object?> GetEqualityComponents() { yield return Value; }
     }
 
-    // The request says which values it needs: a property that cannot be null is required, a nullable one is not.
     private sealed class Request
     {
         public string Email { get; init; } = "";
@@ -58,37 +57,33 @@ public class KotoValidatorsTests
         public string? Email { get; init; }
     }
 
-#nullable disable
-    // Compiled without nullable annotations: nothing says the value may be absent, so it is required.
-    private sealed class LegacyRequest
-    {
-        public string Email { get; set; }
-    }
-#nullable restore
-
     private sealed class RequestValidator : AbstractValidator<Request>
     {
         public RequestValidator() =>
             RuleFor(x => x.Email).MustBeValueObject(Email.Create);
     }
 
-    // The same line for a required and for an optional property: the type of the property tells them apart.
+    // That a value may be absent is said here, in the open: When(… is not null).
     private sealed class WholeRequestValidator : AbstractValidator<Request>
     {
         public WholeRequestValidator()
         {
             RuleFor(x => x.Email).MustBeValueObject(Email.Create);
-            RuleFor(x => x.BackupEmail).MustBeValueObject(Email.Create);
-            RuleFor(x => x.Copies).MustBeValueObject(Quantity.Create);
+            RuleFor(x => x.BackupEmail).MustBeValueObject(Email.Create).When(x => x.BackupEmail is not null);
+            RuleFor(x => x.Copies).MustBeValueObject(Quantity.Create).When(x => x.Copies is not null);
             RuleForEach(x => x.Cc).MustBeValueObject(Email.Create);
-            RuleFor(x => x.Contact.Email).MustBeValueObject(Email.Create);
+            RuleFor(x => x.Contact.Email).MustBeValueObject(Email.Create).When(x => x.Contact.Email is not null);
         }
     }
 
-    private sealed class LegacyRequestValidator : AbstractValidator<LegacyRequest>
+    // A nullable type alone does not make a value optional: nobody said it may be absent.
+    private sealed class NothingSaidValidator : AbstractValidator<Request>
     {
-        public LegacyRequestValidator() =>
-            RuleFor(x => x.Email).MustBeValueObject(Email.Create);
+        public NothingSaidValidator()
+        {
+            RuleFor(x => x.BackupEmail).MustBeValueObject(Email.Create);
+            RuleFor(x => x.Copies).MustBeValueObject(Quantity.Create);
+        }
     }
 
     private sealed class OrderLine { public int Quantity { get; init; } }
@@ -218,11 +213,13 @@ public class KotoValidatorsTests
     }
 
     [Fact]
-    public void Where_nothing_says_a_value_may_be_absent_it_is_required()
+    public void A_nullable_property_is_required_until_the_validator_says_it_may_be_absent()
     {
-        var failure = new LegacyRequestValidator().Validate(new LegacyRequest { Email = null }).Errors.Should().ContainSingle().Subject;
+        var result = new NothingSaidValidator().Validate(new Request { Email = "a@b.com" });
 
-        failure.CustomState.Should().BeOfType<Errors.General.ValueIsRequired>();
+        result.Errors.Select(e => (e.PropertyName, e.ErrorCode)).Should().Equal(
+            ("BackupEmail", "general.value.is-required"),
+            ("Copies", "general.value.is-required"));
     }
 
     [Fact]

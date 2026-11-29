@@ -73,22 +73,24 @@ Validators run one after another, so async rules may share scoped services such 
 
 `Email.Create` answers one question: is this string an email? That an email is needed at all is a rule of
 the request, not of `Email`, so a factory takes a non-nullable value and has no "required" error. The
-request says which values it needs in the types of its properties, and the line in the validator is the
-same for both kinds:
+validator says both things in the open — what must be there, and what may be absent:
 
 ```csharp
 public sealed record RegisterCustomerCommand(string Email, string? Phone, int? Age) : ICommand<Guid>;
 
-RuleFor(x => x.Email).MustBeValueObject(Email.Create);   // string  — required: missing → general.value.is-required
-RuleFor(x => x.Phone).MustBeValueObject(Phone.Create);   // string? — optional: may be absent; when it is there it must be a phone
-RuleFor(x => x.Age).MustBeValueObject(Age.Create);       // int?    — optional, the same way
+RuleFor(x => x.Email).MustBeValueObject(Email.Create);                                   // must be there, and be an email
+RuleFor(x => x.Phone).MustBeValueObject(Phone.Create).When(x => x.Phone is not null);    // may be absent; when it is there it must be a phone
+RuleFor(x => x.Age).MustBeValueObject(Age.Create).When(x => x.Age is not null);          // the same for a number
 ```
 
-| The request sent | `string Email` | `string? Phone` |
+| The request sent | `MustBeValueObject(…)` | `MustBeValueObject(…).When(x => x.P is not null)` |
 |---|---|---|
 | nothing (`null`) | `general.value.is-required` | fine |
 | `""` or anything the factory refuses | the factory's error | the factory's error |
 | a valid value | fine | fine |
+
+A nullable type alone does not make a value optional: without `When` a missing `Phone` is
+`general.value.is-required`. Nothing about optionality is hidden — not in the domain, not in the library.
 
 In the handler an optional value is parsed only when it is there:
 
@@ -98,9 +100,6 @@ if (phone is { IsFailure: true }) return phone.Errors.ForField(nameof(command.Ph
 
 var customer = Customer.Register(email.Value, phone?.Value);   // Register(Email email, Phone? phone)
 ```
-
-The request must be compiled with nullable annotations on (`<Nullable>enable</Nullable>`); without them
-nothing says a value may be absent, and every value is required.
 
 ## Upgrading from 0.4
 

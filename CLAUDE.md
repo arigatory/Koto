@@ -48,8 +48,9 @@ Open-source набор NuGet-пакетов для DDD, CQRS, Event Sourcing и 
 - Валидация живёт в фабричных методах: `Email.Create(string) → Result<Email>`. Фабрика — это разбор: она
   отвечает, является ли строка почтой, и **никогда не возвращает «обязательно»** (`EmailIsRequired` — ошибка в
   понимании). Нужно ли значение, решает тот, кому оно нужно: агрегат — ненулевым параметром, запрос —
-  типом свойства: `string Email` обязателен (`MustBeValueObject` сам сообщает `general.value.is-required`),
-  `string? Phone` — нет: может отсутствовать, но если есть, должен пройти фабрику. Строка в валидаторе одна.
+  валидатором, явно: `MustBeValueObject(Email.Create)` — обязательно (пропущенное поле — `general.value.is-required`),
+  `MustBeValueObject(Phone.Create).When(x => x.Phone is not null)` — может отсутствовать, но если есть, должно
+  пройти фабрику. Необязательность нигде не спрятана: ни в домене, ни в библиотеке.
 - Репозиторий: `Add`/`Delete` — синхронные (change tracker), `GetByIdAsync` — async. Коммит = зона UoW.
 - Интерфейс `IRepository` живёт в **Koto.Application** (не в Domain), рядом с `IUnitOfWork`:
   порт принадлежит слою потребителя (хендлерам); домен — только сущности/VO/события/Result.
