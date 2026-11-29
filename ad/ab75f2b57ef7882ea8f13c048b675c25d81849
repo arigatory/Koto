@@ -1,0 +1,25 @@
+README.md
+  s_dd29e5ddaae7e7::t_91320aa08ddcea 23
+samples/README.md
+  s_dd29e5ddaae7e7::t_24a916d7a886a4 23
+skills/koto/SKILL.md
+  s_dd29e5ddaae7e7::t_f7b41fb11d024f 44
+src/Koto.Domain/README.md
+  s_dd29e5ddaae7e7::t_fe310614142b2e 32
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "adab75f2b57ef7882ea8f13c048b675c25d81849",
+  "prompts": {},
+  "sessions": {
+    "s_dd29e5ddaae7e7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6f5e616a-606a-48de-9593-3b4010c2a40b",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
