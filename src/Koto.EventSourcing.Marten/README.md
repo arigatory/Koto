@@ -114,5 +114,5 @@ aggregates are cleared only after the commit succeeds; `RollbackAsync` discards 
 
 ## Upgrading from 0.4
 
-0.5 moves Marten from 8.37 to 9.58 — a major version of Marten. The package API is unchanged, but re-check your projections against the Marten 9 release notes. The step-by-step guide for the whole suite, with before/after code, is
+0.5 moves Marten from 8.37 to 9.x (9.64 since 0.5.0-preview.6, together with WolverineFx 6) — a major version of Marten. The package API is unchanged, but re-check your projections against the Marten 9 release notes. The step-by-step guide for the whole suite, with before/after code, is
 [docs/migrations/0.4-to-0.5.md](https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md).

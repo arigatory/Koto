@@ -10,6 +10,21 @@ public sealed class WolverineOptionsExtensionsTests
         public const string Topic = "tests.good-event";
     }
 
+    // Wolverine 6 adds a converter to the options it is given and freezes them on first use; a second
+    // endpoint or a second host in the same process then failed with "JsonSerializerOptions is read-only".
+    [Fact]
+    public void Every_endpoint_gets_its_own_contract_json_settings()
+    {
+        var first = WolverineOptionsExtensions.ContractJson();
+        first.MakeReadOnly(populateMissingResolver: true);
+
+        var second = WolverineOptionsExtensions.ContractJson();
+
+        second.Should().NotBeSameAs(first);
+        second.IsReadOnly.Should().BeFalse();
+        second.PropertyNamingPolicy.Should().Be(System.Text.Json.JsonNamingPolicy.CamelCase);
+    }
+
     [Fact]
     public void PublishIntegrationEvents_routes_events_with_topic_constant()
     {

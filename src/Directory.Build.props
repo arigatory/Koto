@@ -3,7 +3,7 @@
   <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
 
   <PropertyGroup>
-    <Version>0.5.0-preview.5</Version>
+    <Version>0.5.0-preview.6</Version>
     <Authors>Ivan Panchenko</Authors>
     <Company>Ivan Panchenko</Company>
     <Copyright>Copyright © 2026 Ivan Panchenko</Copyright>
@@ -12,7 +12,7 @@
     <RepositoryUrl>https://github.com/arigatory/Koto</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageTags>ddd;cqrs;domain;microservices;dotnet</PackageTags>
-    <PackageReleaseNotes>0.5.0-preview.5 — bug fix: ListMustContainNumberOfItems threw on a missing list (HTTP 500); new rule MustBePresent() reports a missing value that is not a value object as general.value.is-required, bound to the field. Since preview.4: a value object's factory only parses, MustBeValueObjectOrNull for optional values; analyzers KOTO001/KOTO002. Migration guide: https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md</PackageReleaseNotes>
+    <PackageReleaseNotes>0.5.0-preview.6 — bug fix: a service with Marten and the Wolverine outbox did not start (Marten and WolverineFx were built on different major versions of Weasel). Now WolverineFx 6.66.1 and Marten 9.64.0; WolverineFx.RuntimeCompilation comes with Koto. A Wolverine handler taking IRepository and IUnitOfWork works and they share one DbContext. ContractJson() is a new instance per endpoint. Breaking: services referencing WolverineFx move to 6.x. Migration guide: https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md</PackageReleaseNotes>
 
     <!-- XML docs for IntelliSense -->
     <GenerateDocumentationFile>true</GenerateDocumentationFile>

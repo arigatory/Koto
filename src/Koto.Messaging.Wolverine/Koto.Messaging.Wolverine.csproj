@@ -13,8 +13,10 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="WolverineFx" Version="5.39.0" />
-    <PackageReference Include="WolverineFx.Kafka" Version="5.39.0" />
+    <PackageReference Include="WolverineFx" Version="6.66.1" />
+    <!-- Wolverine 6 compiles handlers at run time only with this package; Koto services should not have to know. -->
+    <PackageReference Include="WolverineFx.RuntimeCompilation" Version="6.66.1" />
+    <PackageReference Include="WolverineFx.Kafka" Version="6.66.1" />
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.7" />
     <PackageReference Include="Microsoft.Extensions.Options" Version="10.0.7" />
   </ItemGroup>

@@ -26,14 +26,17 @@ public class EfCoreUnitOfWork<TContext> : IUnitOfWork
     where TContext : KotoDbContext
 {
     private readonly TContext _context;
-    private readonly IServiceProvider _services;
+    private readonly IDbContextOutbox? _outbox;
     private IDbContextTransaction? _transaction;
 
     /// <summary>Initializes the unit of work.</summary>
-    public EfCoreUnitOfWork(TContext context, IServiceProvider services)
+    /// <param name="context">The service's context.</param>
+    /// <param name="outboxes">The Wolverine outbox when one is registered; empty otherwise.</param>
+    public EfCoreUnitOfWork(TContext context, IEnumerable<IDbContextOutbox> outboxes)
     {
+        ArgumentNullException.ThrowIfNull(outboxes);
         _context = context;
-        _services = services;
+        _outbox = outboxes.FirstOrDefault();
     }
 
     /// <inheritdoc/>
@@ -58,7 +61,7 @@ public class EfCoreUnitOfWork<TContext> : IUnitOfWork
             return;
         }
 
-        var outbox = _services.GetService<IDbContextOutbox>()
+        var outbox = _outbox
             ?? throw new InvalidOperationException(
                 $"{domainEvents.Count} domain event(s) ({string.Join(", ", domainEvents.Select(e => e.GetType().Name).Distinct())}) " +
                 "were raised by tracked aggregates, but no Wolverine outbox (IDbContextOutbox) is registered, so they would be lost. " +

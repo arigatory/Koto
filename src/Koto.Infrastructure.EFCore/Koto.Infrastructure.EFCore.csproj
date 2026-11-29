@@ -14,8 +14,10 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.EntityFrameworkCore" Version="10.0.10" />
-    <PackageReference Include="WolverineFx" Version="5.39.0" />
-    <PackageReference Include="WolverineFx.EntityFrameworkCore" Version="5.39.0" />
+    <PackageReference Include="WolverineFx" Version="6.66.1" />
+    <!-- Wolverine 6 compiles handlers at run time only with this package; Koto services should not have to know. -->
+    <PackageReference Include="WolverineFx.RuntimeCompilation" Version="6.66.1" />
+    <PackageReference Include="WolverineFx.EntityFrameworkCore" Version="6.66.1" />
   </ItemGroup>
 
   <ItemGroup>

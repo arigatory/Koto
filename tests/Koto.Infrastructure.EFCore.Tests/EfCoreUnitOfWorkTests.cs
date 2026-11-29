@@ -17,7 +17,7 @@ public sealed class EfCoreUnitOfWorkTests
     {
         await using var context = NewContext();
         context.Parcels.Add(Parcel.Ship());                       // raises ParcelShippedDomainEvent
-        var unitOfWork = new EfCoreUnitOfWork<ParcelDbContext>(context, new ServiceCollection().BuildServiceProvider());
+        var unitOfWork = new EfCoreUnitOfWork<ParcelDbContext>(context, outboxes: []);
 
         var act = () => unitOfWork.CommitAsync();
 
@@ -31,7 +31,7 @@ public sealed class EfCoreUnitOfWorkTests
     public async Task CommitAsync_without_events_and_without_outbox_does_not_throw()
     {
         await using var context = NewContext();
-        var unitOfWork = new EfCoreUnitOfWork<ParcelDbContext>(context, new ServiceCollection().BuildServiceProvider());
+        var unitOfWork = new EfCoreUnitOfWork<ParcelDbContext>(context, outboxes: []);
 
         var act = () => unitOfWork.CommitAsync();
 

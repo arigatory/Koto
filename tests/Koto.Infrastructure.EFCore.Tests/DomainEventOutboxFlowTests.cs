@@ -55,6 +55,22 @@ public static class ParcelShippedHandler
     public static void Handle(ParcelShippedDomainEvent @event) => Received.TrySetResult(@event);
 }
 
+public sealed record ShipParcel;
+
+/// <summary>A Wolverine handler that takes Koto's ports, as a Koto service writes it.</summary>
+public static class ShipParcelHandler
+{
+    public static readonly TaskCompletionSource<ParcelId> Shipped = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public static async Task Handle(ShipParcel command, IRepository<Parcel, ParcelId> parcels, IUnitOfWork unitOfWork, CancellationToken ct)
+    {
+        var parcel = Parcel.Ship();
+        parcels.Add(parcel);
+        await unitOfWork.CommitAsync(ct);
+        Shipped.TrySetResult(parcel.Id);
+    }
+}
+
 /// <summary>
 /// Сквозная проверка обещания README: изменение агрегата + CommitAsync из ОБЫЧНОГО кода
 /// (не Wolverine-хендлера) публикует доменные события через durable outbox
@@ -116,5 +132,19 @@ public sealed class DomainEventOutboxFlowTests : IAsyncLifetime
 
         // Событие сохранено, а после SaveChanges агрегат очищен от uncommitted events.
         parcel.DomainEvents.Should().BeEmpty();
+    }
+
+    // Wolverine 6 refuses to build a handler whose dependencies it can only get by service location
+    // (InvalidServiceLocationException) — the registrations of Koto must be ones it can build.
+    [Fact]
+    public async Task A_wolverine_handler_can_take_the_repository_and_the_unit_of_work()
+    {
+        var bus = _host.Services.GetRequiredService<IMessageBus>();
+
+        await bus.InvokeAsync(new ShipParcel());
+
+        var shipped = await ShipParcelHandler.Shipped.Task.WaitAsync(TimeSpan.FromSeconds(20));
+        await using var scope = _host.Services.CreateAsyncScope();
+        (await scope.ServiceProvider.GetRequiredService<ParcelDbContext>().Parcels.FindAsync(shipped)).Should().NotBeNull();
     }
 }

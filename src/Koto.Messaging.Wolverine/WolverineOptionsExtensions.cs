@@ -12,8 +12,11 @@ namespace Koto.Messaging.Wolverine;
 /// <summary>One-line Wolverine setup following Koto conventions.</summary>
 public static class WolverineOptionsExtensions
 {
-    /// <summary>JSON settings for bus contracts (web casing — the same as in the HTTP API).</summary>
-    public static readonly JsonSerializerOptions ContractJson = new(JsonSerializerDefaults.Web);
+    /// <summary>
+    /// JSON settings for bus contracts (web casing — the same as in the HTTP API). A new instance on every call:
+    /// Wolverine adds to the settings it is given and freezes them, so endpoints must not share one.
+    /// </summary>
+    public static JsonSerializerOptions ContractJson() => new(JsonSerializerDefaults.Web);
 
     /// <summary>
     /// Subscribes to an integration event by convention: the topic comes from <c>T.Topic</c>,
@@ -23,7 +26,7 @@ public static class WolverineOptionsExtensions
         where T : IIntegrationEvent
     {
         options.ListenToKafkaTopic(IntegrationEventTopics.For<T>())
-            .ReceiveRawJson<T>(ContractJson)
+            .ReceiveRawJson<T>(ContractJson())
             .ProcessInline();
         return options;
     }
@@ -118,7 +121,7 @@ public static class WolverineOptionsExtensions
                 // Schema-transparent bus: plain JSON without Wolverine headers —
                 // the topic is readable by any tool/stack (type ↔ topic 1:1).
                 var publishRawJson = subscriber.GetType().GetMethod("PublishRawJson")!;
-                publishRawJson.Invoke(subscriber, [ContractJson]);
+                publishRawJson.Invoke(subscriber, [ContractJson()]);
             }
         }
 

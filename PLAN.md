@@ -7,6 +7,22 @@
 
 ## История релизов
 
+- **v0.5.0-preview.6** — **исправление: сервис с Marten и Wolverine не запускался**. Найдено при переводе RBG.
+  Koto ставил Marten 9.58 (Weasel 9) рядом с WolverineFx 5.39 (Weasel 8); в одном процессе — `TypeLoadException`
+  на `Weasel.Core.IAdvisoryLock`. Тесты Koto не поднимали оба пакета вместе и этого не видели.
+  - WolverineFx 6.66.1 и Marten 9.64.0 — обе на Weasel 9. Новый тест `MartenWithWolverineTests` поднимает Marten
+    и durable outbox в одном хосте (на старых версиях он падает).
+  - `WolverineFx.RuntimeCompilation` теперь зависимость `Koto.Messaging.Wolverine` и `Koto.Infrastructure.EFCore`:
+    без него Wolverine 6 не компилирует хендлеры.
+  - Хендлер Wolverine с `IRepository` и `IUnitOfWork` не собирался (Wolverine 6 запрещает service location), а
+    после разрешения репозиторий и `IUnitOfWork` получали **разные** экземпляры контекста — агрегат молча не
+    сохранялся. `AddKotoEFCore` берёт `TContext` и `KotoDbContext` из области хендлера (один экземпляр);
+    `EfCoreUnitOfWork` больше не принимает `IServiceProvider` (outbox — через `IEnumerable<IDbContextOutbox>`).
+  - Настройки JSON Kafka-контрактов: `ContractJson` — метод, новый экземпляр на эндпоинт (Wolverine 6 замораживает
+    переданные настройки, второй эндпоинт падал с «read-only»).
+  **Breaking:** сервис, ссылающийся на WolverineFx напрямую, переходит на 6.x; `WolverineOptionsExtensions.ContractJson`
+  — метод, а не поле; конструктор `EfCoreUnitOfWork` принимает `IEnumerable<IDbContextOutbox>`.
+
 - **v0.5.0-preview.5** — **исправление: запрос без обязательного списка давал 500**.
   `POST /orders` без поля `lines` в эталонном примере отвечал `500 general.server.internal-error`: `Result.Traverse`
   падал на `null`, а магазин без Koto отвечал `422`. Поведенческого сценария не было, поэтому реализации разошлись
