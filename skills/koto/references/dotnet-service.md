@@ -224,11 +224,13 @@ public class OrderDbContext(DbContextOptions<OrderDbContext> options) : KotoDbCo
 ### Api
 
 ```csharp
-public sealed class PlaceOrderEndpoint : MappedCommandEndpoint<PlaceOrderRequest, PlaceOrderCommand, OrderId>
+public sealed record PlaceOrderRequest(IReadOnlyList<PlaceOrderLine> Lines);
+
+public sealed class PlaceOrderEndpoint : MappedCommandEndpoint<PlaceOrderRequest, PlaceOrderCommand, Guid>
 {
     public override void Configure() => Post("/api/orders");
-    protected override PlaceOrderCommand ToCommand(PlaceOrderRequest r) =>
-        new(User.GetUserId(), r.Items);   // server-derived fields from claims, not the body
+    protected override PlaceOrderCommand ToCommand(PlaceOrderRequest request) =>
+        new(User.GetUserId(), request.Lines);   // the customer comes from the claims, not from the body
 }
 ```
 
@@ -266,7 +268,7 @@ using Koto.Testing.Fakes;           // FakeRepository
 public void An_order_cannot_be_cancelled_twice()
 {
     var order = Order.Place(customer, lines, Noon).Value;
-    order.Cancel("Changed my mind", Noon);
+    order.Cancel("Changed my mind", Noon).Should().BeSuccess();   // a result is never dropped, not even while arranging
 
     order.Cancel("Again", Noon).Should().BeFailureWith<OrderAlreadyCancelled>().Which.OrderId.Should().Be(order.Id);
 }
@@ -299,7 +301,7 @@ public async Task Refuses_an_unknown_order()
 [Fact] public void The_domain_map_is_up_to_date() => DomainMap.ShouldBeUpToDate("../docs/domain-map.md", [typeof(Order).Assembly, typeof(PlaceOrderHandler).Assembly]);
 ```
 
-`FakeRepository<TAgg, TId>` has `Add`, `Delete`, `GetByIdAsync` and `All`; add the extra queries of your interface in the derived class. There is no `AggregateTestFixture`.
+`FakeRepository<TAgg, TId>` has `Add`, `Delete`, `GetByIdAsync` and the property `All` (every stored aggregate); add the extra queries of your interface in the derived class. There is no `AggregateTestFixture`.
 
 ## Gotchas
 

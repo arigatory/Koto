@@ -56,7 +56,7 @@ public void An_order_cannot_be_cancelled_once_the_window_has_closed()
 public void An_order_cannot_be_cancelled_twice()
 {
     var order = OrderPlacedAtNoon();
-    order.Cancel("Changed my mind", Noon);
+    order.Cancel("Changed my mind", Noon).Should().BeSuccess();
 
     order.Cancel("Again", Noon).Should().BeFailureWith<OrderAlreadyCancelled>()
         .Which.OrderId.Should().Be(order.Id);

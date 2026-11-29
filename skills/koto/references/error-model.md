@@ -106,6 +106,7 @@ Add to an error only when the handler knows something the domain does not:
 | `.WithDetails(("key", value))` | an error record | An optional extra; the record's properties stay the contract |
 
 - Nothing to add → no verb: `return x.Errors;`. There is no `.Enrich()` without arguments.
+- The lambda of `Enrich<TError>` is synchronous: load what the fuller error needs before the call. `x.Errors` is a list (empty on success), so `x.Errors.Any(e => e is MeetupFull)` tells whether the lookup is needed at all.
 - A fuller error is a record deriving from `EnrichedError` that wraps its cause: `record MeetupFullWithAlternative(MeetupFull Cause, Guid AlternativeMeetupId) : EnrichedError(Cause)`. Give it no other `Error`-typed parameters. Once it exists, every `MeetupFull` must leave through it: `EnrichmentGuard` (Koto.Api.AspNetCore) throws in Development when a bare one reaches the response.
 - Success: `return dto;` (`AppResult<T>`), `return AppResult.Ok;` (`AppResult`).
 - `AppResult` is the final answer: `IsSuccess` / `IsFailure`, `Value`, `Errors`, `FirstError`, `Map`, `Match`, `MatchAsync`. No `Bind` / `Tap` / `Ensure` — build chains on the domain `Result<T>`.
@@ -173,7 +174,7 @@ order.Should().HaveRaised<OrderCancelledDomainEvent>().Which.Reason.Should().Be(
 
 var result = await handler.HandleAsync(new CancelOrderCommand(unknown, "Whatever"));
 result.Should().BeFailureWith<OrderNotFound>().Which.OrderId.Should().Be(unknown);   // .Which is the OrderNotFound, looked up inside the EnrichedError
-appResult.Should().HaveErrorForField("email");
+appResult.Should().HaveErrorForField("email");   // case-insensitive: the handler wrote nameof(command.Email), the wire says "email"
 ```
 
 `using Koto.Testing.Assertions;` (plus `using AwesomeAssertions;` for plain values). Also `BeSuccess()`, `HaveValue(x)`, `HaveError<TError>()` (any error, not only the first), and by code where the code itself is the contract: `BeFailureWith("shop.email.required")`, `HaveErrors("a", "b")`. Built on AwesomeAssertions — never add FluentAssertions v8+.
