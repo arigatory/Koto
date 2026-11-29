@@ -43,11 +43,28 @@ public class KotoValidatorsTests
         protected override IEnumerable<object?> GetEqualityComponents() { yield return Value; }
     }
 
+    // The request says which values it needs: a property that cannot be null is required, a nullable one is not.
     private sealed class Request
     {
         public string Email { get; init; } = "";
         public string? BackupEmail { get; init; }
+        public int? Copies { get; init; }
+        public IReadOnlyList<string> Cc { get; init; } = [];
+        public Contact Contact { get; init; } = new();
     }
+
+    private sealed class Contact
+    {
+        public string? Email { get; init; }
+    }
+
+#nullable disable
+    // Compiled without nullable annotations: nothing says the value may be absent, so it is required.
+    private sealed class LegacyRequest
+    {
+        public string Email { get; set; }
+    }
+#nullable restore
 
     private sealed class RequestValidator : AbstractValidator<Request>
     {
@@ -55,10 +72,23 @@ public class KotoValidatorsTests
             RuleFor(x => x.Email).MustBeValueObject(Email.Create);
     }
 
-    private sealed class OptionalBackupValidator : AbstractValidator<Request>
+    // The same line for a required and for an optional property: the type of the property tells them apart.
+    private sealed class WholeRequestValidator : AbstractValidator<Request>
     {
-        public OptionalBackupValidator() =>
-            RuleFor(x => x.BackupEmail!).MustBeValueObject(Email.Create).When(x => x.BackupEmail is not null);
+        public WholeRequestValidator()
+        {
+            RuleFor(x => x.Email).MustBeValueObject(Email.Create);
+            RuleFor(x => x.BackupEmail).MustBeValueObject(Email.Create);
+            RuleFor(x => x.Copies).MustBeValueObject(Quantity.Create);
+            RuleForEach(x => x.Cc).MustBeValueObject(Email.Create);
+            RuleFor(x => x.Contact.Email).MustBeValueObject(Email.Create);
+        }
+    }
+
+    private sealed class LegacyRequestValidator : AbstractValidator<LegacyRequest>
+    {
+        public LegacyRequestValidator() =>
+            RuleFor(x => x.Email).MustBeValueObject(Email.Create);
     }
 
     private sealed class OrderLine { public int Quantity { get; init; } }
@@ -107,15 +137,92 @@ public class KotoValidatorsTests
         Email.Parsed.Should().Be(parsedBefore);
     }
 
-    [Fact]
-    public void An_optional_property_is_checked_only_when_it_is_there()
-    {
-        var validator = new OptionalBackupValidator();
+    // ── A value that may be absent: there or not, but when it is there it must be valid ──────────
 
-        validator.Validate(new Request { BackupEmail = null }).IsValid.Should().BeTrue();
-        validator.Validate(new Request { BackupEmail = "b@c.com" }).IsValid.Should().BeTrue();
-        validator.Validate(new Request { BackupEmail = "nope" }).Errors.Should().ContainSingle()
-            .Which.CustomState.Should().BeOfType<EmailIsMalformed>();
+    private static Request Valid => new() { Email = "a@b.com" };
+
+    [Fact]
+    public void An_optional_value_may_be_absent()
+    {
+        new WholeRequestValidator().Validate(Valid).IsValid.Should().BeTrue();
+    }
+
+    [Fact]
+    public void An_optional_value_that_is_there_must_be_valid()
+    {
+        var validator = new WholeRequestValidator();
+
+        validator.Validate(new Request { Email = "a@b.com", BackupEmail = "b@c.com" }).IsValid.Should().BeTrue();
+
+        var failure = validator.Validate(new Request { Email = "a@b.com", BackupEmail = "nope" }).Errors.Should().ContainSingle().Subject;
+        failure.CustomState.Should().BeOfType<EmailIsMalformed>();
+        failure.PropertyName.Should().Be("BackupEmail");
+    }
+
+    [Fact]
+    public void An_optional_number_follows_the_same_rule()
+    {
+        var validator = new WholeRequestValidator();
+
+        validator.Validate(new Request { Email = "a@b.com", Copies = 2 }).IsValid.Should().BeTrue();
+
+        var failure = validator.Validate(new Request { Email = "a@b.com", Copies = 0 }).Errors.Should().ContainSingle().Subject;
+        failure.CustomState.Should().BeOfType<QuantityMustBePositive>().Which.Actual.Should().Be(0);
+        failure.PropertyName.Should().Be("Copies");
+    }
+
+    [Fact]
+    public void A_required_value_next_to_optional_ones_is_still_required()
+    {
+        var failure = new WholeRequestValidator().Validate(new Request { Email = null! }).Errors.Should().ContainSingle().Subject;
+
+        failure.CustomState.Should().BeOfType<Errors.General.ValueIsRequired>();
+        failure.PropertyName.Should().Be("Email");
+    }
+
+    [Fact]
+    public void An_optional_value_of_a_nested_object_may_be_absent_too()
+    {
+        var validator = new WholeRequestValidator();
+
+        validator.Validate(new Request { Email = "a@b.com", Contact = new Contact { Email = null } }).IsValid.Should().BeTrue();
+        validator.Validate(new Request { Email = "a@b.com", Contact = new Contact { Email = "nope" } }).Errors.Should().ContainSingle()
+            .Which.PropertyName.Should().Be("Contact.Email");
+    }
+
+    [Fact]
+    public void Every_element_of_a_list_of_required_values_is_checked()
+    {
+        var result = new WholeRequestValidator().Validate(new Request { Email = "a@b.com", Cc = ["c@d.com", null!, "nope"] });
+
+        result.Errors.Select(e => (e.PropertyName, e.CustomState!.GetType())).Should().Equal(
+            ("Cc[1]", typeof(Errors.General.ValueIsRequired)),
+            ("Cc[2]", typeof(EmailIsMalformed)));
+    }
+
+    // The shape the README shows for a handler: parse the optional value only when it is there.
+    private static Result<string> BackupOf(string? backup)
+    {
+        var parsed = backup is null ? null : Email.Create(backup);
+        if (parsed is { IsFailure: true }) return parsed.Errors;
+
+        return parsed?.Value.Value ?? "no backup address";
+    }
+
+    [Fact]
+    public void A_handler_parses_an_optional_value_only_when_it_is_there()
+    {
+        BackupOf(null).Value.Should().Be("no backup address");
+        BackupOf("b@c.com").Value.Should().Be("b@c.com");
+        BackupOf("nope").Should().Match<Result<string>>(r => r.IsFailure && r.FirstError is EmailIsMalformed);
+    }
+
+    [Fact]
+    public void Where_nothing_says_a_value_may_be_absent_it_is_required()
+    {
+        var failure = new LegacyRequestValidator().Validate(new LegacyRequest { Email = null }).Errors.Should().ContainSingle().Subject;
+
+        failure.CustomState.Should().BeOfType<Errors.General.ValueIsRequired>();
     }
 
     [Fact]

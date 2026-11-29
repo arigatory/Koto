@@ -10,7 +10,7 @@ namespace Koto.Validation;
 /// sequentially, so validators can share scoped services such as a DbContext — before the handler
 /// executes. On failure it returns a failed result carrying one <see cref="EnrichedError"/> per
 /// validation failure, bound to the offending field: a domain error produced through
-/// <see cref="KotoValidators.MustBeValueObject{T,TSource,TValueObject}"/> keeps its code; any other
+/// <c>MustBeValueObject</c> keeps its code; any other
 /// rule failure becomes <see cref="ValidationRuleFailed"/>.
 /// </summary>
 /// <typeparam name="TRequest">The command or query type.</typeparam>
