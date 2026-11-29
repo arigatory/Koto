@@ -16,7 +16,7 @@ public class CqrsDispatcherTests
     private sealed class VoidCmdHandler : ICommandHandler<VoidCmd>
     {
         public bool Called { get; private set; }
-        public Task<AppResult<Unit>> HandleAsync(VoidCmd cmd, CancellationToken ct = default)
+        public Task<AppResult> HandleAsync(VoidCmd cmd, CancellationToken ct = default)
         {
             Called = true;
             return Task.FromResult(AppResult.Success());

@@ -38,7 +38,7 @@ public class ValidationBehaviorTests
 
     private sealed class DeleteUserHandler : ICommandHandler<DeleteUserCmd>
     {
-        public Task<AppResult<Unit>> HandleAsync(DeleteUserCmd cmd, CancellationToken ct = default) =>
+        public Task<AppResult> HandleAsync(DeleteUserCmd cmd, CancellationToken ct = default) =>
             Task.FromResult(AppResult.Success());
     }
 

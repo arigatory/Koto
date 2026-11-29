@@ -73,7 +73,7 @@ public class ResultMultiErrorTests
     // ── Result companion: Success/Failure/Combine ──────────────────────────────
 
     [Fact]
-    public void NonGeneric_Success_and_Failure_produce_unit_results()
+    public void Success_and_Failure_without_a_type_argument_produce_results_without_a_value()
     {
         Result.Success().IsSuccess.Should().BeTrue();
         Result.Failure(ErrorA).FirstError.Should().Be(ErrorA);

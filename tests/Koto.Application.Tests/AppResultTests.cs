@@ -62,14 +62,83 @@ public class AppResultTests
     }
 
     [Fact]
-    public void No_implicit_conversion_from_plain_error_or_domain_result()
+    public void Implicit_conversions_are_exactly_the_documented_ones()
     {
         var parameterTypes = typeof(AppResult<int>)
             .GetMethods(BindingFlags.Public | BindingFlags.Static)
             .Where(m => m.Name == "op_Implicit")
             .Select(m => m.GetParameters()[0].ParameterType);
 
-        parameterTypes.Should().BeEquivalentTo([typeof(int), typeof(EnrichedError), typeof(ErrorList<EnrichedError>)]);
+        parameterTypes.Should().BeEquivalentTo(
+        [
+            typeof(int), typeof(EnrichedError), typeof(ErrorList<EnrichedError>),
+            typeof(Error), typeof(ErrorList<Error>), typeof(Result<int>),
+        ]);
+    }
+
+    [Fact]
+    public void A_plain_error_converts_implicitly_and_is_wrapped_without_additions()
+    {
+        AppResult<int> result = A;
+
+        result.FirstError.Inner.Should().BeSameAs(A);
+        result.FirstError.Field.Should().BeNull();
+        result.FirstError.Details.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void A_plain_error_list_converts_implicitly_and_keeps_every_error()
+    {
+        var domain = Result<string>.Failure([A, B]);
+
+        AppResult<int> result = domain.Errors;
+
+        result.Errors.Select(e => e.Inner).Should().ContainInOrder(A, B);
+    }
+
+    [Fact]
+    public void A_domain_result_converts_implicitly_keeping_the_value_or_every_error()
+    {
+        AppResult<int> ok = Result<int>.Success(7);
+        AppResult<int> failed = Result<int>.Failure([A, B]);
+
+        ok.Value.Should().Be(7);
+        failed.Errors.Select(e => e.Inner).Should().ContainInOrder(A, B);
+    }
+
+    private sealed record FullerError(Error Cause, int Extra) : EnrichedError(Cause);
+
+    [Fact]
+    public void An_already_enriched_error_is_never_wrapped_twice()
+    {
+        var bound = A.ForField("email");
+        var fuller = new FullerError(A, 42);
+        Error boundSeenAsPlain = bound;
+
+        AppResult<int> fromEnriched = bound;
+        AppResult<int> fromTyped = fuller;
+        AppResult<int> fromPlainlyTyped = boundSeenAsPlain;
+        AppResult<int> fromMixedList = new ErrorList<Error>([bound, B]);
+
+        fromEnriched.FirstError.Should().BeSameAs(bound);
+        fromTyped.FirstError.Should().BeSameAs(fuller);
+        fromPlainlyTyped.FirstError.Should().BeSameAs(bound);
+        fromMixedList.Errors[0].Should().BeSameAs(bound);
+        fromMixedList.Errors[1].Inner.Should().BeSameAs(B);
+    }
+
+    [Fact]
+    public void Conversions_stay_unambiguous_when_the_value_type_is_object()
+    {
+        AppResult<object> fromError = A;
+        AppResult<object> fromEnriched = EA;
+        AppResult<object> fromResult = Result<object>.Success("x");
+        AppResult<object> fromFailedResult = Result<object>.Failure(A);
+
+        fromError.FirstError.Inner.Should().BeSameAs(A);
+        fromEnriched.FirstError.Should().BeSameAs(EA);
+        fromResult.Value.Should().Be("x");
+        fromFailedResult.FirstError.Inner.Should().BeSameAs(A);
     }
 
     [Fact]
@@ -108,7 +177,7 @@ public class AppResultTests
     }
 
     [Fact]
-    public void Companion_creates_unit_results()
+    public void Factories_without_a_type_argument_create_results_without_a_value()
     {
         AppResult.Success().IsSuccess.Should().BeTrue();
         AppResult.Failure(EA).FirstError.Should().Be(EA);

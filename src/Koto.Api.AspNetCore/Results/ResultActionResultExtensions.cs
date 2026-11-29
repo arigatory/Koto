@@ -22,8 +22,8 @@ public static class ResultActionResultExtensions
             : new ObjectResult(Envelope.Fail(result.Errors, now, correlationId)) { StatusCode = result.ResolveStatusCode(httpContext) };
     }
 
-    /// <summary>Maps a void result to an envelope whose result is <c>null</c>.</summary>
-    public static ActionResult<Envelope<object?>> ToActionResult(this AppResult<Unit> result, ControllerBase controller, string? correlationId = null)
+    /// <summary>Maps a result without a value to an envelope whose result is <c>null</c>.</summary>
+    public static ActionResult<Envelope<object?>> ToActionResult(this AppResult result, ControllerBase controller, string? correlationId = null)
     {
         ArgumentNullException.ThrowIfNull(result);
         ArgumentNullException.ThrowIfNull(controller);
@@ -43,9 +43,9 @@ public static class ResultActionResultExtensions
         return result.ToActionResult(controller, correlationId);
     }
 
-    /// <summary>Awaits a void dispatch and maps the result.</summary>
+    /// <summary>Awaits a dispatch without a value and maps the result.</summary>
     public static async Task<ActionResult<Envelope<object?>>> ToActionResultAsync(
-        this Task<AppResult<Unit>> pending, ControllerBase controller, string? correlationId = null)
+        this Task<AppResult> pending, ControllerBase controller, string? correlationId = null)
     {
         ArgumentNullException.ThrowIfNull(pending);
         var result = await pending.ConfigureAwait(false);

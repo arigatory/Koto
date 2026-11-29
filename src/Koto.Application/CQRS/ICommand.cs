@@ -1,8 +1,6 @@
-using Koto.Domain;
-
 namespace Koto.Application;
 
-/// <summary>Marker interface for commands that return no value (<see cref="AppResult{T}"/> of <see cref="Koto.Domain.Unit"/>).</summary>
+/// <summary>Marker interface for commands that return no value (their handler returns <see cref="AppResult"/>).</summary>
 public interface ICommand : ICommandBase { }
 
 /// <summary>Marker interface for commands that return <see cref="AppResult{TResult}"/>.</summary>

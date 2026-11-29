@@ -16,7 +16,7 @@ public enum FailureMode
     FailFast = 1,
 }
 
-public static partial class Result
+public sealed partial class Result
 {
     /// <summary>
     /// Folds a collection of results into one: when every element succeeds, returns the

@@ -1,5 +1,3 @@
-using Koto.Domain;
-
 namespace Koto.Application;
 
 /// <summary>
@@ -9,7 +7,7 @@ namespace Koto.Application;
 public interface ICqrsDispatcher
 {
     /// <summary>Sends a void command through the pipeline.</summary>
-    Task<AppResult<Unit>> SendAsync(ICommand command, CancellationToken ct = default);
+    Task<AppResult> SendAsync(ICommand command, CancellationToken ct = default);
 
     /// <summary>Sends a result-bearing command through the pipeline.</summary>
     Task<AppResult<TResult>> SendAsync<TResult>(ICommand<TResult> command, CancellationToken ct = default);

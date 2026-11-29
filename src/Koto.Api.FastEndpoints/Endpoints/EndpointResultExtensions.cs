@@ -14,7 +14,7 @@ namespace Koto.Api.FastEndpoints.Endpoints;
 internal static class EndpointResultExtensions
 {
     /// <summary>Awaits a void-command dispatch and sends an envelope whose result is <c>null</c>.</summary>
-    public static async Task SendDispatchAsync(this IEndpoint endpoint, Task<AppResult<Unit>> pending, CancellationToken ct)
+    public static async Task SendDispatchAsync(this IEndpoint endpoint, Task<AppResult> pending, CancellationToken ct)
     {
         var result = await pending.ConfigureAwait(false);
         var httpContext = endpoint.HttpContext;

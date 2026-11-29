@@ -38,8 +38,6 @@ public abstract class ServiceHttpClient
         {
             if (!envelope.Success)
                 return Result<T>.Failure(envelope.Errors.Select(RemoteError.From));
-            if (typeof(T) == typeof(Unit))
-                return Result<T>.Success((T)(object)Unit.Value);
             return envelope.Result is null
                 ? Result<T>.Failure(new HttpErrors.ResponseEmpty())
                 : Result<T>.Success(envelope.Result);
@@ -47,12 +45,34 @@ public abstract class ServiceHttpClient
 
         if (response.IsSuccessStatusCode)
         {
-            if (typeof(T) == typeof(Unit) || string.IsNullOrWhiteSpace(body))
-                return Result<T>.Success((T)(object)Unit.Value);
-            return Result<T>.Success(JsonSerializer.Deserialize<T>(body, Json)!);
+            if (string.IsNullOrWhiteSpace(body))
+                return new HttpErrors.ResponseEmpty();
+            return JsonSerializer.Deserialize<T>(body, Json) is { } value
+                ? Result<T>.Success(value)
+                : new HttpErrors.ResponseEmpty();
         }
 
         return MapErrorResponse(response, body);
+    }
+
+    /// <summary>
+    /// Reads a response that carries no value into a domain <see cref="Result"/>. A Koto envelope body is
+    /// unwrapped: success, or its errors as <see cref="RemoteError"/>s. Without an envelope a success status
+    /// is <see cref="Result.Ok"/> and any other status goes through <see cref="MapErrorResponse"/>.
+    /// </summary>
+    protected async Task<Result> ReadResultAsync(HttpResponseMessage response, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(response);
+        var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+
+        if (TryReadEnvelope<object?>(body, out var envelope))
+        {
+            return envelope.Success
+                ? Result.Ok
+                : Result.Failure(envelope.Errors.Select(RemoteError.From));
+        }
+
+        return response.IsSuccessStatusCode ? Result.Ok : MapErrorResponse(response, body);
     }
 
     /// <summary>

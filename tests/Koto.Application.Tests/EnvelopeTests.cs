@@ -48,17 +48,21 @@ public class EnvelopeTests
     }
 
     [Fact]
-    public void Unit_result_serializes_as_null()
+    public void A_result_without_a_value_serializes_as_null()
     {
-        JsonSerializer.Serialize(AppResult.Success().ToEnvelope(Now), Web).Should().Contain("\"result\":null");
+        JsonSerializer.Serialize(AppResult.Ok.ToEnvelope(Now), Web).Should().Contain("\"result\":null");
     }
 
     [Fact]
-    public void Ok_rejects_unit_results()
+    public void A_failed_result_without_a_value_carries_its_errors()
     {
-        var act = () => Envelope.Ok(Unit.Value, Now);
+        AppResult failed = new TestError("test.envelope.failed", "Failed");
 
-        act.Should().Throw<ArgumentException>().WithMessage("*AppResult<Unit>*");
+        var envelope = failed.ToEnvelope(Now, "c");
+
+        envelope.Success.Should().BeFalse();
+        envelope.Result.Should().BeNull();
+        envelope.Errors.Should().ContainSingle().Which.Code.Should().Be("test.envelope.failed");
     }
 
     [Fact]

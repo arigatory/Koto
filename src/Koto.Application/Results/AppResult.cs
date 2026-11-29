@@ -5,9 +5,10 @@ namespace Koto.Application;
 /// <summary>
 /// Outcome of an application use case (command or query handler): either a value of type
 /// <typeparamref name="T"/> or one or more <see cref="EnrichedError"/>s. This is the type the API
-/// layer accepts; a domain <see cref="Result{T}"/> never reaches it without an explicit
-/// <c>ForField</c>, <c>Enrich()</c> or <c>Enrich(map)</c> — there is no implicit conversion from
-/// <see cref="Result{T}"/> or from a plain <see cref="Error"/>.
+/// layer accepts. A domain outcome flows in as it is — an <see cref="Error"/>, an
+/// <see cref="ErrorList{TError}"/> or a whole <see cref="Result{T}"/> converts implicitly, every error
+/// kept (<c>return order.Errors;</c>). Use <c>ForField</c> / <c>Enrich(map)</c> when the handler has
+/// something to add to an error.
 /// </summary>
 /// <typeparam name="T">The type of the success value.</typeparam>
 public sealed class AppResult<T> : IResultBase, IAppResultFactory<AppResult<T>>
@@ -90,8 +91,21 @@ public sealed class AppResult<T> : IResultBase, IAppResultFactory<AppResult<T>>
     /// <summary>Implicitly wraps an enriched error in a failed result.</summary>
     public static implicit operator AppResult<T>(EnrichedError error) => Failure(error);
 
-    /// <summary>Implicitly wraps a non-empty enriched error list in a failed result (<c>return x.Errors.Enrich();</c>).</summary>
+    /// <summary>Implicitly wraps a non-empty enriched error list in a failed result (<c>return x.Errors.ForField("email");</c>).</summary>
     public static implicit operator AppResult<T>(ErrorList<EnrichedError> errors) => Failure(errors);
+
+    /// <summary>Implicitly wraps a domain error in a failed result, without additions (<c>return new OrderNotFound(id);</c>).</summary>
+    public static implicit operator AppResult<T>(Error error) => Failure(error.Enrich());
+
+    /// <summary>Implicitly wraps a non-empty domain error list in a failed result, without additions (<c>return order.Errors;</c>).</summary>
+    public static implicit operator AppResult<T>(ErrorList<Error> errors) => Failure(errors.Enrich());
+
+    /// <summary>Implicitly converts a domain result: the value is kept on success, every error on failure.</summary>
+    public static implicit operator AppResult<T>(Result<T> result)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        return result.IsSuccess ? Success(result.Value) : Failure(result.Errors.Enrich());
+    }
 
     /// <summary>Transforms the success value; propagates all errors unchanged on failure.</summary>
     public AppResult<TNew> Map<TNew>(Func<T, TNew> mapper)

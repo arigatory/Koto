@@ -1,5 +1,3 @@
-using Koto.Domain;
-
 namespace Koto.Application;
 
 /// <summary>Handles a command that produces no return value.</summary>
@@ -7,8 +5,8 @@ namespace Koto.Application;
 public interface ICommandHandler<TCommand>
     where TCommand : ICommand
 {
-    /// <summary>Handles <paramref name="command"/> and returns <see cref="AppResult{T}"/> of <see cref="Unit"/>.</summary>
-    Task<AppResult<Unit>> HandleAsync(TCommand command, CancellationToken ct = default);
+    /// <summary>Handles <paramref name="command"/> and returns <see cref="AppResult"/>: <c>AppResult.Ok</c> or the errors.</summary>
+    Task<AppResult> HandleAsync(TCommand command, CancellationToken ct = default);
 }
 
 /// <summary>Handles a command that produces a result value.</summary>

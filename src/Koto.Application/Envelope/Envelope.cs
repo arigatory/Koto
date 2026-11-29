@@ -27,14 +27,9 @@ public static class Envelope
 {
     private static readonly IReadOnlyList<EnvelopeError> NoErrors = [];
 
-    /// <summary>A successful envelope carrying <paramref name="result"/>.</summary>
-    /// <exception cref="ArgumentException"><paramref name="result"/> is <see cref="Unit"/> — void results go through <c>AppResult&lt;Unit&gt;.ToEnvelope()</c>.</exception>
-    public static Envelope<T> Ok<T>(T result, DateTimeOffset timestamp, string? correlationId = null)
-    {
-        if (result is Unit)
-            throw new ArgumentException("Void results are sent with AppResult<Unit>.ToEnvelope(), whose result is null.", nameof(result));
-        return new(true, result, NoErrors, correlationId, timestamp);
-    }
+    /// <summary>A successful envelope carrying <paramref name="result"/>. Results without a value go through <c>AppResult.ToEnvelope()</c>.</summary>
+    public static Envelope<T> Ok<T>(T result, DateTimeOffset timestamp, string? correlationId = null) =>
+        new(true, result, NoErrors, correlationId, timestamp);
 
     /// <summary>A failed envelope; its result is <c>null</c>. Used for every failure on HTTP (void commands, binding errors, unhandled exceptions included).</summary>
     /// <exception cref="ArgumentException"><paramref name="errors"/> is empty.</exception>
@@ -55,8 +50,8 @@ public static class Envelope
             : new Envelope<T>(false, default, ToWire(result.Errors), correlationId, timestamp);
     }
 
-    /// <summary>Converts a void application result into an envelope whose result is <c>null</c>.</summary>
-    public static Envelope<object?> ToEnvelope(this AppResult<Unit> result, DateTimeOffset timestamp, string? correlationId = null)
+    /// <summary>Converts an application result without a value into an envelope whose result is <c>null</c>.</summary>
+    public static Envelope<object?> ToEnvelope(this AppResult result, DateTimeOffset timestamp, string? correlationId = null)
     {
         ArgumentNullException.ThrowIfNull(result);
         return result.IsSuccess

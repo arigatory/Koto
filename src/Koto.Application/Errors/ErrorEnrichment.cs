@@ -3,9 +3,10 @@ using Koto.Domain;
 namespace Koto.Application;
 
 /// <summary>
-/// The explicit verbs that move errors from the domain into the application layer:
-/// <c>ForField</c> (bind to a request field), <c>Enrich()</c> (nothing to add), <c>Enrich(map)</c>
-/// (replace with a typed, fuller error) and <c>WithDetails</c> (optional additions).
+/// What a handler can add to a domain error on its way out: <c>ForField</c> (bind to a request field),
+/// <c>Enrich(map)</c> (replace with a typed, fuller error) and <c>WithDetails</c> (optional additions).
+/// With nothing to add no verb is needed — errors and results convert implicitly into
+/// <see cref="AppResult{T}"/>; <c>Enrich()</c> is the explicit form of that conversion.
 /// </summary>
 public static class ErrorEnrichment
 {
@@ -58,7 +59,7 @@ public static class ErrorEnrichment
 
     /// <summary>
     /// Binds all errors of a failed result to <paramref name="field"/> while keeping it a domain
-    /// <see cref="Result{T}"/>, so several results can still be combined before the final <c>Enrich()</c>.
+    /// <see cref="Result{T}"/>, so several results can still be combined before they leave the handler.
     /// </summary>
     public static Result<T> ForField<T>(this Result<T> result, string field)
     {
@@ -68,13 +69,22 @@ public static class ErrorEnrichment
             : Result<T>.Failure(result.Errors.ForField(field).Select(static e => (Error)e));
     }
 
+    /// <summary>Binds all errors of a failed result to <paramref name="field"/> while keeping it a domain <see cref="Result"/>.</summary>
+    public static Result ForField(this Result result, string field)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        return result.IsSuccess
+            ? result
+            : Result.Failure(result.Errors.ForField(field).Select(static e => (Error)e));
+    }
+
     /// <summary>
     /// Converts a domain result into the application result returned by handlers: the value is kept,
     /// plain errors are wrapped without additions, already enriched errors are kept as they are.
+    /// The explicit form of the implicit conversion.
     /// </summary>
-    public static AppResult<T> Enrich<T>(this Result<T> result)
-    {
-        ArgumentNullException.ThrowIfNull(result);
-        return result.IsSuccess ? AppResult<T>.Success(result.Value) : AppResult<T>.Failure(result.Errors.Enrich());
-    }
+    public static AppResult<T> Enrich<T>(this Result<T> result) => result;
+
+    /// <summary>Converts a domain result without a value into an <see cref="AppResult"/>. The explicit form of the implicit conversion.</summary>
+    public static AppResult Enrich(this Result result) => result;
 }

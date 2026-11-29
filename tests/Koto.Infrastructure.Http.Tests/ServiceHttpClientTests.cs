@@ -23,8 +23,8 @@ file sealed class WeatherClient : ServiceHttpClient
     public Task<Result<WeatherDto>> ReadAsync(HttpResponseMessage response, CancellationToken ct = default) =>
         ReadResultAsync<WeatherDto>(response, ct);
 
-    public Task<Result<Unit>> ReadUnitAsync(HttpResponseMessage response, CancellationToken ct = default) =>
-        ReadResultAsync<Unit>(response, ct);
+    public Task<Result> ReadWithoutValueAsync(HttpResponseMessage response, CancellationToken ct = default) =>
+        ReadResultAsync(response, ct);
 }
 
 // ---------------------------------------------------------------------------
@@ -66,14 +66,55 @@ public sealed class ServiceHttpClientTests
     }
 
     [Fact]
-    public async Task Envelope_void_success_returns_unit()
+    public async Task Envelope_success_without_a_value_is_Ok()
     {
         var client = new WeatherClient(DummyClient());
         var body = """{"success":true,"result":null,"errors":[],"correlationId":null,"timestamp":"2026-11-08T02:11:03+00:00"}""";
 
-        var result = await client.ReadUnitAsync(Json(HttpStatusCode.OK, body));
+        Result result = await client.ReadWithoutValueAsync(Json(HttpStatusCode.OK, body));
 
         result.IsSuccess.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Envelope_failure_without_a_value_maps_to_remote_errors()
+    {
+        var client = new WeatherClient(DummyClient());
+        var body = """{"success":false,"result":null,"errors":[{"code":"orders.order.already-cancelled","message":"m","field":null,"details":{}}],"correlationId":null,"timestamp":"2026-11-08T02:11:03+00:00"}""";
+
+        var result = await client.ReadWithoutValueAsync(Json(HttpStatusCode.Conflict, body));
+
+        result.FirstError.Should().BeOfType<RemoteError>().Which.Code.Should().Be("orders.order.already-cancelled");
+    }
+
+    [Fact]
+    public async Task Empty_success_response_without_a_value_is_Ok()
+    {
+        var client = new WeatherClient(DummyClient());
+
+        var result = await client.ReadWithoutValueAsync(new HttpResponseMessage(HttpStatusCode.NoContent));
+
+        result.IsSuccess.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Error_status_without_an_envelope_and_without_a_value_goes_through_the_error_mapping()
+    {
+        var client = new WeatherClient(DummyClient());
+
+        var result = await client.ReadWithoutValueAsync(new HttpResponseMessage(HttpStatusCode.NotFound));
+
+        result.FirstError.Should().BeOfType<HttpErrors.ResourceNotFound>();
+    }
+
+    [Fact]
+    public async Task Empty_success_response_where_a_value_is_expected_is_a_failure_not_an_exception()
+    {
+        var client = new WeatherClient(DummyClient());
+
+        var result = await client.ReadAsync(new HttpResponseMessage(HttpStatusCode.NoContent));
+
+        result.FirstError.Should().BeOfType<HttpErrors.ResponseEmpty>();
     }
 
     [Fact]

@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using Koto.Domain;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Koto.Application;
@@ -23,7 +22,7 @@ public sealed class CqrsDispatcher : ICqrsDispatcher
     public CqrsDispatcher(IServiceProvider services) => _services = services;
 
     /// <inheritdoc/>
-    public async Task<AppResult<Unit>> SendAsync(ICommand command, CancellationToken ct = default)
+    public async Task<AppResult> SendAsync(ICommand command, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(command);
         var invoker = _voidInvokers.GetOrAdd(command.GetType(), t =>
@@ -80,17 +79,17 @@ public sealed class CqrsDispatcher : ICqrsDispatcher
 
     private abstract class VoidCommandInvoker
     {
-        public abstract Task<AppResult<Unit>> InvokeAsync(ICommand command, IServiceProvider services, CancellationToken ct);
+        public abstract Task<AppResult> InvokeAsync(ICommand command, IServiceProvider services, CancellationToken ct);
     }
 
     private sealed class VoidCommandInvokerImpl<TCommand> : VoidCommandInvoker
         where TCommand : ICommand
     {
-        public override Task<AppResult<Unit>> InvokeAsync(ICommand command, IServiceProvider services, CancellationToken ct)
+        public override Task<AppResult> InvokeAsync(ICommand command, IServiceProvider services, CancellationToken ct)
         {
             var typed = (TCommand)command;
             var handler = services.GetRequiredService<ICommandHandler<TCommand>>();
-            return BuildChain<TCommand, AppResult<Unit>>(
+            return BuildChain<TCommand, AppResult>(
                 typed, services, () => handler.HandleAsync(typed, ct), ct)();
         }
     }

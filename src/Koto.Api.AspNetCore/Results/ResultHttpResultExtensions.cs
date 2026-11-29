@@ -7,7 +7,7 @@ namespace Koto.Api.AspNetCore;
 /// <summary>
 /// Maps <see cref="AppResult{T}"/> to Minimal API <see cref="IResult"/>s: the Koto <see cref="Envelope{T}"/>
 /// with 200 on success, or the status chosen by <see cref="KotoApiOptions"/> on failure. Only application
-/// results are accepted — a domain <see cref="Result{T}"/> must be enriched first.
+/// results are accepted: the handler decides what leaves the use case.
 /// </summary>
 public static class ResultHttpResultExtensions
 {
@@ -26,8 +26,8 @@ public static class ResultHttpResultExtensions
             : TypedResults.Json(Envelope.Fail(result.Errors, now, correlationId), statusCode: result.ResolveStatusCode(httpContext));
     }
 
-    /// <summary>Maps a void result to an envelope whose result is <c>null</c>.</summary>
-    public static IResult ToHttpResult(this AppResult<Unit> result, HttpContext httpContext, string? correlationId = null)
+    /// <summary>Maps a result without a value to an envelope whose result is <c>null</c>.</summary>
+    public static IResult ToHttpResult(this AppResult result, HttpContext httpContext, string? correlationId = null)
     {
         ArgumentNullException.ThrowIfNull(result);
         ArgumentNullException.ThrowIfNull(httpContext);
@@ -44,9 +44,9 @@ public static class ResultHttpResultExtensions
         return result.ToHttpResult(httpContext, correlationId);
     }
 
-    /// <summary>Awaits a void dispatch and maps the result.</summary>
+    /// <summary>Awaits a dispatch without a value and maps the result.</summary>
     public static async Task<IResult> ToHttpResultAsync(
-        this Task<AppResult<Unit>> pending, HttpContext httpContext, string? correlationId = null)
+        this Task<AppResult> pending, HttpContext httpContext, string? correlationId = null)
     {
         ArgumentNullException.ThrowIfNull(pending);
         var result = await pending.ConfigureAwait(false);
@@ -58,6 +58,20 @@ public static class ResultHttpResultExtensions
     /// <see cref="EnrichmentGuard"/> runs and <see cref="KotoApiOptions"/> classifies the first error.
     /// </summary>
     public static int ResolveStatusCode<T>(this AppResult<T> result, HttpContext httpContext)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        ArgumentNullException.ThrowIfNull(httpContext);
+        if (result.IsSuccess)
+            return StatusCodes.Status200OK;
+        httpContext.GetEnrichmentGuard()?.Check(result.Errors);
+        return httpContext.GetKotoApiOptions().StatusCodeFor(result.FirstError);
+    }
+
+    /// <summary>
+    /// The HTTP status for a result without a value: 200 on success; on failure the
+    /// <see cref="EnrichmentGuard"/> runs and <see cref="KotoApiOptions"/> classifies the first error.
+    /// </summary>
+    public static int ResolveStatusCode(this AppResult result, HttpContext httpContext)
     {
         ArgumentNullException.ThrowIfNull(result);
         ArgumentNullException.ThrowIfNull(httpContext);
