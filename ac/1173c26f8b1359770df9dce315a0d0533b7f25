@@ -1,0 +1,19 @@
+CLAUDE.md
+  s_dd29e5ddaae7e7::t_9b26fb8e02d98f 16-17
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ac1173c26f8b1359770df9dce315a0d0533b7f25",
+  "prompts": {},
+  "sessions": {
+    "s_dd29e5ddaae7e7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6f5e616a-606a-48de-9593-3b4010c2a40b",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
