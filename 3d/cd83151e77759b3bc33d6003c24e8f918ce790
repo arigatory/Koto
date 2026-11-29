@@ -1,0 +1,25 @@
+src/Koto.EventSourcing.Marten/README.md
+  s_dd29e5ddaae7e7::t_e92bce9ff62e59 105,109,112-113
+src/Koto.Infrastructure.EFCore/README.md
+  s_dd29e5ddaae7e7::t_eff9c828cbe92e 47,50,53,59
+src/Koto.Messaging.Wolverine.Postgres/README.md
+  s_dd29e5ddaae7e7::t_3179d12ff34a6b 58
+src/Koto.Messaging.Wolverine/README.md
+  s_dd29e5ddaae7e7::t_bfa7ff6c525299 86,90,94-95,97-101,103-105
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3dcd83151e77759b3bc33d6003c24e8f918ce790",
+  "prompts": {},
+  "sessions": {
+    "s_dd29e5ddaae7e7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6f5e616a-606a-48de-9593-3b4010c2a40b",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
