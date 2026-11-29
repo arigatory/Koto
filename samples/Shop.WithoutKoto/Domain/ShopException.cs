@@ -53,12 +53,8 @@ public sealed class QuantityMustBePositiveException(int quantity)
 public sealed class EmailIsRequiredException()
     : ShopException("shop.email.required", "An email address is required.");
 
-public sealed class EmailIsTooLongException(int maxLength)
-    : ShopException("shop.email.too-long", $"An email address can be at most {maxLength} characters long.")
-{
-    public override IReadOnlyDictionary<string, object?> Details { get; } =
-        new Dictionary<string, object?> { ["maxLength"] = maxLength };
-}
+public sealed class StaffCannotRegisterAsCustomersException()
+    : ShopException("shop.customer.staff-address", "A staff address cannot be used to register as a customer.");
 
 public sealed class EmailIsMalformedException()
     : ShopException("shop.email.malformed", "This does not look like an email address.");

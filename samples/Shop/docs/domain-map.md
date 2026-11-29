@@ -10,7 +10,7 @@ Someone who can place orders.
 
 Operations:
 
-- `Register(Email email)` → `Customer`
+- `Register(Email email)` → `Result<Customer>`
 
 ### Order
 
@@ -30,7 +30,6 @@ Operations:
 
 - `Email` — The address a customer is known by.
   - `Create(string address)` → `Result<Email>`
-  - `MaxLength` = 150 — The longest address the shop accepts.
 - `OrderLine` — One product and how many of it.
   - `Create(string product, int quantity)` → `Result<OrderLine>`
 
@@ -45,10 +44,10 @@ Operations:
 | Code | Error | Details |
 |---|---|---|
 | `shop.customer.not-found` | `CustomerNotFound` | `customerId`: Guid |
+| `shop.customer.staff-address` | `StaffCannotRegisterAsCustomers` |  |
 | `shop.email.already-registered` | `EmailAlreadyRegistered` | `email`: string |
 | `shop.email.malformed` | `EmailIsMalformed` |  |
 | `shop.email.required` | `EmailIsRequired` |  |
-| `shop.email.too-long` | `EmailIsTooLong` | `maxLength`: int |
 | `shop.order-line.product-required` | `ProductIsRequired` |  |
 | `shop.order-line.quantity-not-positive` | `QuantityMustBePositive` | `quantity`: int |
 | `shop.order.already-cancelled` | `OrderAlreadyCancelled` | `orderId`: Guid |

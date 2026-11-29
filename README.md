@@ -171,24 +171,27 @@ public sealed class CancellationWindowClosedException(DateTimeOffset closedAt)
 
 ### A value that cannot be wrong
 
-There is no way to hold an `Email` that is not an email: the only way in is `Create`.
+There is no way to hold an `Email` that is not an email: the only way in is `Create`. And what the shop
+knows about an address lives with the address, so the rule that needs it reads as a sentence:
+`if (email.BelongsToStaff) return new StaffCannotRegisterAsCustomers();`
 
 <!-- snippet:koto/value-object -->
 ```csharp
 /// <summary>The address a customer is known by.</summary>
 public sealed record Email
 {
-    /// <summary>The longest address the shop accepts.</summary>
-    public const int MaxLength = 150;
-
     private Email(string address) => Address = address;
 
     public string Address { get; }
 
+    public string Domain => Address.Split('@')[^1];
+
+    /// <summary>The shop's own people write from the shop's domain.</summary>
+    public bool BelongsToStaff => Domain == "shop.example";
+
     public static Result<Email> Create(string? address)
     {
         if (string.IsNullOrWhiteSpace(address)) return new EmailIsRequired();
-        if (address.Length > MaxLength) return new EmailIsTooLong(MaxLength);
         if (!address.Contains('@')) return new EmailIsMalformed();
 
         return new Email(address.Trim().ToLowerInvariant());
@@ -215,6 +218,28 @@ public sealed class CancelOrderHandler(IOrderRepository orders, TimeProvider clo
 
         return order.Cancel(command.Reason, clock.GetUtcNow());
     }
+}
+```
+<!-- /snippet -->
+
+That is all there is to write. A customer who is a minute late gets `422` and this answer — the code, the
+message and the data of the rule that refused, in the same shape for every error of every service:
+
+<!-- snippet:reply/late-cancellation -->
+```json
+{
+  "success": false,
+  "result": null,
+  "errors": [
+    {
+      "code": "shop.order.cancellation-window-closed",
+      "message": "It is too late to cancel this order.",
+      "field": null,
+      "details": { "closedAt": "2026-11-29T12:30:00+00:00" }
+    }
+  ],
+  "correlationId": "trace-42",
+  "timestamp": "2026-11-29T12:31:00+00:00"
 }
 ```
 <!-- /snippet -->

@@ -4,18 +4,19 @@ namespace Shop.WithoutKoto.Domain;
 /// <summary>The address a customer is known by.</summary>
 public sealed record Email
 {
-    /// <summary>The longest address the shop accepts.</summary>
-    public const int MaxLength = 150;
-
     public Email(string? address)
     {
         if (string.IsNullOrWhiteSpace(address)) throw new EmailIsRequiredException();
-        if (address.Length > MaxLength) throw new EmailIsTooLongException(MaxLength);
         if (!address.Contains('@')) throw new EmailIsMalformedException();
 
         Address = address.Trim().ToLowerInvariant();
     }
 
     public string Address { get; }
+
+    public string Domain => Address.Split('@')[^1];
+
+    /// <summary>The shop's own people write from the shop's domain.</summary>
+    public bool BelongsToStaff => Domain == "shop.example";
 }
 #endregion

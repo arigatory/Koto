@@ -42,7 +42,7 @@ What the sample leaves out on purpose: a database and message delivery. With EF 
 ## Shop.WithoutKoto — the same shop, by hand
 
 [`Shop.WithoutKoto`](Shop.WithoutKoto) implements the same behaviour with plain ASP.NET Core.
-[`Shop.Behaviour.Tests`](Shop.Behaviour.Tests/ShopBehaviour.cs) runs the same thirteen HTTP scenarios against
+[`Shop.Behaviour.Tests`](Shop.Behaviour.Tests/ShopBehaviour.cs) runs the same fifteen HTTP scenarios against
 both, so the comparison is between two programs that do the same thing.
 
 The two are close in size: about 200 lines with Koto, about 230 without (blank lines, comments, usings and

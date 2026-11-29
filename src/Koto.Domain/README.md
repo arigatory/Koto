@@ -101,17 +101,18 @@ The only way in is a factory that can refuse, so a value of this type is always 
 /// <summary>The address a customer is known by.</summary>
 public sealed record Email
 {
-    /// <summary>The longest address the shop accepts.</summary>
-    public const int MaxLength = 150;
-
     private Email(string address) => Address = address;
 
     public string Address { get; }
 
+    public string Domain => Address.Split('@')[^1];
+
+    /// <summary>The shop's own people write from the shop's domain.</summary>
+    public bool BelongsToStaff => Domain == "shop.example";
+
     public static Result<Email> Create(string? address)
     {
         if (string.IsNullOrWhiteSpace(address)) return new EmailIsRequired();
-        if (address.Length > MaxLength) return new EmailIsTooLong(MaxLength);
         if (!address.Contains('@')) return new EmailIsMalformed();
 
         return new Email(address.Trim().ToLowerInvariant());

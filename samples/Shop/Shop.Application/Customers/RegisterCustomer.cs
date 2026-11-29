@@ -30,7 +30,10 @@ public sealed class RegisterCustomerHandler(ICustomerRepository customers)
         if (await customers.IsRegisteredAsync(email.Value, ct))
             return new EmailAlreadyRegistered(email.Value.Address).ForField(nameof(command.Email));
 
-        var customer = Customer.Register(email.Value);
+        var registered = Customer.Register(email.Value);
+        if (registered.IsFailure) return registered.Errors.ForField(nameof(command.Email));
+
+        var customer = registered.Value;
         customers.Add(customer);
         return customer.Id.Value;
     }

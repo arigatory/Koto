@@ -16,8 +16,12 @@ public sealed class Customer : AggregateRoot<CustomerId>
 
     public Email Email { get; }
 
-    public static Customer Register(Email email)
+    public static Result<Customer> Register(Email email)
     {
+        #region snippet:staff-rule
+        if (email.BelongsToStaff) return new StaffCannotRegisterAsCustomers();
+        #endregion
+
         var customer = new Customer(CustomerId.New(), email);
         customer.AddDomainEvent(new CustomerRegisteredDomainEvent(customer.Id, email));
         return customer;

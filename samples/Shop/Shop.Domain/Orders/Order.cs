@@ -14,8 +14,10 @@ public sealed class Order : AggregateRoot<OrderId>
     /// <summary>An order holds at most this many lines.</summary>
     public const int MaxLines = 20;
 
+    #region snippet:cancellation-window
     /// <summary>A customer may cancel an order this long after placing it.</summary>
     public static readonly TimeSpan CancellationWindow = TimeSpan.FromMinutes(30);
+    #endregion
 
     private Order(OrderId id, CustomerId customerId, IReadOnlyList<OrderLine> lines, DateTimeOffset placedAt)
         : base(id)
@@ -44,6 +46,7 @@ public sealed class Order : AggregateRoot<OrderId>
         return order;
     }
 
+    #region snippet:cancel
     public Result Cancel(string reason, DateTimeOffset now)
     {
         if (IsCancelled) return new OrderAlreadyCancelled(Id);
@@ -55,5 +58,6 @@ public sealed class Order : AggregateRoot<OrderId>
     }
 
     private DateTimeOffset CancellableUntil => PlacedAt + CancellationWindow;
+    #endregion
     #endregion
 }

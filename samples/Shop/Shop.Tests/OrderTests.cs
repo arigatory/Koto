@@ -54,6 +54,7 @@ public class OrderTests
         order.Should().HaveRaised<OrderCancelledDomainEvent>().Which.Reason.Should().Be("Changed my mind");
     }
 
+    #region snippet:test-window
     [Fact]
     public void An_order_cannot_be_cancelled_once_the_window_has_closed()
     {
@@ -65,6 +66,7 @@ public class OrderTests
         order.IsCancelled.Should().BeFalse();
         order.Should().NotHaveRaised<OrderCancelledDomainEvent>();
     }
+    #endregion
 
     [Fact]
     public void An_order_cannot_be_cancelled_twice()

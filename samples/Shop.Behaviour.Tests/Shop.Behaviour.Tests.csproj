@@ -18,6 +18,11 @@
     <Using Include="Xunit" />
   </ItemGroup>
 
+  <!-- Answers shown in the documentation; a scenario compares each with what the shop really says. -->
+  <ItemGroup>
+    <None Update="Replies\*.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\Shop\Shop.Api\Shop.Api.csproj" />
     <ProjectReference Include="..\Shop.WithoutKoto\Shop.WithoutKoto.csproj" />

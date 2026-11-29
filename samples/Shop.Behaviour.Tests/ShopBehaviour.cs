@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
@@ -70,6 +71,17 @@ public abstract class ShopBehaviour<TApp> : IDisposable
         reply.Errors[0].Code.Should().Be("shop.email.already-registered");
         reply.Errors[0].Field.Should().Be("email");
         reply.Errors[0].Details.GetProperty("email").GetString().Should().Be("ann@example.com");
+    }
+
+    [Fact]
+    public async Task Staff_cannot_register_as_customers()
+    {
+        var reply = await Post("/customers", new { email = "kate@shop.example" });
+
+        reply.Status.Should().Be(HttpStatusCode.BadRequest);
+        reply.Errors.Should().ContainSingle();
+        reply.Errors[0].Code.Should().Be("shop.customer.staff-address");
+        reply.Errors[0].Field.Should().Be("email");
     }
 
     // ── Placing an order ───────────────────────────────────────────────────────
@@ -208,6 +220,24 @@ public abstract class ShopBehaviour<TApp> : IDisposable
 
         reply.Body.GetProperty("timestamp").GetDateTimeOffset().Should().Be(Noon);
         reply.Body.GetProperty("correlationId").GetString().Should().Be("trace-42");
+    }
+
+    // The documentation shows this very answer: Replies/late-cancellation.json is copied into it.
+    [Fact]
+    public async Task A_refusal_reaches_the_client_exactly_as_documented()
+    {
+        var order = await PlacedOrder();
+        _clock.Advance(TimeSpan.FromMinutes(31));
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"/orders/{order}/cancel") { Content = JsonContent.Create(new { reason = "Too late" }) };
+        request.Headers.Add("X-Correlation-Id", "trace-42");
+
+        var response = await _http.SendAsync(request);
+
+        response.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        var documented = await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "Replies", "late-cancellation.json"));
+        var actual = JsonNode.Parse(await response.Content.ReadAsStringAsync());
+        JsonNode.DeepEquals(actual, JsonNode.Parse(documented)).Should().BeTrue(
+            "the documented answer must be the real one, but the shop answered:\n{0}", actual);
     }
 
     // ── Helpers ────────────────────────────────────────────────────────────────

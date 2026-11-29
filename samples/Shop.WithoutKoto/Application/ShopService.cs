@@ -34,7 +34,17 @@ public sealed class ShopService(Customers customers, Orders orders, TimeProvider
         if (await customers.IsRegisteredAsync(email, ct))
             throw new EmailAlreadyRegisteredException(email.Address) { Field = "email" };
 
-        var customer = new Customer(email);
+        Customer customer;
+        try
+        {
+            customer = new Customer(email);
+        }
+        catch (ShopException broken)
+        {
+            broken.Field = "email";
+            throw;
+        }
+
         customers.Add(customer);
         return customer.Id;
     }

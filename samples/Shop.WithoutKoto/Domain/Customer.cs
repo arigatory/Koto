@@ -1,9 +1,16 @@
 namespace Shop.WithoutKoto.Domain;
 
 /// <summary>Someone who can place orders.</summary>
-public sealed class Customer(Email email)
+public sealed class Customer
 {
+    public Customer(Email email)
+    {
+        if (email.BelongsToStaff) throw new StaffCannotRegisterAsCustomersException();
+
+        Email = email;
+    }
+
     public Guid Id { get; } = Guid.NewGuid();
 
-    public Email Email { get; } = email;
+    public Email Email { get; }
 }

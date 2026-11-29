@@ -1,0 +1,14 @@
+{
+  "success": false,
+  "result": null,
+  "errors": [
+    {
+      "code": "shop.order.cancellation-window-closed",
+      "message": "It is too late to cancel this order.",
+      "field": null,
+      "details": { "closedAt": "2026-11-29T12:30:00+00:00" }
+    }
+  ],
+  "correlationId": "trace-42",
+  "timestamp": "2026-11-29T12:31:00+00:00"
+}

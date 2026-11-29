@@ -7,8 +7,8 @@ namespace Shop.Domain.Customers;
 public sealed record EmailIsRequired()
     : Error("shop.email.required", "An email address is required.");
 
-public sealed record EmailIsTooLong(int MaxLength)
-    : Error("shop.email.too-long", $"An email address can be at most {MaxLength} characters long.");
-
 public sealed record EmailIsMalformed()
     : Error("shop.email.malformed", "This does not look like an email address.");
+
+public sealed record StaffCannotRegisterAsCustomers()
+    : Error("shop.customer.staff-address", "A staff address cannot be used to register as a customer.");

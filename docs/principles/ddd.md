@@ -36,17 +36,18 @@ order.Items.Add(new OrderItem(...));
 ```csharp
 public sealed record Email
 {
-    /// <summary>The longest address the shop accepts.</summary>
-    public const int MaxLength = 150;
-
     private Email(string address) => Address = address;
 
     public string Address { get; }
 
+    public string Domain => Address.Split('@')[^1];
+
+    /// <summary>The shop's own people write from the shop's domain.</summary>
+    public bool BelongsToStaff => Domain == "shop.example";
+
     public static Result<Email> Create(string? address)
     {
         if (string.IsNullOrWhiteSpace(address)) return new EmailIsRequired();
-        if (address.Length > MaxLength) return new EmailIsTooLong(MaxLength);
         if (!address.Contains('@')) return new EmailIsMalformed();
 
         return new Email(address.Trim().ToLowerInvariant());
@@ -54,7 +55,9 @@ public sealed record Email
 }
 ```
 
-Число, которым пользуется правило, — именованная константа с `<summary>`, ошибка — своя запись с именем правила.
+То, что можно узнать из самого значения (`Domain`, `BelongsToStaff`), живёт в его типе — правило читается как фраза:
+`if (email.BelongsToStaff) return new StaffCannotRegisterAsCustomers();`. Число, которым пользуется правило, —
+именованная константа с `<summary>` (`Order.MaxLines`), ошибка — своя запись с именем правила.
 
 **2. ValueObject abstract base (когда нужна кастомная equality)**
 ```csharp

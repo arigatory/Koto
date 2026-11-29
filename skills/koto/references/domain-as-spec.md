@@ -106,7 +106,7 @@ public sealed record CancellationWindowClosed(DateTimeOffset ClosedAt)
 ```
 
 - One record per rule, named so that `return new <Name>(…)` reads as the reason: `OrderAlreadyCancelled`, not `InvalidState`.
-- Prefer a record of your own to the shared `Errors.General.*`: `EmailIsTooLong(MaxLength)` says more than `InvalidLength(1, 150)`.
+- Prefer a record of your own to the shared `Errors.General.*`: `OrderHasTooManyLines(MaxLines)` says more than `CollectionIsTooLarge(20, 21)`.
 - The properties are what the client needs to react: the limit, the time, the id. A typed id is sent as its value.
 - Code: `<context>.<entity>.<problem>`. End with `.not-found` for 404, include `.already-` for 409; anything else is 422 (400 when bound to a request field).
 - An error only a handler can detect (`OrderNotFound`, `EmailAlreadyRegistered`) is a record in the application project.
@@ -117,17 +117,18 @@ public sealed record CancellationWindowClosed(DateTimeOffset ClosedAt)
 /// <summary>The address a customer is known by.</summary>
 public sealed record Email
 {
-    /// <summary>The longest address the shop accepts.</summary>
-    public const int MaxLength = 150;
-
     private Email(string address) => Address = address;
 
     public string Address { get; }
 
+    public string Domain => Address.Split('@')[^1];
+
+    /// <summary>The shop's own people write from the shop's domain.</summary>
+    public bool BelongsToStaff => Domain == "shop.example";
+
     public static Result<Email> Create(string? address)
     {
         if (string.IsNullOrWhiteSpace(address)) return new EmailIsRequired();
-        if (address.Length > MaxLength) return new EmailIsTooLong(MaxLength);
         if (!address.Contains('@')) return new EmailIsMalformed();
 
         return new Email(address.Trim().ToLowerInvariant());
@@ -137,6 +138,8 @@ public sealed record Email
 
 A `sealed record` with a private constructor and `Create`. Derive from `ValueObject` only when equality is
 not "all properties are equal". Name the property after what it holds (`Address`), not `Value`.
+What can be told from the value alone lives on it (`Domain`, `BelongsToStaff`), so the rule that uses it
+reads as a sentence: `if (email.BelongsToStaff) return new StaffCannotRegisterAsCustomers();`.
 
 ## Where a rule lives
 

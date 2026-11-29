@@ -39,7 +39,7 @@ public sealed record EmailAlreadyRegistered(string Email)
 public static Result<Email> Create(string? address)
 {
     if (string.IsNullOrWhiteSpace(address)) return new EmailIsRequired();
-    if (address.Length > MaxLength) return new EmailIsTooLong(MaxLength);
+    if (!address.Contains('@')) return new EmailIsMalformed();
 
     return new Email(address.Trim().ToLowerInvariant());
 }
