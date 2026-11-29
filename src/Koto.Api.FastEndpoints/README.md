@@ -12,7 +12,7 @@ FastEndpoints integration for Koto DDD building blocks. Builds on **Koto.Api.Asp
 | `QueryEndpoint<TQuery, TResult>` | Dispatches a query → `Envelope<TResult>` |
 | `MappedCommandEndpoint<TRequest, TCommand[, TResult]>` | Maps an HTTP request DTO to a command via `ToCommand` — keeps server-derived fields out of the wire contract |
 | `MappedQueryEndpoint<TRequest, TQuery, TResult>` | Maps an HTTP request DTO to a query via `ToQuery` |
-| `UseKotoFastEndpoints()` / `MapKotoFastEndpoints()` | `UseFastEndpoints` with binding and validator failures rendered as the envelope, and parameterless commands/queries allowed as request models |
+| `UseKotoFastEndpoints()` / `MapKotoFastEndpoints()` | `UseFastEndpoints` with binding and validator failures rendered as the envelope, and commands/queries with nothing in the body (no properties, or route-only) accepted without one |
 | `ClaimsPrincipalExtensions.GetUserId()` | Reads the user id from the `NameIdentifier` claim (`TryGetUserId` for the no-throw path) |
 | `CorrelationIdMiddleware` / `ICorrelationIdAccessor` | Reads/generates `X-Correlation-ID`, echoes it in the response and in every envelope |
 | `GlobalExceptionHandler` | Unhandled exception → 500 envelope with `general.server.internal-error` |
@@ -87,7 +87,19 @@ public sealed class RebuildIndexEndpoint : CommandEndpoint<RebuildIndexCommand>
 }
 ```
 
-Endpoints whose request has properties are unchanged (a `POST` still needs `Content-Type: application/json`).
+The same holds when every property of the command comes from the route — there is still no body to send:
+
+```csharp
+public sealed record ApproveSignalCommand(Guid SignalId) : ICommand;
+
+public sealed class ApproveSignalEndpoint : CommandEndpoint<ApproveSignalCommand>
+{
+    public override void Configure() => Post("/signals/{signalId}/approve");   // POST with no body → 200 envelope
+}
+```
+
+An endpoint with at least one property that is not a route parameter (in every route of the endpoint) is
+unchanged: a `POST` still needs `Content-Type: application/json`.
 The content-type part is applied through `Config.Endpoints.Configurator`, which holds a single action: a host
 that assigns its own configurator replaces Koto's, so call `KotoFastEndpointsConfig.ApplyKotoDefaults(ep)`
 from it to keep both.
