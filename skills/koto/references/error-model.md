@@ -195,7 +195,7 @@ Nothing is removed; two analyzers arrive with the packages and report existing c
 1. `Result<Unit>` → `Result`; `AppResult<Unit>` → `AppResult`; `return Unit.Value;` → `return Result.Ok;` (domain) or `return AppResult.Ok;` (handler). `Result.Success()` → `Result.Ok`, `AppResult.Success()` → `AppResult.Ok`. `Unit` is removed.
 2. `ICommandHandler<TCommand>.HandleAsync` returns `Task<AppResult>`.
 3. `return x.Errors.Enrich();` → `return x.Errors;`; `return new SomeError(...).Enrich();` → `return new SomeError(...);`. `x.Errors.Enrich(e => e is X x ? new Fuller(x, …) : e.Enrich())` → `x.Errors.Enrich<X>(x => new Fuller(x, …))`. `new EnrichedError(e) { Field = "f" }` → `e.ForField("f")`; a bare `new EnrichedError(e)` → `EnrichedError.From(e)`. `ForField(...)` is unchanged.
-4. Event-sourced aggregates: `using Koto.Domain;` instead of `using Koto.EventSourcing.Marten;`; remove the `Koto.EventSourcing.Marten` reference from the domain project.
+4. Event-sourced aggregates: `using Koto.Domain;` instead of `using Koto.EventSourcing.Marten;`; remove the `Koto.EventSourcing.Marten` reference from the domain project. Since preview.7 `IEventSourcedRepository<,>` is in `Koto.Application` too: the application project drops that reference as well.
 5. Tests: `AggregateTestFixture` / `ShouldHaveRaisedEvent` / `IAggregateApply` are gone → call the aggregate, then `result.Should().BeFailureWith<TError>()` and `aggregate.Should().HaveRaised<TEvent>()`; `Given.History<T>(events)` for an event-sourced aggregate.
 6. `ServiceHttpClient.ReadResultAsync<Unit>` → `ReadResultAsync` (returns `Result`).
 7. A command declared as `ICommand<Result<T>>` or without a registered `IUnitOfWork` under `AddTransactionBehavior()` now stops the application at start.

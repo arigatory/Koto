@@ -13,7 +13,7 @@ dotnet add package Koto.EventSourcing.Marten
 | Type | Purpose |
 |---|---|
 | `MartenUnitOfWork` | `IUnitOfWork` over a Marten session: several aggregates and documents commit together |
-| `IEventSourcedRepository<TAgg, TId>` | Persistence contract for event-sourced aggregates |
+| `MartenEventSourcedRepository<TAgg, TId>` | Implements `IEventSourcedRepository<TAgg, TId>` — the port itself is in Koto.Application, so the application layer never references this package |
 | `MartenEventSourcedRepository<TAgg, TId>` | Marten-backed implementation |
 | `InlineProjection<TReadModel, TId>` | Base for inline single-stream projections |
 | `AsyncProjection<TReadModel, TId>` | Base for async daemon single-stream projections |

@@ -7,6 +7,16 @@
 
 ## История релизов
 
+- **v0.5.0-preview.7** — **исправления `Koto.Testing` и места порта**. Найдено при переводе RBG.
+  - `IEventSourcedRepository<,>` перенесён из `Koto.EventSourcing.Marten` в `Koto.Application` (как `IRepository`,
+    ADR-005): хендлер event-sourced агрегата заставлял слой приложения ссылаться на Marten, и
+    `Layers.ShouldNotReference(app, Layers.Infrastructure)` ложно падал на правильно написанных сервисах.
+  - `DomainMap` терял nullable у ссылочных типов: `Email? email` показывался как `Email email`. Теперь типы
+    читаются из nullable-аннотаций — у параметров, свойств событий и запросов, возвращаемых значений.
+  - Документация: Kafka-потребитель (`IntegrationEventConsumerBase<T>`) — адаптер Wolverine, его место в
+    инфраструктурном/хост-проекте, а не в сборке сценариев.
+  **Breaking:** `using Koto.EventSourcing.Marten;` → `using Koto.Application;` для `IEventSourcedRepository`.
+
 - **v0.5.0-preview.6** — **исправление: сервис с Marten и Wolverine не запускался**. Найдено при переводе RBG.
   Koto ставил Marten 9.58 (Weasel 9) рядом с WolverineFx 5.39 (Weasel 8); в одном процессе — `TypeLoadException`
   на `Weasel.Core.IAdvisoryLock`. Тесты Koto не поднимали оба пакета вместе и этого не видели.

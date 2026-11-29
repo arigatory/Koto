@@ -36,6 +36,15 @@ public class DomainMapTests
         Map.Should().Contain("- `CoinsDeposited(int Amount)`");
     }
 
+    // `Email? email` and `Email email` are different contracts: an optional value must stay visible in the map.
+    [Fact]
+    public void Keeps_nullable_reference_and_value_types_nullable()
+    {
+        Map.Should().Contain("- `ChangeNote(string? note, int? priority)` → `void`");
+        Map.Should().Contain("- `Tags(OrderId? after)` → `IReadOnlyList<string?>`");
+        Map.Should().Contain("- `OrderNoteChanged(OrderId OrderId, string? Note, int? Priority)`");
+    }
+
     [Fact]
     public void Lists_the_error_catalog_with_codes_and_detail_types()
     {

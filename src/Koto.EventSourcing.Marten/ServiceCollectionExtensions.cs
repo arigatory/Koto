@@ -1,4 +1,5 @@
 using JasperFx;
+using Koto.Application;
 using JasperFx.Events.Daemon;
 using Marten;
 using Microsoft.Extensions.DependencyInjection;

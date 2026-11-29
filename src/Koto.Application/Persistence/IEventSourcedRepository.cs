@@ -1,11 +1,11 @@
 using Koto.Domain;
 
-namespace Koto.EventSourcing.Marten;
+namespace Koto.Application;
 
 /// <summary>
-/// Persistence contract for event-sourced aggregate roots.
-/// Unlike EF Core repositories, <see cref="SaveAsync"/> is explicit because Marten
-/// does not use a shared Unit of Work / DbContext transaction.
+/// The port through which a handler loads and stores an event-sourced aggregate — the counterpart of
+/// <see cref="IRepository{TAgg,TId}"/> (ADR-005). It belongs to the application layer; the implementation lives
+/// in infrastructure (Koto.EventSourcing.Marten), so a handler never makes the application reference the store.
 /// </summary>
 public interface IEventSourcedRepository<TAgg, TId>
     where TAgg : EventSourcedAggregateRoot<TId>
@@ -26,7 +26,7 @@ public interface IEventSourcedRepository<TAgg, TId>
     /// <summary>
     /// Stages uncommitted events into the current session WITHOUT saving. Combine multiple
     /// aggregates and documents in one transaction, then commit via <c>IUnitOfWork.CommitAsync</c>
-    /// (see <see cref="MartenUnitOfWork"/>). Events are cleared only after the commit succeeds.
+    /// Events are cleared only after the commit succeeds.
     /// </summary>
     void Append(TAgg aggregate);
 }

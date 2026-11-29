@@ -108,6 +108,10 @@ public void Every_error_has_a_valid_and_unique_code() =>
   gets the full guarantee.
 - `Layers.ShouldNotReference(assembly, Layers.Infrastructure)` — no EF Core, Npgsql, Marten, Wolverine,
   Kafka, ASP.NET Core or HTTP client in the use cases. `Layers.Infrastructure` is a plain array: extend or trim it.
+  The ports a handler needs — `IRepository<,>`, `IEventSourcedRepository<,>`, `IUnitOfWork` — are in
+  `Koto.Application`, so a Koto service passes this check without exceptions. A Kafka consumer
+  (`IntegrationEventConsumerBase<T>`) is an adapter built on Wolverine: keep it in the infrastructure or host
+  project and let it call the use case, not in the use-case assembly.
 
 ## The domain map
 

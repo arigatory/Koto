@@ -12,6 +12,8 @@ public sealed record OrderAlreadyCancelled(OrderId OrderId)
 
 public sealed record OrderCancelledDomainEvent(OrderId OrderId, string Reason) : DomainEvent;
 
+public sealed record OrderNoteChanged(OrderId OrderId, string? Note, int? Priority) : DomainEvent;
+
 /// <summary>A state-based aggregate: plain C#, Koto.Domain and nothing else.</summary>
 public sealed class Order : AggregateRoot<OrderId>
 {
@@ -29,4 +31,14 @@ public sealed class Order : AggregateRoot<OrderId>
         AddDomainEvent(new OrderCancelledDomainEvent(Id, reason));
         return Result.Ok;
     }
+
+    public string? Note { get; private set; }
+
+    public void ChangeNote(string? note, int? priority)
+    {
+        Note = note;
+        AddDomainEvent(new OrderNoteChanged(Id, note, priority));
+    }
+
+    public IReadOnlyList<string?> Tags(OrderId? after) => [];
 }

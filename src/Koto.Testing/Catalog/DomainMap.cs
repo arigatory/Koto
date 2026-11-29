@@ -133,7 +133,7 @@ public static class DomainMap
 
             map.Append("Operations:\n\n");
             foreach (var operation in Operations(aggregate))
-                map.Append($"- `{Signature(operation)}` → `{Name(operation.ReturnType)}`\n");
+                map.Append($"- `{Signature(operation)}` → `{Returns(operation)}`\n");
         }
     }
 
@@ -151,7 +151,7 @@ public static class DomainMap
                 map.Append(" — ").Append(summary);
             map.Append('\n');
             foreach (var factory in Factories(valueObject))
-                map.Append($"  - `{Signature(factory)}` → `{Name(factory.ReturnType)}`\n");
+                map.Append($"  - `{Signature(factory)}` → `{Returns(factory)}`\n");
             foreach (var number in RuleNumbers(valueObject, docs))
                 map.Append("  - ").Append(number).Append('\n');
         }
@@ -268,14 +268,32 @@ public static class DomainMap
     // ── Rendering ──────────────────────────────────────────────────────────────
 
     private static string Signature(MethodInfo method) =>
-        $"{method.Name}({string.Join(", ", method.GetParameters().Select(parameter => $"{Name(parameter.ParameterType)} {parameter.Name}"))})";
+        $"{method.Name}({string.Join(", ", method.GetParameters().Select(parameter => $"{Name(Nullability.Create(parameter))} {parameter.Name}"))})";
+
+    private static string Returns(MethodInfo method) => Name(Nullability.Create(method.ReturnParameter));
+
+    // Nullable reference types are not part of System.Type; they are read from the compiler's annotations.
+    private static NullabilityInfoContext Nullability => new();
+
+    private static string Name(NullabilityInfo info)
+    {
+        if (info.ElementType is { } element)
+            return Name(element) + "[]";
+        if (Nullable.GetUnderlyingType(info.Type) is { } underlying)
+            return Name(underlying) + "?";
+
+        var name = info.GenericTypeArguments.Length > 0 && info.Type.IsGenericType
+            ? $"{info.Type.Name[..info.Type.Name.IndexOf('`', StringComparison.Ordinal)]}<{string.Join(", ", info.GenericTypeArguments.Select(Name))}>"
+            : Name(info.Type);
+        return info.ReadState == NullabilityState.Nullable && !info.Type.IsValueType ? name + "?" : name;
+    }
 
     // The data a record carries: its own public properties, in declaration order.
     private static string Data(Type type) =>
         string.Join(", ", type.GetProperties(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
             .Where(property => property.Name != "EqualityContract")
             .OrderBy(property => property.MetadataToken)
-            .Select(property => $"{Name(property.PropertyType)} {property.Name}"));
+            .Select(property => $"{Name(Nullability.Create(property))} {property.Name}"));
 
     private static Type Unwrapped(Type type)
     {

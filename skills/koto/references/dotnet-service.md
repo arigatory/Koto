@@ -10,7 +10,7 @@ Exact signatures can shift between minor releases (Koto is pre-1.0; the current 
 | Application layer (always) | `Koto.Application` — `ICommand`/`IQuery` + handlers, `ICqrsDispatcher`, behaviors, `AppResult` / `AppResult<T>`, `EnrichedError`, `Envelope<T>`, `IRepository`, `IUnitOfWork`, `PagedList<T>`, integration contracts |
 | Request validation | `Koto.Validation` — FluentValidation v12 extensions (`MustBeValueObject`, `MustBeValueObjectOrNull`, `MustBePresent`, `ListMustContainNumberOfItems`), `ValidationBehavior`, `AddValidationBehavior()`, `AddKotoValidation(asm)` |
 | State-based persistence | `Koto.Infrastructure.EFCore` — `KotoDbContext`, generic `Repository<TAgg,TId>`, `EfCoreUnitOfWork<TContext>`, strongly-typed-id conventions, `ToPagedListAsync`, Wolverine outbox wiring (`AddKotoEFCore<TContext>`) |
-| Event sourcing (storage) | `Koto.EventSourcing.Marten` — `IEventSourcedRepository<,>`, `MartenUnitOfWork`, projections (PostgreSQL/Marten 9). Infrastructure only: the aggregate base `EventSourcedAggregateRoot<TId>` is in `Koto.Domain` |
+| Event sourcing (storage) | `Koto.EventSourcing.Marten` — implements `IEventSourcedRepository<,>` (the port is in `Koto.Application`), `MartenUnitOfWork`, projections (PostgreSQL/Marten 9). Infrastructure only: the aggregate base `EventSourcedAggregateRoot<TId>` is in `Koto.Domain` |
 | HTTP API (FastEndpoints) | `Koto.Api.FastEndpoints` — `CommandEndpoint`/`QueryEndpoint`/`Mapped*`, `AddKotoApi`/`UseKotoApi`/`UseKotoFastEndpoints`, correlation, exception handler; pulls in `Koto.Api.AspNetCore` and `Koto.Validation` |
 | HTTP API (Minimal API / MVC, no FastEndpoints) | `Koto.Api.AspNetCore` — `AddKotoAspNetCore`, `ToHttpResult()` / `ToActionResult()` over `AppResult<T>` → `Envelope<T>`, `KotoApiOptions`, `EnrichmentGuard` |
 | Kafka messaging | `Koto.Messaging.Wolverine` — publishers/consumers, idempotency + correlation middleware |
@@ -39,7 +39,7 @@ Most packages put everything in the namespace equal to the package id; the excep
 | `Koto.Infrastructure.Http` | `ServiceHttpClient`, `RemoteError`, `HttpErrors`, `AddServiceHttpClient`, `AddServiceKey` |
 | `Koto.Messaging.Wolverine` · `.Consuming` · `.Publishing` | `UseKotoKafka`, `KotoWolverineOptions` · `IntegrationEventConsumerBase<T>`, `IntegrationCommandConsumerBase<T>`, `IProcessedMessageStore` · the Wolverine publisher/dispatcher |
 | `Koto.Messaging.Wolverine.Postgres` | `AddPostgresProcessedMessageStore` |
-| `Koto.EventSourcing.Marten` · `.Projections` | `IEventSourcedRepository<,>`, `MartenUnitOfWork`, `AddKotoMarten` · `InlineProjection<,>`, `AsyncProjection<,>` |
+| `Koto.EventSourcing.Marten` · `.Projections` | `MartenEventSourcedRepository<,>`, `MartenUnitOfWork`, `AddKotoMarten` · `InlineProjection<,>`, `AsyncProjection<,>` |
 | `Koto.Observability` | `AddKotoObservability` |
 | `Koto.Scheduling` | `ScheduledJobBase`, `BatchJobBase<TItem>`, `AddKotoScheduling` |
 | `Koto.Testing.Assertions` · `.Aggregates` · `.Architecture` · `.Catalog` · `.Fakes` | `Should()` for results and aggregates · `Given.History<T>` · `Layers` · `ErrorCatalog`, `DomainMap` · `FakeRepository<,>`, `FakeIntegrationEventPublisher` |
@@ -311,6 +311,7 @@ public async Task Refuses_an_unknown_order()
 - FastEndpoints endpoints are secure by default — call `AllowAnonymous()` explicitly on public endpoints.
 - `dotnet ef database update`: never use `--no-build` — a stale model triggers a false `PendingModelChangesWarning`.
 - Wolverine discovers handlers by NAME convention: classes ending in `Handler`/`Consumer`. A class named `FooTranslator` with a valid `HandleAsync` is silently ignored — name in-process event translators `*Handler`.
+- Where a Kafka consumer lives: `IntegrationEventConsumerBase<T>` is a Wolverine adapter — put it in the infrastructure/host project and call the use case from it; the use-case assembly stays free of Wolverine and passes `Layers.ShouldNotReference(…, Layers.Infrastructure)`.
 - Kafka consumer group: `UseKotoKafka` **requires an explicit consumer group** (0.4.0 breaking — there is no default). Contracts are schema-transparent (raw JSON by convention, no envelope).
 - Consumer retries: `UseKotoKafka` installs a default failure policy — inline retries 200ms/1s/3s, then scheduled 10s/30s/60s, then dead letter. Multi-topic races («prerequisite event not consumed yet») are routine: **throw** from the consumer to trigger a retry; a silent `return` loses data forever. Service-specific `opts.Policies.OnException<T>()` policies override the default. For dedup across restarts add `Koto.Messaging.Wolverine.Postgres` (`AddPostgresProcessedMessageStore`).
 - Service-to-service auth: `X-Service-Key` header + `ServiceKey` scheme; `AddServiceHttpClient` no longer needs a hand-written `ICorrelationIdAccessor`.
