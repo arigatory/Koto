@@ -1,0 +1,23 @@
+adr/ADR-028-result-analyzers.md
+  s_dd29e5ddaae7e7::t_35a7b06f9a2261 3,53-54
+PLAN.md
+  s_dd29e5ddaae7e7::t_35a7b06f9a2261 10
+CLAUDE.md
+  s_dd29e5ddaae7e7::t_35a7b06f9a2261 8-10
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "95cc3510e2d08931a80a8b694b0ada0d968b1417",
+  "prompts": {},
+  "sessions": {
+    "s_dd29e5ddaae7e7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6f5e616a-606a-48de-9593-3b4010c2a40b",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
