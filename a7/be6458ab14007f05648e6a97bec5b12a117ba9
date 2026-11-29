@@ -1,0 +1,56 @@
+PLAN.md
+  s_dd29e5ddaae7e7::t_201a198beb1b29 10-25
+src/Koto.Messaging.Wolverine.Postgres/Koto.Messaging.Wolverine.Postgres.csproj
+  s_dd29e5ddaae7e7::t_5d72ab3520ae72 21-22
+skills/koto/SKILL.md
+  s_dd29e5ddaae7e7::t_201a198beb1b29 15,22
+tests/Koto.Infrastructure.EFCore.Tests/EfCoreUnitOfWorkTests.cs
+  s_dd29e5ddaae7e7::t_3078807e4e503b 20,34
+CLAUDE.md
+  s_dd29e5ddaae7e7::t_201a198beb1b29 8
+tests/Koto.Messaging.Wolverine.Tests/WolverineOptionsExtensionsTests.cs
+  s_dd29e5ddaae7e7::t_f47eb6a41392e0 13-27
+src/Directory.Build.props
+  s_dd29e5ddaae7e7::t_201a198beb1b29 6,15
+tests/Koto.Infrastructure.EFCore.Tests/DomainEventOutboxFlowTests.cs
+  s_dd29e5ddaae7e7::t_fe9a598897d56d 58-73,136-149
+src/Koto.Infrastructure.EFCore/ServiceCollectionExtensions.cs
+  s_dd29e5ddaae7e7::t_c67f8fffc41b5a 31-38
+  s_dd29e5ddaae7e7::t_2064313dd149ff 6
+src/Koto.Infrastructure.EFCore/EfCoreUnitOfWork.cs
+  s_dd29e5ddaae7e7::t_2064313dd149ff 29,33-35,37,39,64
+src/Koto.Infrastructure.EFCore/Koto.Infrastructure.EFCore.csproj
+  s_dd29e5ddaae7e7::t_5d72ab3520ae72 17-20
+src/Koto.Messaging.Wolverine/WolverineOptionsExtensions.cs
+  s_dd29e5ddaae7e7::t_f47eb6a41392e0 15-19,29,124
+tests/Koto.EventSourcing.Marten.Tests/Koto.EventSourcing.Marten.Tests.csproj
+  s_dd29e5ddaae7e7::t_87acc39998b367 15,28-29
+tests/Koto.EventSourcing.Marten.Tests/MartenWithWolverineTests.cs
+  s_dd29e5ddaae7e7::t_87acc39998b367 1-56
+src/Koto.Messaging.Wolverine/Koto.Messaging.Wolverine.csproj
+  s_dd29e5ddaae7e7::t_5d72ab3520ae72 16-19
+docs/migrations/0.4-to-0.5.md
+  s_dd29e5ddaae7e7::t_201a198beb1b29 39-53,708
+src/Koto.EventSourcing.Marten/Koto.EventSourcing.Marten.csproj
+  s_dd29e5ddaae7e7::t_5d72ab3520ae72 16
+tests/Koto.Infrastructure.EFCore.Tests/Koto.Infrastructure.EFCore.Tests.csproj
+  s_dd29e5ddaae7e7::t_5d72ab3520ae72 18
+src/Koto.EventSourcing.Marten/README.md
+  s_dd29e5ddaae7e7::t_205f63f0a2852c 117
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a7be6458ab14007f05648e6a97bec5b12a117ba9",
+  "prompts": {},
+  "sessions": {
+    "s_dd29e5ddaae7e7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6f5e616a-606a-48de-9593-3b4010c2a40b",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
