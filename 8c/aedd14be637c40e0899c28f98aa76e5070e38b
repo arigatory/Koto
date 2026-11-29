@@ -1,0 +1,23 @@
+PLAN.md
+  s_dd29e5ddaae7e7::t_a0b42828eef92a 10-24
+skills/koto/references/dotnet-service.md
+  s_dd29e5ddaae7e7::t_a0b42828eef92a 196-197,309
+skills/koto/SKILL.md
+  s_dd29e5ddaae7e7::t_a0b42828eef92a 96-97
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8caedd14be637c40e0899c28f98aa76e5070e38b",
+  "prompts": {},
+  "sessions": {
+    "s_dd29e5ddaae7e7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6f5e616a-606a-48de-9593-3b4010c2a40b",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
