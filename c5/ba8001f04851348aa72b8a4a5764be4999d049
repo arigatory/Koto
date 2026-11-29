@@ -1,0 +1,45 @@
+src/Koto.Validation/KotoValidators.cs
+  s_dd29e5ddaae7e7::t_1af78071c1b502 101,110
+  s_dd29e5ddaae7e7::t_cb4abeedb8fbd0 84-97,111
+tests/Koto.Validation.Tests/KotoValidatorsTests.cs
+  s_dd29e5ddaae7e7::t_1af78071c1b502 299-307
+  s_dd29e5ddaae7e7::t_c77a33f587256e 262-298,308-309
+CLAUDE.md
+  s_dd29e5ddaae7e7::t_848390a8b10740 8,10
+PLAN.md
+  s_dd29e5ddaae7e7::t_12cda476897759 10-21
+README.md
+  s_dd29e5ddaae7e7::t_dcbbc606b7bce9 264
+docs/migrations/0.4-to-0.5.md
+  s_dd29e5ddaae7e7::t_0e16d1e46d4bb7 39-47,693
+samples/Shop.Behaviour.Tests/ShopBehaviour.cs
+  s_dd29e5ddaae7e7::t_ecaf7d94c5fd70 132-145
+samples/Shop.WithoutKoto/Application/ShopService.cs
+  s_dd29e5ddaae7e7::t_4164f003e8145a 56-57,65
+samples/Shop/Shop.Application/Orders/PlaceOrder.cs
+  s_dd29e5ddaae7e7::t_11f19ae5161c66 1,4,15-21
+skills/koto/SKILL.md
+  s_dd29e5ddaae7e7::t_f7deac0fb8c644 15,22,82
+skills/koto/references/dotnet-service.md
+  s_dd29e5ddaae7e7::t_3fe43406b6b9de 11,32
+src/Directory.Build.props
+  s_dd29e5ddaae7e7::t_9bb51a0e0cdf27 6,15
+src/Koto.Validation/README.md
+  s_dd29e5ddaae7e7::t_c1da2105e5e800 20,98-105
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c5ba8001f04851348aa72b8a4a5764be4999d049",
+  "prompts": {},
+  "sessions": {
+    "s_dd29e5ddaae7e7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6f5e616a-606a-48de-9593-3b4010c2a40b",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
