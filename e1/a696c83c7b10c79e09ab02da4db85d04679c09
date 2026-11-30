@@ -1,0 +1,23 @@
+docs/migrations/0.4-to-0.5.md
+  s_dd29e5ddaae7e7::t_d8db0a341b532d 7,22
+skills/koto/references/dotnet-service.md
+  s_dd29e5ddaae7e7::t_71f0d7340e0ddf 3,60
+skills/koto/references/error-model.md
+  s_dd29e5ddaae7e7::t_6b53fd39f822f3 1,185-190
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e1a696c83c7b10c79e09ab02da4db85d04679c09",
+  "prompts": {},
+  "sessions": {
+    "s_dd29e5ddaae7e7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6f5e616a-606a-48de-9593-3b4010c2a40b",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
