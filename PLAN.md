@@ -7,6 +7,13 @@
 
 ## История релизов
 
+- **v0.5.0-preview.9** — **исправление: хендлер Wolverine в сервисе на Marten уходил в error queue**. Найдено при
+  переводе RBG (Wallet: `MeetupCancelledConsumer`, `MeetupCompletedConsumer`). Исправление preview.6 покрыло только
+  EF Core: Marten регистрирует `IDocumentSession` фабрикой, и Wolverine 6 отказывался строить хендлер с
+  `IEventSourcedRepository<,>`. `AddKotoMarten` говорит Wolverine брать сессии Marten из области хендлера — у
+  репозитория и `IUnitOfWork` одна сессия. Тест: хендлер Wolverine с репозиторием и `IUnitOfWork` в хосте с Marten.
+  `Koto.EventSourcing.Marten` ссылается на WolverineFx. Ничего не ломает.
+
 - **v0.5.0-preview.8** — перенос PR #5 и #6 (через #7) на текущий `main`. Оба изменения найдены в проекте
   Repro. Не breaking.
   1. `Koto.Infrastructure.EFCore`: **`AddKotoEFCoreWithoutOutbox<TContext>()`** для сервиса без Wolverine. Раньше

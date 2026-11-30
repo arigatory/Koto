@@ -1,6 +1,6 @@
 # Building a .NET service with Koto
 
-Exact signatures can shift between minor releases (Koto is pre-1.0; the current line is **0.5.0-preview.8**) — before writing code against a package, skim its README (`src/<Package>/README.md` in the Koto repo, or the nuget.org package page). How to write the domain itself — rules, errors, value objects, tests — is in [domain-as-spec.md](domain-as-spec.md); the error model and the migration checklists are in [error-model.md](error-model.md). The whole recipe below exists as a compiled service: `samples/Shop` in the Koto repo.
+Exact signatures can shift between minor releases (Koto is pre-1.0; the current line is **0.5.0-preview.9**) — before writing code against a package, skim its README (`src/<Package>/README.md` in the Koto repo, or the nuget.org package page). How to write the domain itself — rules, errors, value objects, tests — is in [domain-as-spec.md](domain-as-spec.md); the error model and the migration checklists are in [error-model.md](error-model.md). The whole recipe below exists as a compiled service: `samples/Shop` in the Koto repo.
 
 ## Package selection
 
@@ -57,7 +57,7 @@ MyService.Api             → Koto.Api.FastEndpoints, FastEndpoints, Koto.Observ
 MyService.Tests           → Koto.Testing, xunit, AwesomeAssertions   (+ ProjectRef: Application)
 ```
 
-All Koto packages: `dotnet add package <Name> --prerelease` (0.5 is a preview line; keep one version across projects, e.g. `<PackageReference Include="Koto.Domain" Version="0.5.0-preview.8" />`). `net10.0`, nullable and implicit usings on.
+All Koto packages: `dotnet add package <Name> --prerelease` (0.5 is a preview line; keep one version across projects, e.g. `<PackageReference Include="Koto.Domain" Version="0.5.0-preview.9" />`). `net10.0`, nullable and implicit usings on.
 
 ### Domain
 

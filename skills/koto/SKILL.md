@@ -12,14 +12,14 @@ description: |
   Koto.Domain or Koto.Application.
 metadata:
   skill-version: "0.5.1"
-  koto-version: "0.5.0-preview.8"
+  koto-version: "0.5.0-preview.9"
 ---
 
 # Koto — building blocks for .NET services whose domain reads like the specification
 
 Koto is a suite of 14 NuGet packages (MIT, `net10.0`) by arigatory: aggregates, value objects, results instead of exceptions, CQRS handlers, EF Core/Marten persistence, Wolverine/Kafka messaging, FastEndpoints + ASP.NET Core API layers.
 
-**Version line: 0.5.0-preview.8.** Install with `--prerelease` (`dotnet add package Koto.Domain --prerelease`) and keep every Koto package on the same version. Pre-1.0: minor and preview bumps carry breaking changes — read `docs/migrations/0.4-to-0.5.md` in the Koto repo before upgrading. This skill describes **0.5.0-preview.8**.
+**Version line: 0.5.0-preview.9.** Install with `--prerelease` (`dotnet add package Koto.Domain --prerelease`) and keep every Koto package on the same version. Pre-1.0: minor and preview bumps carry breaking changes — read `docs/migrations/0.4-to-0.5.md` in the Koto repo before upgrading. This skill describes **0.5.0-preview.9**.
 
 Sources of truth, in priority order:
 1. The sample service `samples/Shop` in the Koto repo (github.com/arigatory/Koto) — compiled and tested on every commit. When in doubt, write it the way the sample does.

@@ -2,6 +2,7 @@ using JasperFx;
 using Koto.Application;
 using JasperFx.Events.Daemon;
 using Marten;
+using Wolverine;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Koto.EventSourcing.Marten;
@@ -41,6 +42,15 @@ public static class ServiceCollectionExtensions
         // TryAdd: the consuming application's own implementation wins.
         Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions
             .TryAddScoped<Koto.Application.IUnitOfWork, MartenUnitOfWork>(services);
+
+        // Marten registers its sessions with factories, which Wolverine 6 refuses to build in generated handler
+        // code. Resolving them from the handler's scope also gives the repository and the unit of work one
+        // session, so what a handler appends is what it commits. Harmless when the service runs no Wolverine.
+        services.ConfigureWolverine(opts =>
+        {
+            opts.CodeGeneration.AlwaysUseServiceLocationFor<IDocumentSession>();
+            opts.CodeGeneration.AlwaysUseServiceLocationFor<IQuerySession>();
+        });
 
         return services;
     }

@@ -14,6 +14,8 @@
 
   <ItemGroup>
     <PackageReference Include="Marten" Version="9.64.0" />
+    <!-- Only to tell Wolverine how to give a handler Marten's session (see AddKotoMarten); the same version as Koto.Messaging.Wolverine. -->
+    <PackageReference Include="WolverineFx" Version="6.66.1" />
   </ItemGroup>
 
   <ItemGroup>
