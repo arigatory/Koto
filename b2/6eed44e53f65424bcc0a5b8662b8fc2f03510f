@@ -1,0 +1,27 @@
+src/Koto.Api.FastEndpoints/README.md
+  s_dd29e5ddaae7e7::t_a0b42828eef92a 15,90-102
+adr/ADR-008-fastendpoints-api-layer.md
+  s_dd29e5ddaae7e7::t_a0b42828eef92a 183-187
+tests/Koto.Api.FastEndpoints.Tests/EnvelopeEndpointTests.cs
+  s_dd29e5ddaae7e7::t_4bb4a6c8a930f2 71-92,225-235,237-247
+  s_dd29e5ddaae7e7::t_9ac60d314eb213 236
+  s_dd29e5ddaae7e7::t_42c8927bfbf92d 248
+src/Koto.Api.FastEndpoints/KotoFastEndpointsConfig.cs
+  s_dd29e5ddaae7e7::t_ba4bda196e7831 15,66-68,89,93-120
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b26eed44e53f65424bcc0a5b8662b8fc2f03510f",
+  "prompts": {},
+  "sessions": {
+    "s_dd29e5ddaae7e7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6f5e616a-606a-48de-9593-3b4010c2a40b",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
