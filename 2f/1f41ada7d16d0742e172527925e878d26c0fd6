@@ -1,0 +1,41 @@
+docs/migrations/0.4-to-0.5.md
+  s_dd29e5ddaae7e7::t_955036ed3c5f50 7,22,39-47,75,735
+PLAN.md
+  s_dd29e5ddaae7e7::t_955036ed3c5f50 10-16
+src/Directory.Build.props
+  s_dd29e5ddaae7e7::t_955036ed3c5f50 6,15
+README.md
+  s_dd29e5ddaae7e7::t_955036ed3c5f50 522
+src/Koto.EventSourcing.Marten/ServiceCollectionExtensions.cs
+  s_dd29e5ddaae7e7::t_e54f287b4c695b 5,46-53
+  s_dd29e5ddaae7e7::t_b923f23b9d7c38 54
+CLAUDE.md
+  s_dd29e5ddaae7e7::t_955036ed3c5f50 8
+src/Koto.EventSourcing.Marten/Koto.EventSourcing.Marten.csproj
+  s_dd29e5ddaae7e7::t_e54f287b4c695b 17-18
+tests/Koto.EventSourcing.Marten.Tests/MartenWithWolverineTests.cs
+  s_dd29e5ddaae7e7::t_d12379b117ce1e 11-28,46-50,62-73
+  s_dd29e5ddaae7e7::t_88402dc6a28164 74
+skills/koto/SKILL.md
+  s_dd29e5ddaae7e7::t_955036ed3c5f50 15,22
+skills/koto/references/error-model.md
+  s_dd29e5ddaae7e7::t_955036ed3c5f50 1,185,191
+skills/koto/references/dotnet-service.md
+  s_dd29e5ddaae7e7::t_955036ed3c5f50 3,60
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2f1f41ada7d16d0742e172527925e878d26c0fd6",
+  "prompts": {},
+  "sessions": {
+    "s_dd29e5ddaae7e7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6f5e616a-606a-48de-9593-3b4010c2a40b",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
