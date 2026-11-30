@@ -3,7 +3,7 @@
   <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
 
   <PropertyGroup>
-    <Version>0.5.0-preview.7</Version>
+    <Version>0.5.0-preview.8</Version>
     <Authors>Ivan Panchenko</Authors>
     <Company>Ivan Panchenko</Company>
     <Copyright>Copyright © 2026 Ivan Panchenko</Copyright>
@@ -12,7 +12,7 @@
     <RepositoryUrl>https://github.com/arigatory/Koto</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageTags>ddd;cqrs;domain;microservices;dotnet</PackageTags>
-    <PackageReleaseNotes>0.5.0-preview.7 — IEventSourcedRepository moved to Koto.Application (the application layer no longer references Marten; Layers.ShouldNotReference stopped failing on correct services); DomainMap keeps nullable reference types (Email? instead of Email). Breaking: using Koto.Application for IEventSourcedRepository. Since preview.6: WolverineFx 6.66.1 and Marten 9.64.0 on one Weasel. Migration guide: https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md</PackageReleaseNotes>
+    <PackageReleaseNotes>0.5.0-preview.8 — AddKotoEFCoreWithoutOutbox registers EF Core for a service without Wolverine in one call; a FastEndpoints command whose properties all come from the route needs no body. Nothing breaks. Since preview.7: IEventSourcedRepository in Koto.Application, WolverineFx 6 and Marten 9.64. Migration guide: https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md</PackageReleaseNotes>
 
     <!-- XML docs for IntelliSense -->
     <GenerateDocumentationFile>true</GenerateDocumentationFile>

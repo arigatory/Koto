@@ -519,7 +519,7 @@ instead of guessing from memory of other libraries.
 
 ```bash
 npx skills add arigatory/Koto --skill koto                      # add -g for all projects
-npx skills add arigatory/Koto@v0.5.0-preview.7 --skill koto     # pin the skill to the version you compile against
+npx skills add arigatory/Koto@v0.5.0-preview.8 --skill koto     # pin the skill to the version you compile against
 ```
 
 Or clone the repository and link the folder, so the skill follows the checkout:
