@@ -1,4 +1,4 @@
-# Errors, results and the envelope (Koto 0.5.0-preview.4)
+# Errors, results and the envelope (Koto 0.5.0-preview.7)
 
 One failure travels as a value from the aggregate to the client. Three layers, one shape on the wire.
 
@@ -181,6 +181,12 @@ appResult.Should().HaveErrorForField("email");   // case-insensitive: the handle
 ## Migration
 
 Full guide with before/after code: `docs/migrations/0.4-to-0.5.md` in the Koto repo.
+
+### From 0.5.0-preview.4 to preview.7
+
+1. A required value that is not a value object (a list of lines): `RuleFor(x => x.Lines).MustBePresent()` — a missing one is `general.value.is-required`. `ListMustContainNumberOfItems` no longer throws on `null` (preview.5).
+2. A service that references WolverineFx itself moves to 6.x; Koto brings `WolverineFx.RuntimeCompilation`. `WolverineOptionsExtensions.ContractJson` is a method (preview.6).
+3. `IEventSourcedRepository<,>` is in `Koto.Application`: `using Koto.Application;`, and the application project drops `Koto.EventSourcing.Marten` (preview.7).
 
 ### From 0.5.0-preview.3 to preview.4
 
