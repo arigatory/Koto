@@ -21,7 +21,8 @@ public enum EnrichmentGuardMode
 /// HTTP-layer options: the coarse error → status classifier and the enrichment guard mode.
 /// The status is a class for infrastructure (retries, auth flows, alerting), not a second error code:
 /// exact code → custom rules → <c>*.not-found</c> 404 → <c>*.already-*</c> / <c>*.conflict</c> 409 →
-/// <c>*.unauthorized</c> 401 → <c>*.forbidden</c> 403 → <c>general.*</c> / <c>validation.*</c> / field-bound 400
+/// <c>*.unauthorized</c> 401 → <c>*.forbidden</c> 403 → <c>*.rate-limited</c> 429 → <c>*.upstream-unavailable</c> 503 →
+/// <c>*.upstream-timeout</c> 504 → <c>*.upstream-failed</c> 502 → <c>general.*</c> / <c>validation.*</c> / field-bound 400
 /// → <see cref="FallbackStatusCode"/> (422). For several errors the first one decides.
 /// </summary>
 public sealed class KotoApiOptions
@@ -102,6 +103,10 @@ public sealed class KotoApiOptions
         if (code.Contains(".already-", StringComparison.Ordinal) || code.EndsWith(".conflict", StringComparison.Ordinal)) return StatusCodes.Status409Conflict;
         if (code.EndsWith(".unauthorized", StringComparison.Ordinal)) return StatusCodes.Status401Unauthorized;
         if (code.EndsWith(".forbidden", StringComparison.Ordinal)) return StatusCodes.Status403Forbidden;
+        if (code.EndsWith(".rate-limited", StringComparison.Ordinal)) return StatusCodes.Status429TooManyRequests;
+        if (code.EndsWith(".upstream-unavailable", StringComparison.Ordinal)) return StatusCodes.Status503ServiceUnavailable;
+        if (code.EndsWith(".upstream-timeout", StringComparison.Ordinal)) return StatusCodes.Status504GatewayTimeout;
+        if (code.EndsWith(".upstream-failed", StringComparison.Ordinal)) return StatusCodes.Status502BadGateway;
         if (code.StartsWith("general.", StringComparison.Ordinal)
             || code.StartsWith("validation.", StringComparison.Ordinal)
             || error is EnrichedError { Field: not null })

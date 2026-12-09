@@ -155,3 +155,13 @@ services.AddServiceHttpClient<IPaymentService, PaymentServiceHttpClient>(
 
 5. **Смена лицензии/устаревание resilience-зависимости**  
    *Меры:* Зависимость изолирована в `Koto.Infrastructure.Http`; `Microsoft.Extensions.Http.Resilience` — официальный пакет Microsoft (MIT). Замена pipeline затрагивает только этот пакет.
+
+---
+
+## Ревизия 2026-12-10 (см. ADR-032)
+
+Повторяются только безопасные методы (GET, HEAD, OPTIONS, TRACE); POST, PUT, PATCH и DELETE — только с заголовком
+`Idempotency-Key` (`request.WithIdempotencyKey(key)`). Тайм-ауты по умолчанию: попытка 3 с, весь вызов 10 с.
+`ReadResultAsync` принимает вызов в полёте (`Task<HttpResponseMessage>`), и транспортные сбои становятся результатом.
+Сбои зависимости получили коды `general.remote.upstream-unavailable` / `-timeout` / `-failed` / `rate-limited`
+(503/504/502/429 у вызывающего); `ServerUnexpected` и `HttpFailure` удалены.

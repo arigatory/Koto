@@ -1,6 +1,8 @@
 using Koto.Application;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Http.Resilience;
+using Polly;
 
 namespace Koto.Infrastructure.Http;
 
@@ -9,7 +11,9 @@ public static class ServiceCollectionExtensions
 {
     /// <summary>
     /// Registers a typed HTTP client with standard resilience (retry, circuit breaker, timeout)
-    /// and optional correlation ID propagation.
+    /// and optional correlation ID propagation. Defaults: attempt timeout 3 s, total timeout 10 s,
+    /// 3 retries from 200 ms with exponential back-off; POST, PUT, PATCH and DELETE are retried only when
+    /// the request carries an <see cref="IdempotencyKey"/>. Adjust with <see cref="ServiceHttpClientOptions.Resilience"/>.
     /// </summary>
     /// <typeparam name="TInterface">The application-layer service interface.</typeparam>
     /// <typeparam name="TImplementation">The HTTP client implementation.</typeparam>
@@ -56,10 +60,28 @@ public static class ServiceCollectionExtensions
                 () => new ServiceKeyHandler(options.ApiKeyHeaderName, options.ApiKey));
         }
 
-        httpClientBuilder.AddStandardResilienceHandler();
+        httpClientBuilder.AddStandardResilienceHandler(resilience =>
+        {
+            ApplyDefaults(resilience);
+            options.Resilience?.Invoke(resilience);
+        });
 
         services.AddScoped<TInterface>(sp => sp.GetRequiredService<TImplementation>());
 
         return services;
+    }
+
+    private static void ApplyDefaults(HttpStandardResilienceOptions resilience)
+    {
+        // A dependency that hangs must not hold the caller (and its open transaction) for long.
+        resilience.AttemptTimeout.Timeout = TimeSpan.FromSeconds(3);
+        resilience.TotalRequestTimeout.Timeout = TimeSpan.FromSeconds(10);
+        resilience.Retry.Delay = TimeSpan.FromMilliseconds(200);
+
+        // Repeating a POST (PUT, PATCH, DELETE) the server may already have applied can charge twice: only an idempotency key makes it safe.
+        var isTransient = resilience.Retry.ShouldHandle;
+        resilience.Retry.ShouldHandle = async args =>
+            await isTransient(args).ConfigureAwait(false)
+            && IdempotencyKey.IsRepeatable(args.Outcome.Result?.RequestMessage ?? args.Context.GetRequestMessage());
     }
 }
