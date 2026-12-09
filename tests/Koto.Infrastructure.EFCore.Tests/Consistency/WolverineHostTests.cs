@@ -92,7 +92,6 @@ public sealed class WolverineHostTests : IAsyncLifetime
                 opts.PersistMessagesWithPostgresql(_postgres.GetConnectionString());
                 opts.Policies.UseDurableOutboxOnAllSendingEndpoints();
                 opts.UseEntityFrameworkCoreTransactions();
-                opts.PublishDomainEventsFromEntityFrameworkCore<IHasDomainEvents, IDomainEvent>(e => e.DomainEvents);
                 // runtime I4: Wolverine's standard policy refused to start next to AddKotoEFCore.
                 opts.Policies.AutoApplyTransactions();
             })

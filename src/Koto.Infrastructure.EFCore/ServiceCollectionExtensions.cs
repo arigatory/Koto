@@ -30,8 +30,9 @@ public static class ServiceCollectionExtensions
         // The repositories and the unit of work of one handler must share one context instance: Wolverine resolves
         // it from the handler's scope instead of building its own in generated code.
         services.ConfigureWolverine(opts => opts.CodeGeneration.AlwaysUseServiceLocationFor<TContext>());
-        // Lets a save inside a Wolverine handler clear the events Wolverine has just scraped (KotoDbContext refuses
-        // to drop events nobody took).
+        // A Wolverine handler whose transaction Wolverine commits (AutoApplyTransactions) publishes the aggregates'
+        // domain events through its outbox before the save; KotoDbContext refuses to drop events nobody took.
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IDomainEventScraper, KotoDomainEventScraper>());
         // Default unit of work: commits publish domain events through the Wolverine outbox.
         // TryAdd — a hand-written IUnitOfWork registered by the consumer wins.
         services.TryAddScoped<IUnitOfWork, EfCoreUnitOfWork<TContext>>();

@@ -33,6 +33,9 @@ public abstract class KotoDbContext : DbContext
     /// </summary>
     internal void DomainEventsTaken() => _domainEventsTaken = true;
 
+    /// <summary>Whether the unit of work has taken the pending events for the save in progress.</summary>
+    internal bool DomainEventsAreTaken => _domainEventsTaken;
+
     /// <inheritdoc/>
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
@@ -77,16 +80,25 @@ public abstract class KotoDbContext : DbContext
             .ToList();
         if (holders.Count > 0 && !_domainEventsTaken)
         {
-            var events = holders.SelectMany(h => h.DomainEvents).Select(e => e.GetType().Name).Distinct();
-            throw new InvalidOperationException(
-                $"Koto: the tracked aggregates hold domain events ({string.Join(", ", events)}) that nobody has published, and " +
-                "SaveChanges would lose them. Commit through IUnitOfWork.CommitAsync() (the command pipeline does it for you): " +
-                "it saves and publishes them through the outbox in one transaction.");
+            // A Wolverine handler whose transaction Wolverine commits: Koto's scraper takes the events at that commit.
+            if (Database.CurrentTransaction is null || !KotoDomainEventScraper.IsRegistered(ApplicationServices()))
+            {
+                var events = holders.SelectMany(h => h.DomainEvents).Select(e => e.GetType().Name).Distinct();
+                throw new InvalidOperationException(
+                    $"Koto: the tracked aggregates hold domain events ({string.Join(", ", events)}) that nobody has published, and " +
+                    "SaveChanges would lose them. Commit through IUnitOfWork.CommitAsync() (the command pipeline does it for you): " +
+                    "it saves and publishes them through the outbox in one transaction.");
+            }
+
+            holders = [];
         }
 
         AggregateVersions.Stamp(entries);
         return holders;
     }
+
+    private IServiceProvider? ApplicationServices() =>
+        this.GetService<IDbContextOptions>().FindExtension<CoreOptionsExtension>()?.ApplicationServiceProvider;
 
     private static void ClearEvents(List<IHasDomainEvents> holders)
     {

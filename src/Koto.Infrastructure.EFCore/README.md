@@ -115,7 +115,9 @@ If there are events and no Wolverine outbox (`IDbContextOutbox`) is registered, 
 saving and dropping them silently — configure Wolverine or register your own `IUnitOfWork` that dispatches them.
 
 A direct `dbContext.SaveChangesAsync()` with pending domain events throws for the same reason: commit through
-`IUnitOfWork`, in a Wolverine handler too: the unit of work is the only road for domain events (ADR-030).
+`IUnitOfWork`. A Wolverine handler under `AutoApplyTransactions()` / `[Transactional]` needs nothing extra: before
+Wolverine saves, Koto puts the aggregates' events into the handler's outbox (`AddKotoEFCore` registers it). Events
+already committed through `IUnitOfWork` are gone from the aggregates, so each is delivered once (ADR-030).
 
 The unit of work holds no connection while the handler runs: `BeginTransactionAsync` opens the unit of work, not a
 database transaction, and `CommitAsync` writes everything in one short transaction. Raw SQL a handler runs itself
