@@ -80,6 +80,8 @@ probe-b M5, M7).
 | `Layers.DomainShouldNotReadTheClock(domain, alsoAllowed…)` | Ни `DateTime.Now/UtcNow/Today`, `DateTimeOffset.Now/UtcNow`, `TimeProvider.System`, `Random`, ни `Guid.NewGuid`/`CreateVersion7` вне строго типизированного id. Читаются все методы доменной сборки и то, что они вызывают в `Koto.Domain` |
 | `Scenario` | Шаги-команды и запросы через `ICqrsDispatcher` (scope на шаг), исход проверяется на месте; при расхождении тест падает со всей историей шагов |
 
+- **`X.Create(…).Value` сразу после вызова.** Отказы такой операции не считаются ответами хендлера: на отказе
+  `.Value` бросает, а не отвечает (так хендлер Shop полагается на валидатор; KOTO005 требует для этого `#pragma` с причиной).
 - **Ответы команды.** Валидатор разбирается по конструктору: `RuleFor(c => c.Email)` в IL — `ldtoken get_Email`
   (дерево выражения), это поле; `MustBeValueObject(Email.Create)` — `ldftn Email.Create`, это отказы фабрики с полем;
   правила `Koto.Validation` прослеживаются внутри своей сборки (`MustBeValueObject` → `ValueIsRequired`,
@@ -90,11 +92,11 @@ probe-b M5, M7).
 - **HTTP-статус** — правила `KotoApiOptions.StatusCodeFor` по умолчанию, повторённые в `Koto.Testing`
   (`Inspection/HttpStatus`), чтобы тестовый проект не тянул ASP.NET Core. Тест в `Koto.Testing.Tests` сверяет обе
   реализации. Пользовательские `KotoApiOptions.Map(...)` карта не видит — это записано в её шапке.
-- **Новые id в домене.** `Guid.NewGuid()` разрешён внутри типа, производного от `StronglyTypedId<>`: это место,
-  где рождается идентичность (`OrderId.New()`). Всё остальное получает значения параметрами.
-- **`Koto.Domain` прослеживается**, потому что базовые классы домена — часть домена потребителя. Сейчас
-  `DomainEvent` сам вызывает `Guid.NewGuid()` и `DateTimeOffset.UtcNow`; это исправляет поток app-api-domain
-  (ADR-034). До слияния проверка на Shop падает **только** по этой причине и помечена `Skip`.
+- **Новые id в домене.** `Guid.NewGuid()` разрешён там, где рождается идентичность: внутри типа, производного от
+  `StronglyTypedId<>` (`OrderId.New()`), и в `EventId` доменного события (ADR-034: `DomainEvent` создаёт его лениво,
+  при первом чтении). Всё остальное получает значения параметрами.
+- **`Koto.Domain` прослеживается**, потому что базовые классы домена — часть домена потребителя. До ADR-034
+  `DomainEvent` читал часы в конструкторе; после него проверка проходит на Shop без исключений.
 - **`BeSuccess().Which`** — значение `Result<T>`/`AppResult<T>` (у результатов без значения `BeSuccess()` прежний).
   `BeFailureWith<T>`, если `T` есть среди ошибок, но не первой, подсказывает `HaveError<T>()`.
 

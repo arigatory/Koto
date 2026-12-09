@@ -252,10 +252,21 @@ internal sealed class Behavior
     {
         // nameof(command.Email) compiles to the string loaded just before the call.
         string? justLoaded = null;
+        // `X.Create(…).Value` straight after the call: on a refusal it throws, it does not answer — drop the group.
+        Group? justCalled = null;
         foreach (var instruction in MethodBodies.Read(MethodBodies.Body(method)))
         {
             var loaded = justLoaded;
             justLoaded = instruction.OpCode == OpCodes.Ldstr ? instruction.Text : null;
+            var called = justCalled;
+            justCalled = null;
+            if (called is not null && instruction is { Invokes: true, Member: MethodInfo { Name: "get_Value" } value }
+                && value.DeclaringType is { IsGenericType: true } result && result.GetGenericTypeDefinition() == typeof(Result<>))
+            {
+                trail.Groups.Remove(called);
+                continue;
+            }
+
             if (!instruction.Invokes)
                 continue;
 
@@ -285,7 +296,9 @@ internal sealed class Behavior
             {
                 var facts = Of(target);
                 trail.Calls.Add(NameOf(target));
+                var groups = trail.Groups.Count;
                 trail.Add(NameOf(target), facts.Refusals);
+                justCalled = trail.Groups.Count > groups ? trail.Groups[^1] : null;
                 trail.Events.AddRange(facts.Events);
                 continue;
             }

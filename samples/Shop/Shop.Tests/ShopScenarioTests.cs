@@ -24,12 +24,14 @@ public class ShopScenarioTests
     public ShopScenarioTests()
     {
         var useCases = typeof(PlaceOrderHandler).Assembly;
+        // The wiring of Shop.Api: validation before the transaction, storage in memory behind a real unit of work.
         var services = new ServiceCollection()
-            .AddSingleton<ICustomerRepository, FakeCustomers>()
-            .AddSingleton<IOrderRepository, FakeOrders>()
-            .AddSingleton<TimeProvider>(_clock)
-            .AddKotoApplication(behaviors => behaviors.AddValidationBehavior(), useCases)
-            .AddKotoValidation(useCases);
+            .AddKotoApplication(behaviors => behaviors.AddValidationBehavior().AddTransactionBehavior(), useCases)
+            .AddKotoValidation(useCases)
+            .AddKotoInMemoryPersistence()
+            .AddScoped<ICustomerRepository, Customers>()
+            .AddScoped<IOrderRepository, Orders>()
+            .AddSingleton<TimeProvider>(_clock);
         _shop = new Scenario(services.BuildServiceProvider());
     }
 
@@ -73,9 +75,10 @@ public class ShopScenarioTests
         await _shop.Fails(new RegisterCustomerCommand(null!), "general.value.is-required");
     }
 
-    private sealed class FakeOrders : FakeRepository<Order, OrderId>, IOrderRepository;
+    private sealed class Orders(InMemoryUnitOfWork unitOfWork) : InMemoryRepository<Order, OrderId>(unitOfWork), IOrderRepository;
 
-    private sealed class FakeCustomers : FakeRepository<Customer, CustomerId>, ICustomerRepository
+    private sealed class Customers(InMemoryUnitOfWork unitOfWork)
+        : InMemoryRepository<Customer, CustomerId>(unitOfWork), ICustomerRepository
     {
         public Task<bool> IsRegisteredAsync(Email email, CancellationToken ct = default) =>
             Task.FromResult(All.Any(customer => customer.Email == email));

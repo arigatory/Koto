@@ -135,8 +135,8 @@ public static class Layers
     /// <summary>
     /// Asserts that the domain never asks for the time or makes up a value it should be given: no
     /// <c>DateTime.Now</c> / <c>UtcNow</c> / <c>Today</c>, <c>DateTimeOffset.Now</c> / <c>UtcNow</c>,
-    /// <c>TimeProvider.System</c>, <c>Random</c>, and no <c>Guid.NewGuid()</c> outside a strongly-typed id (an id type is
-    /// where a new identity is made: <c>OrderId.New()</c>). The time comes in as a parameter, <c>DateTimeOffset now</c>,
+    /// <c>TimeProvider.System</c>, <c>Random</c>, and no <c>Guid.NewGuid()</c> outside the places where an identity is made:
+    /// a strongly-typed id (<c>OrderId.New()</c>) and the <c>EventId</c> of a domain event. The time comes in as a parameter, <c>DateTimeOffset now</c>,
     /// so a rule can be tested at any moment and replayed with the same outcome.
     /// <para>
     /// Every method of <paramref name="domain"/> is read — lambdas, <c>async</c> methods and constructors included —
@@ -166,7 +166,7 @@ public static class Layers
                     if (!instruction.Invokes || instruction.Member is not MethodBase target)
                         continue;
 
-                    if (ClockRead(target, place.Type) is { } read)
+                    if (ClockRead(target, method) is { } read)
                     {
                         found[$"{place.Name} reads {read}"] = place.Type.FullName!;
                     }
@@ -190,8 +190,9 @@ public static class Layers
             "Layers.DomainShouldNotReadTheClock(assembly, \"" + found.Values.First() + "\").");
     }
 
-    // DateTime.UtcNow and friends; Guid.NewGuid() is fine inside a strongly-typed id.
-    private static string? ClockRead(MethodBase target, Type? caller)
+    // DateTime.UtcNow and friends; Guid.NewGuid() is fine where an identity is made: inside a strongly-typed id, and
+    // in the EventId of a domain event (DomainEvent creates it on first read).
+    private static string? ClockRead(MethodBase target, MethodBase caller)
     {
         var owner = target.DeclaringType;
         if (owner == typeof(DateTime) && target.Name is "get_Now" or "get_UtcNow" or "get_Today")
@@ -202,13 +203,19 @@ public static class Layers
             return "TimeProvider.System";
         if (owner == typeof(Random) && (target.Name == "get_Shared" || target is ConstructorInfo))
             return "Random";
-        if (owner == typeof(Guid) && target.Name is "NewGuid" or "CreateVersion7" && !IsIdType(caller))
+        if (owner == typeof(Guid) && target.Name is "NewGuid" or "CreateVersion7" && !MakesAnIdentity(caller))
             return "Guid." + target.Name;
         return null;
     }
 
-    private static bool IsIdType(Type? type)
+    private static bool MakesAnIdentity(MethodBase method)
     {
+        var type = method.DeclaringType;
+        while (type is { DeclaringType: { } owner } && type.IsDefined(typeof(CompilerGeneratedAttribute), inherit: false))
+            type = owner;
+        if (method.Name == "get_EventId" && type is not null && typeof(Koto.Domain.IDomainEvent).IsAssignableFrom(type))
+            return true;
+
         for (var current = type; current is not null; current = current.BaseType)
         {
             if (current.IsGenericType && current.GetGenericTypeDefinition() == typeof(Koto.Domain.StronglyTypedId<>))
@@ -230,7 +237,7 @@ public static class Layers
         {
             if (!instruction.Invokes || instruction.Member is not MethodBase target)
                 continue;
-            answer = ClockRead(target, method.DeclaringType)
+            answer = ClockRead(target, method)
                      ?? (target.DeclaringType?.Assembly.GetName().Name == KotoDomain ? ClockReadInside(target, known) : null);
             if (answer is not null)
                 break;

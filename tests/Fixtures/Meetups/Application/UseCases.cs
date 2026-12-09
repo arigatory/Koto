@@ -100,3 +100,28 @@ public sealed class GetMeetupTitleHandler(IMeetupRepository meetups) : IQueryHan
         return meetup.Title.Text;
     }
 }
+
+// ── Rename ─────────────────────────────────────────────────────────────────
+
+public sealed record RenameMeetupCommand(Guid MeetupId, string Title) : ICommand;
+
+public sealed class RenameMeetupValidator : AbstractValidator<RenameMeetupCommand>
+{
+    public RenameMeetupValidator() =>
+        RuleFor(command => command.Title).MustBeValueObject(Title.Create);
+}
+
+public sealed class RenameMeetupHandler(IMeetupRepository meetups) : ICommandHandler<RenameMeetupCommand>
+{
+    public async Task<AppResult> HandleAsync(RenameMeetupCommand command, CancellationToken ct = default)
+    {
+        var meetup = await meetups.GetByIdAsync(new MeetupId(command.MeetupId), ct).ConfigureAwait(false);
+        if (meetup is null) return new MeetupNotFound(command.MeetupId);
+
+        // The validator has parsed it: the factory cannot refuse here.
+#pragma warning disable KOTO005
+        meetup.Rename(Title.Create(command.Title).Value);
+#pragma warning restore KOTO005
+        return AppResult.Ok;
+    }
+}

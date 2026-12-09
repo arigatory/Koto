@@ -32,11 +32,19 @@ public class ClockTests
     }
 
     [Fact]
+    public void An_event_makes_its_own_identity_and_reads_no_clock()
+    {
+        // PureDomain raises events; DomainEvent creates its EventId on first read. That is where an event's identity
+        // is made, like OrderId.New() for an order — not a value the model should have been given.
+        var check = () => Layers.DomainShouldNotReadTheClock(typeof(Account).Assembly);
+
+        check.Should().NotThrow();
+    }
+
+    [Fact]
     public void A_reader_named_on_purpose_is_allowed()
     {
-        // PureDomain never asks for the time itself. Its events derive from Koto's DomainEvent, which is followed
-        // too; naming it keeps this test about the exception list, whatever the base class does.
-        var check = () => Layers.DomainShouldNotReadTheClock(typeof(Account).Assembly, "Koto.Domain.DomainEvent");
+        var check = () => Layers.DomainShouldNotReadTheClock(typeof(Ticket).Assembly, "ClockDomain.Ticket", "ClockDomain.Calendar");
 
         check.Should().NotThrow();
     }

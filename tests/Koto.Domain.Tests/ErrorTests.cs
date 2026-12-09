@@ -98,7 +98,9 @@ public class ErrorTests
         new DynamicCode("test.dynamic.one").Code.Should().Be("test.dynamic.one");
         new DynamicCode("test.dynamic.one").Code.Should().Be("test.dynamic.one");
 
+#pragma warning disable KOTO003 // the run-time check behind KOTO003 is what this test is about
         var act = () => new DynamicCode("test.dynamic");
+#pragma warning restore KOTO003
 
         act.Should().Throw<ArgumentException>().WithMessage("*test.dynamic*");
         new DynamicCode("test.dynamic.two").Code.Should().Be("test.dynamic.two");

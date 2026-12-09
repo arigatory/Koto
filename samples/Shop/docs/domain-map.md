@@ -104,7 +104,6 @@ Calls `Email.Create`, `Customer.Register`. Raises `CustomerRegisteredDomainEvent
 |---|---|---|---|---|
 | `shop.email.malformed` | 400 | `email` | `EmailIsMalformed` | `Email.Create` |
 | `general.value.is-required` | 400 | `email` | `ValueIsRequired` | validator |
-| `shop.email.malformed` | 422 |  | `EmailIsMalformed` | `Email.Create` |
 | `shop.email.already-registered` | 409 | `email` | `EmailAlreadyRegistered` | handler |
 | `shop.customer.staff-address` | 400 | `email` | `StaffCannotRegisterAsCustomers` | `Customer.Register` |
 

@@ -118,15 +118,10 @@ public void Every_error_has_a_valid_and_unique_code() =>
   project and let it call the use case, not in the use-case assembly.
 - `Layers.DomainShouldNotReadTheClock(assembly)` — the domain takes the time as a parameter (`DateTimeOffset now`):
   no `DateTime.Now` / `UtcNow` / `Today`, `DateTimeOffset.Now` / `UtcNow`, `TimeProvider.System`, `Random`, and no
-  `Guid.NewGuid()` outside a strongly-typed id (`OrderId.New()` is where an identity is made). Method bodies are read —
-  lambdas and `async` methods included — and so is the part of `Koto.Domain` they call. A reader kept on purpose is
-  named by its type: `DomainShouldNotReadTheClock(assembly, "MyService.Domain.SystemClock")`.
-
-  ```csharp
-  [Fact]
-  public void The_domain_takes_the_time_as_a_parameter() =>
-      Layers.DomainShouldNotReadTheClock(typeof(Order).Assembly);
-  ```
+  `Guid.NewGuid()` outside the places where an identity is made: a strongly-typed id (`OrderId.New()`) and the
+  `EventId` of a domain event. Method bodies are read — lambdas and `async` methods included — and so is the part of
+  `Koto.Domain` they call. A reader kept on purpose is named by its type:
+  `DomainShouldNotReadTheClock(assembly, "MyService.Domain.SystemClock")`. The test is in the next section.
 
 ## The domain map
 
@@ -156,10 +151,14 @@ An example: [`samples/Shop/docs/domain-map.md`](https://github.com/arigatory/Kot
 Summaries of types, operations and constants are quoted from XML documentation when the project generates it
 (`<GenerateDocumentationFile>true</GenerateDocumentationFile>`).
 
-## Every error tested, every error complete
+## The time as a parameter, every error tested, every error complete
 
 <!-- snippet:koto/behaviour-checks -->
 ```csharp
+[Fact]
+public void The_domain_takes_the_time_as_a_parameter() =>
+    Layers.DomainShouldNotReadTheClock(typeof(Order).Assembly);
+
 [Fact]
 public void Every_error_is_named_by_a_test() =>
     ErrorCatalog.ShouldBeCovered(typeof(ArchitectureTests).Assembly, typeof(Order).Assembly, typeof(PlaceOrderHandler).Assembly);

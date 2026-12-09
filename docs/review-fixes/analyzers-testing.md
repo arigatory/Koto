@@ -16,7 +16,16 @@
 | probe-a п.9, probe-b M5: `BeSuccess().Which`; подсказка `HaveError<T>` | ✅ Сделано | `SuccessAndHintTests.cs` (5 тестов) |
 | review-core Ф13: детерминированная проверка обогащения | ✅ `ErrorCatalog.EnrichmentShouldBeComplete(assemblies)`: по IL каждого хендлера — какие ошибки он может ответить; если у ошибки есть полная форма, хендлер обязан её построить. Подключено в Shop (там полных форм нет — проходит) | `CatalogChecksTests.cs` (фикстура: `JoinMeetupHandler` обогащает, `QuickJoinHandler` — нет и отмечен) |
 
-Прогоны: `dotnet build Koto.slnx` — 0 предупреждений, 0 ошибок. Тесты: Koto.Analyzers.Tests 42, Koto.Testing.Tests 130,
+**После перебазирования на `fix/review-2026-12`** (app-api-domain, ef-consistency, outbox-es): проверка часов на Shop
+включена без `Skip` (`DomainEvent` больше не читает часы; ленивый `EventId` признан местом рождения идентичности, как
+`OrderId.New()`); сценарии Shop подключены как `Shop.Api`: `AddValidationBehavior().AddTransactionBehavior()` +
+`AddKotoInMemoryPersistence()` + `InMemoryRepository`; карта Shop больше не показывает отказ `Email.Create` у
+`RegisterCustomerCommand` без поля — хендлер читает `.Value` сразу (анализ карты это теперь учитывает, тест на фикстуре
+`RenameMeetupCommand`); `ShouldBeCovered` проходит. Два места, где KOTO003/KOTO005 встретили намеренный код app-api-domain,
+помечены `#pragma` с причиной: `Shop.Application/Customers/RegisterCustomer.cs` (значение уже разобрано валидатором) и
+`tests/Koto.Domain.Tests/ErrorTests.cs` (тест рантайм-проверки кода).
+
+Прогоны до перебазирования: `dotnet build Koto.slnx` — 0 предупреждений, 0 ошибок. Тесты: Koto.Analyzers.Tests 42, Koto.Testing.Tests 130,
 Shop.Tests 35 + 1 skipped, Domain 121, Application 107, Validation 32, Api.AspNetCore 42, Api.FastEndpoints 26,
 Shop.Behaviour 36, Testing.Integration 8 — зелёные. Docker-контейнеров поток не запускал. `python3 scripts/sync-snippets.py --check` проходит.
 
@@ -125,9 +134,7 @@ var order = Order.Place(ann, lines, now).Should().BeSuccess().Which;
 
 ## Заметки для интегратора
 
-- После слияния ADR-034 (DomainEvent без `Guid.NewGuid`/`UtcNow` в конструкторе) снять `Skip` с
-  `Shop.Tests/ArchitectureTests.The_domain_takes_the_time_as_a_parameter` и, если хочется, перенести его в регион
-  `snippet:behaviour-checks` (его копирует `src/Koto.Testing/README.md`).
+- ~~Снять `Skip` с проверки часов~~ — сделано при перебазировании.
 - После правок app-api-domain в Shop (Ф9: убрать повторный разбор `Email`, Ф1: `CancelOrderCommand.Reason`) карта
   Shop изменится: тест перепишет `samples/Shop/docs/domain-map.md` один раз. Сейчас карта показывает мёртвую ветку
   Ф9 строкой `shop.email.malformed | 422 | (без поля) | Email.Create` у `RegisterCustomerCommand`.

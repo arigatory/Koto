@@ -25,7 +25,9 @@ public sealed class RegisterCustomerHandler(ICustomerRepository customers)
     public async Task<AppResult<Guid>> HandleAsync(RegisterCustomerCommand command, CancellationToken ct = default)
     {
         // The validator has parsed it already: a malformed address never reaches the handler.
+#pragma warning disable KOTO005 // checked by RegisterCustomerValidator before the handler runs
         var email = Email.Create(command.Email).Value;
+#pragma warning restore KOTO005
 
         if (await customers.IsRegisteredAsync(email, ct))
             return new EmailAlreadyRegistered(email.Address).ForField(nameof(command.Email));

@@ -94,6 +94,21 @@ public class DomainMapBehaviourTests
     }
 
     [Fact]
+    public void A_factory_whose_value_the_handler_reads_at_once_answers_nothing_of_its_own()
+    {
+        // Title.Create(...).Value would throw rather than answer: the refusals come from the validator only.
+        Section("### RenameMeetupCommand").Should().EndWith("""
+            | Answer | HTTP | Field | Error | From |
+            |---|---|---|---|---|
+            | `meetups.title.blank` | 400 | `title` | `TitleIsBlank` | `Title.Create` |
+            | `meetups.title.too-long` | 400 | `title` | `TitleIsTooLong` | `Title.Create` |
+            | `general.value.is-required` | 400 | `title` | `ValueIsRequired` | validator |
+            | `meetups.meetup.not-found` | 404 |  | `MeetupNotFound` | handler |
+
+            """);
+    }
+
+    [Fact]
     public void A_query_lists_its_answers_too()
     {
         Section("### GetMeetupTitleQuery").Should().Be("""
