@@ -24,13 +24,13 @@ public sealed class RegisterCustomerHandler(ICustomerRepository customers)
 {
     public async Task<AppResult<Guid>> HandleAsync(RegisterCustomerCommand command, CancellationToken ct = default)
     {
-        var email = Email.Create(command.Email);
-        if (email.IsFailure) return email.Errors;
+        // The validator has parsed it already: a malformed address never reaches the handler.
+        var email = Email.Create(command.Email).Value;
 
-        if (await customers.IsRegisteredAsync(email.Value, ct))
-            return new EmailAlreadyRegistered(email.Value.Address).ForField(nameof(command.Email));
+        if (await customers.IsRegisteredAsync(email, ct))
+            return new EmailAlreadyRegistered(email.Address).ForField(nameof(command.Email));
 
-        var registered = Customer.Register(email.Value);
+        var registered = Customer.Register(email);
         if (registered.IsFailure) return registered.Errors.ForField(nameof(command.Email));
 
         var customer = registered.Value;

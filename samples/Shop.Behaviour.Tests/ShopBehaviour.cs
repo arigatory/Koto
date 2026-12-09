@@ -215,6 +215,22 @@ public abstract class ShopBehaviour<TApp> : IDisposable
         reply.Errors[0].Details.GetProperty("closedAt").GetDateTimeOffset().Should().Be(Noon.AddMinutes(30));
     }
 
+    // A cancellation says why: the reason is part of the request, and leaving it out is named like any missing value.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Cancelling_without_a_reason_names_the_missing_field(bool sendNull)
+    {
+        var order = await PlacedOrder();
+
+        var reply = await Post($"/orders/{order}/cancel", sendNull ? new { reason = (string?)null } : new { });
+
+        reply.Status.Should().Be(HttpStatusCode.BadRequest);
+        reply.Errors.Should().ContainSingle();
+        reply.Errors[0].Code.Should().Be("general.value.is-required");
+        reply.Errors[0].Field.Should().Be("reason");
+    }
+
     [Fact]
     public async Task Cancelling_an_unknown_order_is_refused()
     {

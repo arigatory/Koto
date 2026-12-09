@@ -250,10 +250,11 @@ What the domain answered is the answer of the use case: `return order.Cancel(…
 ```csharp
 public async Task CancelOrderAsync(Guid orderId, CancelOrderRequest request, CancellationToken ct)
 {
+    if (request.Reason is null) throw new ValueIsRequiredException { Field = "reason" };
     var order = await orders.FindAsync(orderId, ct)
         ?? throw new OrderNotFoundException(orderId);
 
-    order.Cancel(request.Reason ?? "", clock.GetUtcNow());
+    order.Cancel(request.Reason, clock.GetUtcNow());
 }
 ```
 <!-- /snippet -->
@@ -470,7 +471,7 @@ Four projects, each with one job:
 builder.Services.AddKotoApi();
 builder.Services.AddFastEndpoints();
 builder.Services.AddKotoApplication(
-    behaviors => behaviors.AddLoggingBehavior().AddValidationBehavior(),
+    behaviors => behaviors.AddLoggingBehavior().AddValidationBehavior().AddTransactionBehavior(),
     typeof(PlaceOrderHandler).Assembly);
 builder.Services.AddKotoValidation(typeof(PlaceOrderHandler).Assembly);
 ```

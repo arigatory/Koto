@@ -87,10 +87,11 @@ public sealed class ShopService(Customers customers, Orders orders, TimeProvider
     #region snippet:handler
     public async Task CancelOrderAsync(Guid orderId, CancelOrderRequest request, CancellationToken ct)
     {
+        if (request.Reason is null) throw new ValueIsRequiredException { Field = "reason" };
         var order = await orders.FindAsync(orderId, ct)
             ?? throw new OrderNotFoundException(orderId);
 
-        order.Cancel(request.Reason ?? "", clock.GetUtcNow());
+        order.Cancel(request.Reason, clock.GetUtcNow());
     }
     #endregion
 
