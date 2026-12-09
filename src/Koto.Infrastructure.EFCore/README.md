@@ -45,32 +45,22 @@ public class AppDbContext : KotoDbContext
 builder.Services.AddKotoEFCore<AppDbContext>(opts =>
     opts.UseNpgsql(builder.Configuration.GetConnectionString("Db")));
 
-// Wolverine setup — durable outbox (required for events to be delivered)
+// Wolverine setup — durable outbox (required for events to be delivered), Koto.Messaging.Wolverine.Postgres
 builder.Host.UseWolverine(opts =>
 {
-    // Handlers outside the entry assembly have to be added to discovery explicitly:
-    opts.Discovery.IncludeAssembly(typeof(SomeHandler).Assembly);
-
-    // Durable outbox: the envelopes are stored in the service's Postgres
-    opts.PersistMessagesWithPostgresql(connectionString);   // WolverineFx.Postgresql
-    opts.Policies.UseDurableOutboxOnAllSendingEndpoints();
-
-    opts.UseEntityFrameworkCoreTransactions();
-
-    // For saves INSIDE Wolverine handlers (consumers):
-    opts.PublishDomainEventsFromEntityFrameworkCore<IHasDomainEvents, IDomainEvent>(
-        e => e.DomainEvents);
+    opts.UseKotoDurableOutbox(connectionString);                       // envelopes in Postgres + EF Core transactions
+    opts.UseKotoInProcessMessaging(typeof(SomeHandler).Assembly);      // handlers: discovery, durable queues, retries
 });
 ```
 
-### Domain events from plain code (HTTP endpoints)
+### Domain events: one road
 
-`PublishDomainEventsFromEntityFrameworkCore` is a codegen policy that only runs **inside
-Wolverine handlers**. For saves from ordinary code (FastEndpoints → `ICommandHandler`),
-`AddKotoEFCore` registers `EfCoreUnitOfWork<TContext>` as the default `IUnitOfWork`
-(`TryAddScoped` — your own registration wins): on `CommitAsync` it collects uncommitted
-domain events from tracked aggregates and publishes them through Wolverine's EF Core outbox
-in the same transaction as your entity changes:
+`AddKotoEFCore` registers `EfCoreUnitOfWork<TContext>` as the default `IUnitOfWork` (`TryAddScoped` — your own
+registration wins). On `CommitAsync` it collects the uncommitted domain events of tracked aggregates and writes them
+into Wolverine's EF Core outbox in the same transaction as your entity changes; Wolverine delivers them after the
+commit. This is the only road, whether the commit runs in `TransactionBehavior` (HTTP endpoints) or in a Wolverine
+handler: every event is delivered once. Do not add Wolverine's `PublishDomainEventsFromEntityFrameworkCore` — on
+top of the unit of work it delivers every event twice, and `UseKotoDurableOutbox` refuses to start with it.
 
 ```csharp
 public async Task<AppResult<Guid>> HandleAsync(PlaceOrderCommand command, CancellationToken ct = default)
@@ -79,14 +69,17 @@ public async Task<AppResult<Guid>> HandleAsync(PlaceOrderCommand command, Cancel
     if (placed.IsFailure) return placed.Errors;
 
     _orders.Add(placed.Value);
-    await _unitOfWork.CommitAsync(ct);     // entities + outbox messages in one transaction
-    return placed.Value.Id.Value;
+    await _publisher.PublishAsync(new OrderPlacedV1(placed.Value.Id.Value), ct); // integration event: waits for the commit
+    return placed.Value.Id.Value;          // TransactionBehavior commits: entities + both events, one transaction
 }
 ```
 
-If aggregates raised domain events and no Wolverine outbox (`IDbContextOutbox`) is registered,
-`CommitAsync` **throws** instead of saving and dropping the events silently — configure Wolverine
-or register your own `IUnitOfWork` that dispatches them.
+Integration events published through `IIntegrationEventPublisher` ride the same commit and are dropped by a
+rollback. A domain event nobody reacts to is marked `[NotPublished]`; any other domain event without a handler stops
+the start (see Koto.Messaging.Wolverine.Postgres).
+
+If there are events and no Wolverine outbox (`IDbContextOutbox`) is registered, `CommitAsync` **throws** instead of
+saving and dropping them silently — configure Wolverine or register your own `IUnitOfWork` that dispatches them.
 
 ### Without Wolverine
 

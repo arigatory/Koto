@@ -16,8 +16,8 @@ public static class ServiceCollectionExtensions
     /// (outbox in the same transaction) and the generic <see cref="Repository{TAgg,TId}"/>.
     /// </summary>
     /// <remarks>
-    /// Also call <c>opts.PublishDomainEventsFromEntityFrameworkCore&lt;IHasDomainEvents, IDomainEvent&gt;(e => e.DomainEvents)</c>
-    /// in your <c>WolverineOptions</c> to enable automatic domain event dispatch.
+    /// Domain events are published by <see cref="EfCoreUnitOfWork{TContext}"/> on commit; do not also switch on
+    /// Wolverine's <c>PublishDomainEventsFromEntityFrameworkCore</c> (every event would be delivered twice, ADR-030).
     /// </remarks>
     public static IServiceCollection AddKotoEFCore<TContext>(
         this IServiceCollection services,

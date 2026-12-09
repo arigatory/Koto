@@ -12,11 +12,12 @@ dotnet add package Koto.EventSourcing.Marten
 
 | Type | Purpose |
 |---|---|
-| `MartenUnitOfWork` | `IUnitOfWork` over a Marten session: several aggregates and documents commit together |
+| `MartenUnitOfWork` | `IUnitOfWork` over a Marten session: several aggregates, documents and integration events commit together |
 | `MartenEventSourcedRepository<TAgg, TId>` | Implements `IEventSourcedRepository<TAgg, TId>` — the port itself is in Koto.Application, so the application layer never references this package |
 | `InlineProjection<TReadModel, TId>` | Base for inline single-stream projections |
 | `AsyncProjection<TReadModel, TId>` | Base for async daemon single-stream projections |
-| `AddKotoMarten()` | Registers Marten and the generic repository |
+| `AddKotoMarten()` | Registers Marten, the repository, the unit of work and the Wolverine outbox over Marten |
+| `AddKotoMartenWithoutOutbox()` | The same for a service that does not run Wolverine |
 
 ## Usage
 
@@ -70,8 +71,23 @@ builder.Services.AddKotoMarten(
     {
         // optional extra Marten config
         opts.Projections.Add<OrderSummaryProjection>(ProjectionLifecycle.Async);
-    });
+    },
+    asyncDaemon: DaemonMode.HotCold);   // async projections, any number of replicas
+
+builder.Host.UseWolverine(opts => opts.UseKotoInProcessMessaging(typeof(PlaceOrderHandler).Assembly));
 ```
+
+`AddKotoMarten` integrates Marten with Wolverine (`IntegrateWithWolverine`): Wolverine keeps its envelopes in
+Marten's database and every sending endpoint is durable. **Do not also call `UseKotoDurableOutbox`** — that is the
+EF Core road, and Wolverine refuses two message stores at start. A service without Wolverine registers Marten with
+`AddKotoMartenWithoutOutbox`; publishing an integration event there fails at commit instead of being lost.
+
+Defaults worth knowing:
+
+- **Schema:** created and updated on start, never dropped (`AutoCreate.CreateOrUpdate`). If a deployment step
+  migrates the schema, set `opts.AutoCreateSchemaObjects = AutoCreate.None` in `configure`.
+- **Async daemon:** `DaemonMode.HotCold` with more than one replica (one node runs the projections, another takes
+  over when it dies); `DaemonMode.Solo` only with a single replica. `null` — no daemon, no async projections.
 
 ### 3 — Use the repository
 
@@ -99,6 +115,39 @@ public sealed class OrderSummaryProjection : AsyncProjection<OrderSummary, Guid>
 }
 ```
 
+## Concurrent commands
+
+Two commands that load the same aggregate and both change it cannot both win. `EventSourcedAggregateRoot.Version`
+is the number of stored events; the repository starts a new stream for a new aggregate and appends to a loaded one
+with the version it was loaded at. If another command stored events in between (or started a stream with the same
+id), the commit throws `System.Data.DBConcurrencyException` and nothing is saved. `TransactionBehavior` runs the
+command again in a new scope, and after the last attempt answers `general.aggregate.conflict` (409).
+
+## Integration events
+
+Publish them through `IIntegrationEventPublisher`; `MartenUnitOfWork` writes them in the commit's transaction and
+Wolverine sends them after it. A failed command (rollback) sends nothing:
+
+```csharp
+accounts.Append(account);
+await publisher.PublishAsync(new AccountOpenedV1(account.Id.Value), ct); // waits for the commit
+return Result.Ok;                                                       // TransactionBehavior commits
+```
+
+The domain events of an event-sourced aggregate are its stored stream, not messages: the unit of work does not
+publish them. To react to them, publish the integration event from the command (above), or use a Marten
+subscription (Wolverine's `PublishEventsToWolverine`, async daemon required; Koto does not wire it yet). A
+subscription redelivers after a crash: a `DomainEventTranslator` behind it derives the integration event's id from
+the domain event, so the receiver drops the copy.
+
+## Long streams
+
+`GetByIdAsync` replays the whole stream (about 30 ms for 5 000 events on a laptop). For aggregates with long
+histories keep a snapshot that Marten updates in the commit's transaction —
+`opts.Projections.Snapshot<Account>(SnapshotLifecycle.Inline)` — and read it for queries, or close the books
+periodically (a new stream that starts from the balance). Keep loading the aggregate itself through the repository:
+that is what the version check needs.
+
 ## Using Marten alongside EF Core
 
 Marten and `Koto.Infrastructure.EFCore` can share the same PostgreSQL instance. Marten manages event streams (`mt_events`, `mt_streams`); EF Core manages read models and other entities.
@@ -115,6 +164,14 @@ await unitOfWork.CommitAsync(ct);   // MartenUnitOfWork, registered by AddKotoMa
 
 `SaveAsync` stays as the shortcut for one aggregate (`Append` + commit). The uncommitted events of the
 aggregates are cleared only after the commit succeeds; `RollbackAsync` discards everything that was staged.
+
+## Upgrading from 0.5.0-preview.9
+
+- `AddKotoMarten` now integrates with Wolverine; a service without Wolverine calls `AddKotoMartenWithoutOutbox`.
+  A Marten service with Wolverine drops `UseKotoDurableOutbox`.
+- Appends check the version: concurrent changes of one aggregate now fail with `DBConcurrencyException` instead of
+  both being stored.
+- The schema default is `AutoCreate.CreateOrUpdate` (was `All`, which may drop and recreate objects).
 
 ## Upgrading from 0.4
 
