@@ -73,6 +73,8 @@ Clients react to `errors[].code`; the status exists for the machinery that never
 | `*.already-*`, `*.conflict` | 409 |
 | `*.unauthorized` | 401 |
 | `*.forbidden` | 403 |
+| `*.rate-limited` | 429 |
+| `*.upstream-unavailable` / `*.upstream-timeout` / `*.upstream-failed` (a dependency failed, see Koto.Infrastructure.Http) | 503 / 504 / 502 |
 | `general.*`, `validation.*`, error bound to a field | 400 |
 | everything else | **422** (`FallbackStatusCode`) |
 

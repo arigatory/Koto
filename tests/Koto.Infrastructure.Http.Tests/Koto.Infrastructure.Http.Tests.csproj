@@ -22,6 +22,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Koto.Infrastructure.Http\Koto.Infrastructure.Http.csproj" />
+    <ProjectReference Include="..\..\src\Koto.Api.AspNetCore\Koto.Api.AspNetCore.csproj" />
   </ItemGroup>
 
 </Project>

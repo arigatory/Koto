@@ -12,12 +12,13 @@ dotnet add package Koto.Infrastructure.Http
 
 | Type | Purpose |
 |---|---|
-| `ServiceHttpClient` | Abstract base for typed HTTP clients; reads Koto envelopes and maps other HTTP errors to `Result<T>` |
+| `ServiceHttpClient` | Abstract base for typed HTTP clients; reads Koto envelopes and maps other HTTP errors and transport failures to `Result<T>` |
 | `RemoteError` | An error returned by another Koto service (code, message, field, details) |
-| `HttpErrors` | Catalog for non-envelope responses (`general.resource.not-found`, …) |
+| `HttpErrors` | Catalog for non-envelope responses and transport failures (`general.resource.not-found`, `general.remote.upstream-unavailable`, …) |
+| `IdempotencyKey` | `request.WithIdempotencyKey(key)`: the only way to let a POST/PUT/PATCH/DELETE be retried |
 | `ICorrelationIdAccessor` | Interface for providing the current correlation ID |
 | `CorrelationIdHandler` | Delegating handler that propagates `X-Correlation-ID` |
-| `AddServiceHttpClient<TInterface, TImplementation>()` | Registers with standard resilience (retry + circuit breaker + timeout) |
+| `AddServiceHttpClient<TInterface, TImplementation>()` | Registers with standard resilience (retry of safe methods + circuit breaker + timeout) |
 
 ## Usage
 
@@ -27,7 +28,9 @@ dotnet add package Koto.Infrastructure.Http
 // Application layer
 public interface IPaymentService
 {
-    Task<Result<PaymentId>> ChargeAsync(Money amount, CancellationToken ct);
+    Task<Result<Payment>> GetAsync(PaymentId payment, CancellationToken ct);
+    Task<Result<PaymentId>> ChargeAsync(OrderId order, Money amount, CancellationToken ct);
+    Task<Result> RefundAsync(PaymentId payment, CancellationToken ct);
 }
 ```
 
@@ -39,20 +42,26 @@ public class PaymentServiceHttpClient : ServiceHttpClient, IPaymentService
 {
     public PaymentServiceHttpClient(HttpClient http) : base(http) { }
 
-    public async Task<Result<PaymentId>> ChargeAsync(Money amount, CancellationToken ct)
+    public Task<Result<Payment>> GetAsync(PaymentId payment, CancellationToken ct) =>
+        ReadResultAsync<Payment>(Http.GetAsync($"/charges/{payment.Value}", ct), ct);
+
+    public Task<Result<PaymentId>> ChargeAsync(OrderId order, Money amount, CancellationToken ct)
     {
-        var response = await Http.PostAsJsonAsync("/charges",
-            new { Amount = amount.Amount, Currency = amount.Currency }, ct);
-        return await ReadResultAsync<PaymentId>(response, ct);
+        var request = new HttpRequestMessage(HttpMethod.Post, "/charges")
+        {
+            Content = JsonContent.Create(new { amount.Amount, amount.Currency }),
+        }.WithIdempotencyKey($"order-{order.Value}");   // safe to retry: the payment service applies it once
+        return ReadResultAsync<PaymentId>(Http.SendAsync(request, ct), ct);
     }
 
-    public async Task<Result> RefundAsync(PaymentId payment, CancellationToken ct)
-    {
-        var response = await Http.PostAsync($"/charges/{payment.Value}/refund", content: null, ct);
-        return await ReadResultAsync(response, ct);   // no value expected: Result.Ok or the remote errors
-    }
+    public Task<Result> RefundAsync(PaymentId payment, CancellationToken ct) =>
+        // no key: a refused or timed-out refund is reported, never repeated
+        ReadResultAsync(Http.PostAsync($"/charges/{payment.Value}/refund", content: null, ct), ct);
 }
 ```
+
+`ReadResultAsync` takes the call in flight (`Http.GetAsync(…)`, not its awaited response), so a failure
+to get any answer at all becomes a failed result too.
 
 ### 3 — Register
 
@@ -65,7 +74,33 @@ services.AddServiceHttpClient<IPaymentService, PaymentServiceHttpClient>(
     baseUrl: config["Services:Payment:BaseUrl"]!);
 ```
 
-Standard resilience pipeline is applied automatically (3 retries with exponential back-off, circuit breaker, 30 s timeout).
+### Resilience
+
+The standard resilience pipeline is applied automatically:
+
+| Setting | Koto default |
+|---|---|
+| Attempt timeout | 3 s |
+| Total timeout (all attempts and delays) | 10 s |
+| Retries | 3, from 200 ms with exponential back-off and jitter, on 5xx/408/429, timeouts and connection failures |
+| Retried methods | GET, HEAD, OPTIONS, TRACE; POST, PUT, PATCH, DELETE only with an `Idempotency-Key` header |
+| Circuit breaker | Microsoft.Extensions.Http.Resilience defaults |
+
+A request that changes something is not repeated blindly: the server may have applied it before the
+connection broke, and a second POST would charge twice. Give it a key with `WithIdempotencyKey(key)`
+when the receiving service deduplicates by `Idempotency-Key`; the same key goes out on every attempt.
+
+Adjust the pipeline per client after Koto's defaults:
+
+```csharp
+services.AddServiceHttpClient<IReportService, ReportClient>("reports", baseUrl, o =>
+    o.Resilience = r => r.TotalRequestTimeout.Timeout = TimeSpan.FromSeconds(30));
+```
+
+**Mind the transaction.** With `AddTransactionBehavior`, a command handler that calls another service
+holds its database transaction, and the pooled connection behind it, for the whole call: up to the total
+timeout when the dependency hangs. Keep the timeout short, call the remote service before the writes
+when the order allows it, or move the call out of the command (an integration event or a scheduled job).
 
 ### Reading responses
 
@@ -78,17 +113,21 @@ value is expected is `HttpErrors.ResponseEmpty`.
   service boundary intact, so `if (result.FirstError.Code == "wallet.account.insufficient-funds")`
   works without parsing JSON by hand. A malformed remote code becomes `general.remote.unknown-error`
   with the original code in `details.remoteCode`.
-- Any other body: deserialized as `T` on a success status, otherwise mapped through `MapErrorResponse`:
+- Any other body: deserialized as `T` on a success status, otherwise mapped through `MapErrorResponse`.
+- No answer at all: a failed result, not an exception. Only the cancellation of the caller's own token is thrown.
 
-| HTTP status | Error |
-|---|---|
-| 404 | `HttpErrors.ResourceNotFound` — `general.resource.not-found` |
-| 409 | `HttpErrors.ResourceConflict` — `general.resource.conflict` |
-| 400 / 422 | `HttpErrors.RequestInvalid` — `general.request.invalid` (message = response body) |
-| 5xx | `HttpErrors.ServerUnexpected` — `general.server.unexpected` (`details.statusCode`) |
-| other | `HttpErrors.HttpFailure` — `general.server.http-error` |
+| Outcome | Error | Caller's API status |
+|---|---|---|
+| 404 | `HttpErrors.ResourceNotFound` — `general.resource.not-found` | 404 |
+| 409 | `HttpErrors.ResourceConflict` — `general.resource.conflict` | 409 |
+| 400 / 422 | `HttpErrors.RequestInvalid` — `general.request.invalid` (message = response body) | 400 |
+| 429 | `HttpErrors.RateLimited` — `general.remote.rate-limited` (`details.retryAfterSeconds`) | 429 |
+| 503, connection refused, open circuit | `HttpErrors.UpstreamUnavailable` — `general.remote.upstream-unavailable` (`details.statusCode`, null without a response) | 503 |
+| 408, 504, resilience timeout | `HttpErrors.UpstreamTimeout` — `general.remote.upstream-timeout` | 504 |
+| other 5xx, any other status | `HttpErrors.UpstreamFailed` — `general.remote.upstream-failed` (`details.statusCode`) | 502 |
 
-Override `MapErrorResponse` to add service-specific errors.
+The status column is `KotoApiOptions.StatusCodeFor` in Koto.Api.AspNetCore: a failing dependency shows up
+as 5xx in your metrics, not as clients' bad requests. Override `MapErrorResponse` to add service-specific errors.
 
 ## Service-to-service auth
 

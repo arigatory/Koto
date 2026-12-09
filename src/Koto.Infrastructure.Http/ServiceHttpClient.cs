@@ -2,6 +2,8 @@ using System.Net;
 using System.Text.Json;
 using Koto.Application;
 using Koto.Domain;
+using Polly.CircuitBreaker;
+using Polly.Timeout;
 
 namespace Koto.Infrastructure.Http;
 
@@ -24,15 +26,25 @@ public abstract class ServiceHttpClient
     }
 
     /// <summary>
-    /// Reads a response into a domain <see cref="Result{T}"/>. A Koto <see cref="Envelope{T}"/> body is
-    /// unwrapped: its result on success, its errors as <see cref="RemoteError"/>s on failure. Any other
-    /// body is deserialized as <typeparamref name="T"/> on a success status, or mapped through
-    /// <see cref="MapErrorResponse"/> otherwise.
+    /// Sends a request and reads its response into a domain <see cref="Result{T}"/>:
+    /// <c>return await ReadResultAsync&lt;PaymentId&gt;(Http.PostAsJsonAsync("/charges", body, ct), ct);</c>.
+    /// A Koto <see cref="Envelope{T}"/> body is unwrapped: its result on success, its errors as
+    /// <see cref="RemoteError"/>s on failure. Any other body is deserialized as <typeparamref name="T"/> on a
+    /// success status, or mapped through <see cref="MapErrorResponse"/> otherwise. A transport failure (timeout,
+    /// open circuit, refused connection) is a failed result too (<see cref="HttpErrors"/>), not an exception;
+    /// only the cancellation of <paramref name="ct"/> is thrown.
     /// </summary>
-    protected async Task<Result<T>> ReadResultAsync<T>(HttpResponseMessage response, CancellationToken ct)
+    /// <param name="sending">The call in flight, e.g. <c>Http.GetAsync(uri, ct)</c>.</param>
+    /// <param name="ct">The caller's cancellation token.</param>
+    protected async Task<Result<T>> ReadResultAsync<T>(Task<HttpResponseMessage> sending, CancellationToken ct)
     {
-        ArgumentNullException.ThrowIfNull(response);
-        var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+        ArgumentNullException.ThrowIfNull(sending);
+        var received = await ReceiveAsync(sending, ct).ConfigureAwait(false);
+        if (received.Failure is { } failure)
+            return failure;
+
+        using var response = received.Response!;
+        var body = received.Body!;
 
         if (TryReadEnvelope<T>(body, out var envelope))
         {
@@ -56,14 +68,24 @@ public abstract class ServiceHttpClient
     }
 
     /// <summary>
-    /// Reads a response that carries no value into a domain <see cref="Result"/>. A Koto envelope body is
-    /// unwrapped: success, or its errors as <see cref="RemoteError"/>s. Without an envelope a success status
-    /// is <see cref="Result.Ok"/> and any other status goes through <see cref="MapErrorResponse"/>.
+    /// Sends a request that returns no value and reads its response into a domain <see cref="Result"/>:
+    /// <c>return await ReadResultAsync(Http.PostAsync($"/charges/{id}/refund", null, ct), ct);</c>.
+    /// A Koto envelope body is unwrapped: success, or its errors as <see cref="RemoteError"/>s. Without an
+    /// envelope a success status is <see cref="Result.Ok"/> and any other status goes through
+    /// <see cref="MapErrorResponse"/>. Transport failures are failed results, as in
+    /// <see cref="ReadResultAsync{T}(Task{HttpResponseMessage}, CancellationToken)"/>.
     /// </summary>
-    protected async Task<Result> ReadResultAsync(HttpResponseMessage response, CancellationToken ct)
+    /// <param name="sending">The call in flight, e.g. <c>Http.DeleteAsync(uri, ct)</c>.</param>
+    /// <param name="ct">The caller's cancellation token.</param>
+    protected async Task<Result> ReadResultAsync(Task<HttpResponseMessage> sending, CancellationToken ct)
     {
-        ArgumentNullException.ThrowIfNull(response);
-        var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+        ArgumentNullException.ThrowIfNull(sending);
+        var received = await ReceiveAsync(sending, ct).ConfigureAwait(false);
+        if (received.Failure is { } failure)
+            return failure;
+
+        using var response = received.Response!;
+        var body = received.Body!;
 
         if (TryReadEnvelope<object?>(body, out var envelope))
         {
@@ -88,10 +110,48 @@ public abstract class ServiceHttpClient
             HttpStatusCode.Conflict => new HttpErrors.ResourceConflict(),
             HttpStatusCode.BadRequest or HttpStatusCode.UnprocessableEntity =>
                 new HttpErrors.RequestInvalid(string.IsNullOrWhiteSpace(body) ? "The remote service rejected the request." : body),
-            var status when (int)status >= 500 => new HttpErrors.ServerUnexpected((int)status),
-            var status => new HttpErrors.HttpFailure((int)status),
+            HttpStatusCode.TooManyRequests => new HttpErrors.RateLimited(RetryAfterSeconds(response)),
+            HttpStatusCode.ServiceUnavailable => new HttpErrors.UpstreamUnavailable((int)response.StatusCode),
+            HttpStatusCode.RequestTimeout or HttpStatusCode.GatewayTimeout => new HttpErrors.UpstreamTimeout((int)response.StatusCode),
+            var status => new HttpErrors.UpstreamFailed((int)status),
         };
     }
+
+    private static async Task<Received> ReceiveAsync(Task<HttpResponseMessage> sending, CancellationToken ct)
+    {
+        HttpResponseMessage? response = null;
+        try
+        {
+            response = await sending.ConfigureAwait(false);
+            var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            return new Received(response, body, null);
+        }
+        catch (Exception ex) when (TransportFailure(ex, ct) is { } failure)
+        {
+            response?.Dispose();
+            return new Received(null, null, failure);
+        }
+    }
+
+    private static Error? TransportFailure(Exception exception, CancellationToken ct) => exception switch
+    {
+        _ when ct.IsCancellationRequested => null,
+        TimeoutRejectedException => new HttpErrors.UpstreamTimeout(null),
+        BrokenCircuitException => new HttpErrors.UpstreamUnavailable(null),
+        HttpRequestException => new HttpErrors.UpstreamUnavailable(null),
+        // HttpClient.Timeout surfaces as a cancellation the caller did not ask for.
+        OperationCanceledException => new HttpErrors.UpstreamTimeout(null),
+        _ => null,
+    };
+
+    private static int? RetryAfterSeconds(HttpResponseMessage response)
+    {
+        var retryAfter = response.Headers.RetryAfter;
+        var delay = retryAfter?.Delta ?? (retryAfter?.Date is { } date ? date - DateTimeOffset.UtcNow : null);
+        return delay is { } d ? (int)Math.Max(0, Math.Ceiling(d.TotalSeconds)) : null;
+    }
+
+    private sealed record Received(HttpResponseMessage? Response, string? Body, Error? Failure);
 
     private static bool TryReadEnvelope<T>(string body, out Envelope<T> envelope)
     {

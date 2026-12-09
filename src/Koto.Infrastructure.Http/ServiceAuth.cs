@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Http.Resilience;
+
 namespace Koto.Infrastructure.Http;
 
 /// <summary>Options for a typed client for service-to-service calls.</summary>
@@ -12,6 +14,13 @@ public sealed class ServiceHttpClientOptions
     /// (<c>AddServiceKey</c> from Koto.Api.AspNetCore).
     /// </summary>
     public string? ApiKey { get; set; }
+
+    /// <summary>
+    /// Adjusts the standard resilience after Koto's defaults are applied (see <c>AddServiceHttpClient</c>):
+    /// attempt timeout 3 s, total timeout 10 s, 3 retries from 200 ms with exponential back-off, POST, PUT,
+    /// PATCH and DELETE retried only with an <see cref="IdempotencyKey"/>.
+    /// </summary>
+    public Action<HttpStandardResilienceOptions>? Resilience { get; set; }
 }
 
 /// <summary>Shared constants for service-to-service authentication (client and server use the same values).</summary>

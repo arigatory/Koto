@@ -21,10 +21,13 @@ file sealed class WeatherClient : ServiceHttpClient
     public WeatherClient(HttpClient http) : base(http) { }
 
     public Task<Result<WeatherDto>> ReadAsync(HttpResponseMessage response, CancellationToken ct = default) =>
-        ReadResultAsync<WeatherDto>(response, ct);
+        ReadResultAsync<WeatherDto>(Task.FromResult(response), ct);
 
     public Task<Result> ReadWithoutValueAsync(HttpResponseMessage response, CancellationToken ct = default) =>
-        ReadResultAsync(response, ct);
+        ReadResultAsync(Task.FromResult(response), ct);
+
+    public Task<Result<WeatherDto>> SendAsync(Task<HttpResponseMessage> sending, CancellationToken ct = default) =>
+        ReadResultAsync<WeatherDto>(sending, ct);
 }
 
 // ---------------------------------------------------------------------------
@@ -203,16 +206,64 @@ public sealed class ServiceHttpClientTests
     }
 
     [Fact]
-    public async Task Non_envelope_500_maps_to_server_unexpected_with_status_detail()
+    public async Task Non_envelope_500_maps_to_upstream_failed_with_status_detail()
     {
         var client = new WeatherClient(DummyClient());
 
         var result = await client.ReadAsync(Json(HttpStatusCode.InternalServerError, "<html>oops</html>"));
 
         result.IsFailure.Should().BeTrue();
-        var error = result.FirstError.Should().BeOfType<HttpErrors.ServerUnexpected>().Subject;
-        error.Code.Should().Be("general.server.unexpected");
+        var error = result.FirstError.Should().BeOfType<HttpErrors.UpstreamFailed>().Subject;
+        error.Code.Should().Be("general.remote.upstream-failed");
         error.StatusCode.Should().Be(500);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.ServiceUnavailable, "general.remote.upstream-unavailable")]
+    [InlineData(HttpStatusCode.GatewayTimeout, "general.remote.upstream-timeout")]
+    [InlineData(HttpStatusCode.RequestTimeout, "general.remote.upstream-timeout")]
+    [InlineData(HttpStatusCode.BadGateway, "general.remote.upstream-failed")]
+    [InlineData(HttpStatusCode.Unauthorized, "general.remote.upstream-failed")]
+    [InlineData(HttpStatusCode.TooManyRequests, "general.remote.rate-limited")]
+    public async Task Non_envelope_error_status_maps_to_its_remote_error(HttpStatusCode status, string code)
+    {
+        var client = new WeatherClient(DummyClient());
+
+        var result = await client.ReadAsync(new HttpResponseMessage(status));
+
+        result.FirstError.Code.Should().Be(code);
+    }
+
+    [Fact]
+    public async Task Rate_limited_keeps_the_remote_retry_after()
+    {
+        var client = new WeatherClient(DummyClient());
+        var response = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
+        response.Headers.RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(TimeSpan.FromSeconds(7));
+
+        var result = await client.ReadAsync(response);
+
+        result.FirstError.Should().Be(new HttpErrors.RateLimited(7));
+    }
+
+    [Fact]
+    public async Task A_transport_failure_while_reading_is_a_failed_result()
+    {
+        var client = new WeatherClient(DummyClient());
+
+        var result = await client.SendAsync(Task.FromException<HttpResponseMessage>(new Polly.Timeout.TimeoutRejectedException()));
+
+        result.FirstError.Should().Be(new HttpErrors.UpstreamTimeout(null));
+    }
+
+    [Fact]
+    public async Task An_unexpected_exception_is_not_hidden()
+    {
+        var client = new WeatherClient(DummyClient());
+
+        var act = () => client.SendAsync(Task.FromException<HttpResponseMessage>(new InvalidOperationException("bug")));
+
+        await act.Should().ThrowAsync<InvalidOperationException>();
     }
 
     [Fact]
