@@ -26,10 +26,12 @@ public sealed class Account : EventSourcedAggregateRoot<AccountId>
     {
     }
 
-    public static Account Open()
+    public static Account Open() => Open(Guid.NewGuid());
+
+    public static Account Open(Guid id)
     {
         var account = new Account();
-        account.RaiseEvent(new AccountOpened(Guid.NewGuid()));
+        account.RaiseEvent(new AccountOpened(id));
         return account;
     }
 
@@ -64,7 +66,7 @@ public sealed class MartenUnitOfWorkTests : IAsyncLifetime
         await _postgres.StartAsync();
 
         var services = new ServiceCollection();
-        services.AddKotoMarten(_postgres.GetConnectionString());
+        services.AddKotoMartenWithoutOutbox(_postgres.GetConnectionString());
         _provider = services.BuildServiceProvider();
     }
 

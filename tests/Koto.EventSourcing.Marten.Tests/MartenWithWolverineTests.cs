@@ -1,6 +1,6 @@
 using AwesomeAssertions;
 using Koto.Application;
-using Koto.Messaging.Wolverine.Postgres;
+using Koto.Messaging.Wolverine;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Testcontainers.PostgreSql;
@@ -26,6 +26,41 @@ public static class CreditAccountHandler
     }
 }
 
+public sealed record AccountAnnounced : IntegrationEvent
+{
+    public const string Topic = "wallet.account-announced";
+
+    public string Label { get; init; } = "";
+}
+
+public static class AccountAnnouncedHandler
+{
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> Seen = new();
+
+    public static int Count(string label) => Seen.GetValueOrDefault(label);
+
+    public static void Handle(AccountAnnounced announced) => Seen.AddOrUpdate(announced.Label, 1, (_, n) => n + 1);
+}
+
+public sealed record AccountRefused(string Label) : Koto.Domain.Error("wallet.account.refused", "Refused.");
+
+/// <summary>Opens an account, announces it to other services, then fails or succeeds as told.</summary>
+public sealed record OpenAndAnnounceCommand(string Label, bool Fail) : ICommand;
+
+public sealed class OpenAndAnnounceCommandHandler(
+    IEventSourcedRepository<Account, AccountId> accounts, IIntegrationEventPublisher publisher)
+    : ICommandHandler<OpenAndAnnounceCommand>
+{
+    public async Task<AppResult> HandleAsync(OpenAndAnnounceCommand command, CancellationToken ct = default)
+    {
+        accounts.Append(Account.Open());
+        await publisher.PublishAsync(new AccountAnnounced { Label = command.Label, OccurredAt = DateTimeOffset.UnixEpoch }, ct);
+        if (command.Fail)
+            return new AccountRefused(command.Label);
+        return Koto.Domain.Result.Ok;
+    }
+}
+
 /// <summary>
 /// Marten and the Wolverine outbox share Weasel, their database library. Koto 0.5.0-preview.4 shipped Marten on
 /// Weasel 9 next to WolverineFx on Weasel 8, and a service with both failed at start (TypeLoadException on
@@ -43,12 +78,13 @@ public sealed class MartenWithWolverineTests : IAsyncLifetime
         var connection = _postgres.GetConnectionString();
 
         _host = await Host.CreateDefaultBuilder()
-            .UseWolverine(opts =>
+            .UseWolverine(opts => opts.Discovery.IncludeAssembly(typeof(CreditAccountHandler).Assembly))
+            .ConfigureServices(services =>
             {
-                opts.UseKotoDurableOutbox(connection);
-                opts.Discovery.IncludeAssembly(typeof(CreditAccountHandler).Assembly);
+                services.AddKotoMarten(connection);
+                services.AddKotoWolverine();
+                services.AddKotoApplication(o => o.AddTransactionBehavior(), typeof(CreditAccountHandler).Assembly);
             })
-            .ConfigureServices(services => services.AddKotoMarten(connection))
             .StartAsync();
     }
 
@@ -70,6 +106,39 @@ public sealed class MartenWithWolverineTests : IAsyncLifetime
         await using var read = _host.Services.CreateAsyncScope();
         (await read.ServiceProvider.GetRequiredService<IEventSourcedRepository<Account, AccountId>>().GetByIdAsync(id))!
             .Balance.Should().Be(7);
+    }
+
+    // Runtime B2 of the 2026-12 review: an integration event leaves with the commit of the Marten session, never
+    // without it.
+    [Fact]
+    public async Task An_integration_event_of_a_command_that_failed_does_not_leave_the_service()
+    {
+        var label = Guid.NewGuid().ToString("N");
+
+        (await SendAsync(new OpenAndAnnounceCommand(label, Fail: true))).IsFailure.Should().BeTrue();
+
+        await Task.Delay(TimeSpan.FromSeconds(3));
+        AccountAnnouncedHandler.Count(label).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task An_integration_event_of_a_command_that_succeeded_leaves_once_with_the_commit()
+    {
+        var label = Guid.NewGuid().ToString("N");
+
+        (await SendAsync(new OpenAndAnnounceCommand(label, Fail: false))).IsSuccess.Should().BeTrue();
+
+        var deadline = DateTime.UtcNow.AddSeconds(20);
+        while (DateTime.UtcNow < deadline && AccountAnnouncedHandler.Count(label) == 0)
+            await Task.Delay(100);
+        await Task.Delay(TimeSpan.FromSeconds(2));
+        AccountAnnouncedHandler.Count(label).Should().Be(1);
+    }
+
+    private async Task<AppResult> SendAsync(ICommand command)
+    {
+        await using var scope = _host.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<ICqrsDispatcher>().SendAsync(command);
     }
 
     [Fact]

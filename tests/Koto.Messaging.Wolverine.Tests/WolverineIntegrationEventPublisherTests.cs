@@ -2,35 +2,45 @@ using AwesomeAssertions;
 using Koto.Application;
 using Koto.Messaging.Wolverine.Publishing;
 using NSubstitute;
-using Wolverine;
 
 namespace Koto.Messaging.Wolverine.Tests;
+
+public interface IOutboxUnitOfWork : IUnitOfWork, IIntegrationEventOutbox;
 
 public class WolverineIntegrationEventPublisherTests
 {
     private sealed record OrderPlaced(string OrderId) : IntegrationEvent;
 
     [Fact]
-    public async Task PublishAsync_delegates_to_message_bus()
+    public async Task An_event_is_handed_to_the_unit_of_work_and_sent_with_its_commit()
     {
-        var bus = Substitute.For<IMessageBus>();
-        var publisher = new WolverineIntegrationEventPublisher(bus);
+        var unitOfWork = Substitute.For<IOutboxUnitOfWork>();
+        var publisher = new WolverineIntegrationEventPublisher([unitOfWork]);
         var @event = new OrderPlaced("ord-1") { OccurredAt = DateTimeOffset.UnixEpoch };
 
         await publisher.PublishAsync(@event);
 
-        await bus.Received(1).PublishAsync(@event);
+        unitOfWork.Received(1).Enqueue(@event);
     }
 
     [Fact]
-    public async Task PublishAsync_propagates_exceptions_from_bus()
+    public async Task Without_a_unit_of_work_publishing_is_refused_instead_of_sent_outside_a_transaction()
     {
-        var bus = Substitute.For<IMessageBus>();
-        bus.PublishAsync(Arg.Any<object>()).Returns(x => throw new InvalidOperationException("bus down"));
-        var publisher = new WolverineIntegrationEventPublisher(bus);
+        var publisher = new WolverineIntegrationEventPublisher([]);
 
         var act = () => publisher.PublishAsync(new OrderPlaced("ord-2") { OccurredAt = DateTimeOffset.UnixEpoch });
 
-        await act.Should().ThrowAsync<InvalidOperationException>();
+        (await act.Should().ThrowAsync<InvalidOperationException>())
+            .WithMessage("*OrderPlaced*no IUnitOfWork*AddKotoEFCore*");
+    }
+
+    [Fact]
+    public async Task A_unit_of_work_that_cannot_carry_integration_events_is_named_in_the_refusal()
+    {
+        var publisher = new WolverineIntegrationEventPublisher([Substitute.For<IUnitOfWork>()]);
+
+        var act = () => publisher.PublishAsync(new OrderPlaced("ord-3") { OccurredAt = DateTimeOffset.UnixEpoch });
+
+        (await act.Should().ThrowAsync<InvalidOperationException>()).WithMessage("*IIntegrationEventOutbox*");
     }
 }

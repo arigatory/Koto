@@ -8,6 +8,17 @@ namespace Koto.EventSourcing.Marten;
 /// Marten-backed implementation of <see cref="IEventSourcedRepository{TAgg,TId}"/>.
 /// Requires <typeparamref name="TId"/> to be a <see cref="StronglyTypedId{Guid}"/>
 /// so the underlying <see cref="Guid"/> can be used as the Marten stream identity.
+/// <para>
+/// Optimistic concurrency (ADR-030): a new aggregate (<see cref="EventSourcedAggregateRoot{TId}.Version"/> 0) starts its
+/// stream, a loaded one appends with the version it was loaded at. If another command stored events in between (or
+/// started a stream with the same id), the commit throws <see cref="System.Data.DBConcurrencyException"/> and nothing
+/// is saved; <c>TransactionBehavior</c> repeats the command, and after the last attempt answers
+/// <c>general.aggregate.conflict</c> (409).
+/// </para>
+/// <para>
+/// <see cref="GetByIdAsync"/> replays the whole stream. For long streams keep a snapshot
+/// (<c>opts.Projections.Snapshot&lt;TAgg&gt;(SnapshotLifecycle.Inline)</c>) and read it for queries; see the README.
+/// </para>
 /// </summary>
 public class MartenEventSourcedRepository<TAgg, TId> : IEventSourcedRepository<TAgg, TId>
     where TAgg : EventSourcedAggregateRoot<TId>
@@ -37,7 +48,7 @@ public class MartenEventSourcedRepository<TAgg, TId> : IEventSourcedRepository<T
     public async Task SaveAsync(TAgg aggregate, CancellationToken ct = default)
     {
         Append(aggregate);
-        await _session.SaveChangesAsync(ct).ConfigureAwait(false);
+        await MartenConflicts.SaveAsync(() => _session.SaveChangesAsync(ct)).ConfigureAwait(false);
         _tracker.ClearAll();
     }
 
@@ -47,7 +58,11 @@ public class MartenEventSourcedRepository<TAgg, TId> : IEventSourcedRepository<T
         var events = aggregate.UncommittedEvents;
         if (events.Count == 0) return;
 
-        _session.Events.Append(aggregate.Id.Value, events.Cast<object>().ToArray());
+        var data = events.Cast<object>().ToArray();
+        if (aggregate.Version == 0)
+            _session.Events.StartStream<TAgg>(aggregate.Id.Value, data);
+        else
+            _session.Events.Append(aggregate.Id.Value, aggregate.Version + data.Length, data);
         _tracker.Track(aggregate);
     }
 }

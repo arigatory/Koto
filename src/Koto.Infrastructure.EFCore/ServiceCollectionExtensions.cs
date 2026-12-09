@@ -17,8 +17,8 @@ public static class ServiceCollectionExtensions
     /// (outbox in the same transaction) and the generic <see cref="Repository{TAgg,TId}"/>.
     /// </summary>
     /// <remarks>
-    /// Also call <c>opts.PublishDomainEventsFromEntityFrameworkCore&lt;IHasDomainEvents, IDomainEvent&gt;(e => e.DomainEvents)</c>
-    /// in your <c>WolverineOptions</c> to enable automatic domain event dispatch.
+    /// Domain events are published by <see cref="EfCoreUnitOfWork{TContext}"/> on commit; do not also switch on
+    /// Wolverine's <c>PublishDomainEventsFromEntityFrameworkCore</c> (every event would be delivered twice, ADR-030).
     /// </remarks>
     public static IServiceCollection AddKotoEFCore<TContext>(
         this IServiceCollection services,
@@ -32,7 +32,6 @@ public static class ServiceCollectionExtensions
         services.ConfigureWolverine(opts => opts.CodeGeneration.AlwaysUseServiceLocationFor<TContext>());
         // Lets a save inside a Wolverine handler clear the events Wolverine has just scraped (KotoDbContext refuses
         // to drop events nobody took).
-        services.TryAddEnumerable(ServiceDescriptor.Singleton<IDomainEventScraper, DomainEventsTakenByWolverine>());
         // Default unit of work: commits publish domain events through the Wolverine outbox.
         // TryAdd — a hand-written IUnitOfWork registered by the consumer wins.
         services.TryAddScoped<IUnitOfWork, EfCoreUnitOfWork<TContext>>();

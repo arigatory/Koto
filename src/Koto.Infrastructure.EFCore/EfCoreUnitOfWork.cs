@@ -17,9 +17,16 @@ namespace Koto.Infrastructure.EFCore;
 /// plain HTTP endpoints, not only inside Wolverine message handlers.
 /// </para>
 /// <para>
-/// Without domain events the commit is a plain <c>SaveChangesAsync</c>. If aggregates raised events
-/// and no <see cref="IDbContextOutbox"/> is registered, <see cref="CommitAsync"/> throws instead of
-/// losing them silently.
+/// It is the only road domain events take (ADR-030): Wolverine's own scraping is not switched on, so an event is
+/// published once, whether the commit runs in <c>TransactionBehavior</c> or in a Wolverine handler.
+/// </para>
+/// <para>
+/// Integration events handed over by <see cref="IIntegrationEventPublisher"/> (<see cref="IIntegrationEventOutbox"/>)
+/// travel the same way: written with the commit, sent after it, dropped by <see cref="RollbackAsync"/>.
+/// </para>
+/// <para>
+/// Without events the commit is a plain <c>SaveChangesAsync</c>. If there are events and no
+/// <see cref="IDbContextOutbox"/> is registered, <see cref="CommitAsync"/> throws instead of losing them silently.
 /// </para>
 /// <para>
 /// No database transaction is held while the handler runs (ADR-029): <see cref="BeginTransactionAsync"/> opens the
@@ -30,11 +37,12 @@ namespace Koto.Infrastructure.EFCore;
 /// </para>
 /// </summary>
 /// <typeparam name="TContext">The service's <see cref="KotoDbContext"/>.</typeparam>
-public class EfCoreUnitOfWork<TContext> : IUnitOfWork
+public class EfCoreUnitOfWork<TContext> : IUnitOfWork, IIntegrationEventOutbox
     where TContext : KotoDbContext
 {
     private readonly TContext _context;
     private readonly IDbContextOutbox? _outbox;
+    private readonly List<IIntegrationEvent> _integrationEvents = [];
     private bool _open;
 
     /// <summary>Initializes the unit of work.</summary>
@@ -55,6 +63,19 @@ public class EfCoreUnitOfWork<TContext> : IUnitOfWork
     {
         _open = true;
         return Task.CompletedTask;
+    }
+
+    // An event nobody in the service reacts to is not published (ADR-030); the type check is cached.
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, bool> NotPublishedTypes = new();
+
+    private static bool NotPublished(Type eventType) =>
+        NotPublishedTypes.GetOrAdd(eventType, t => t.IsDefined(typeof(NotPublishedAttribute), inherit: false));
+
+    /// <inheritdoc/>
+    public void Enqueue(IIntegrationEvent integrationEvent)
+    {
+        ArgumentNullException.ThrowIfNull(integrationEvent);
+        _integrationEvents.Add(integrationEvent);
     }
 
     /// <inheritdoc/>
@@ -93,24 +114,31 @@ public class EfCoreUnitOfWork<TContext> : IUnitOfWork
         var domainEvents = _context.ChangeTracker
             .Entries<IHasDomainEvents>()
             .SelectMany(e => e.Entity.DomainEvents)
+            .Where(e => !NotPublished(e.GetType()))
             .ToList();
 
-        if (domainEvents.Count == 0)
+        if (domainEvents.Count == 0 && _integrationEvents.Count == 0)
         {
+            // Whatever events remain are [NotPublished]: nobody reacts to them, so the save may clear them.
+            _context.DomainEventsTaken();
             await _context.SaveChangesAsync(ct).ConfigureAwait(false);
             return;
         }
 
         var outbox = _outbox
             ?? throw new InvalidOperationException(
-                $"{domainEvents.Count} domain event(s) ({string.Join(", ", domainEvents.Select(e => e.GetType().Name).Distinct())}) " +
-                "were raised by tracked aggregates, but no Wolverine outbox (IDbContextOutbox) is registered, so they would be lost. " +
+                $"{domainEvents.Count + _integrationEvents.Count} event(s) " +
+                $"({string.Join(", ", domainEvents.Cast<object>().Concat(_integrationEvents).Select(e => e.GetType().Name).Distinct())}) " +
+                "are waiting for this commit, but no Wolverine outbox (IDbContextOutbox) is registered, so they would be lost. " +
                 "Configure Wolverine with the EF Core outbox (UseWolverine + UseKotoDurableOutbox / AddKotoEFCore) " +
                 "or register your own IUnitOfWork that dispatches domain events.");
 
         outbox.Enroll(_context);
         foreach (var domainEvent in domainEvents)
             await outbox.PublishAsync(domainEvent).ConfigureAwait(false);
+        foreach (var integrationEvent in _integrationEvents)
+            await outbox.PublishAsync(integrationEvent).ConfigureAwait(false);
+        _integrationEvents.Clear();
 
         // Message envelopes and entity changes are saved in one transaction, then the messages are sent.
         _context.DomainEventsTaken();
@@ -120,8 +148,9 @@ public class EfCoreUnitOfWork<TContext> : IUnitOfWork
     /// <inheritdoc/>
     public Task RollbackAsync(CancellationToken ct = default)
     {
-        // Nothing reached the database: forgetting the tracked changes is the rollback. Without it a later commit
-        // in the same scope would save what the failed command left behind.
+        // Nothing reached the database: forgetting the tracked changes and the queued integration events is the
+        // rollback. Without it a later commit in the same scope would save what the failed command left behind.
+        _integrationEvents.Clear();
         _context.ChangeTracker.Clear();
         _open = false;
         return Task.CompletedTask;

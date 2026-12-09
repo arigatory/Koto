@@ -1,4 +1,5 @@
-using Koto.Domain;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Wolverine;
 using Wolverine.EntityFrameworkCore;
 using Wolverine.Postgresql;
@@ -10,10 +11,17 @@ public static class WolverineOptionsExtensions
 {
     /// <summary>
     /// Full durable outbox setup: envelopes in the service's Postgres, the durable policy
-    /// on all outgoing endpoints, integration with EF Core transactions, and automatic scraping
-    /// of domain events from aggregates on saves inside Wolverine handlers.
-    /// (Saves from ordinary code publish events through <c>EfCoreUnitOfWork</c> —
-    /// see Koto.Infrastructure.EFCore, ADR-022.)
+    /// on all outgoing endpoints and integration with EF Core transactions.
+    /// <para>
+    /// Domain events take one road: <c>IUnitOfWork.CommitAsync</c> (<c>EfCoreUnitOfWork</c>) puts them into the outbox
+    /// in the commit's transaction, whether the commit runs in the dispatcher's <c>TransactionBehavior</c> or in a
+    /// Wolverine handler. Wolverine's own scraping (<c>PublishDomainEventsFromEntityFrameworkCore</c>) is not switched
+    /// on: with it every event was delivered twice (ADR-030).
+    /// </para>
+    /// <para>
+    /// Once the host has started, a check fails the start when a domain event of the service's aggregates has no
+    /// handler (mark it <c>[NotPublished]</c> if nobody reacts to it) or when the scraping was switched on anyway.
+    /// </para>
     /// </summary>
     /// <param name="options">The Wolverine options.</param>
     /// <param name="postgresConnectionString">Connection string to the service's database.</param>
@@ -26,8 +34,10 @@ public static class WolverineOptionsExtensions
         options.PersistMessagesWithPostgresql(postgresConnectionString);
         options.Policies.UseDurableOutboxOnAllSendingEndpoints();
         options.UseEntityFrameworkCoreTransactions();
-        options.PublishDomainEventsFromEntityFrameworkCore<IHasDomainEvents, IDomainEvent>(
-            e => e.DomainEvents);
+
+        // Every domain event has somewhere to go, and scraping is not switched on twice (checked once started).
+        var registrations = options.Services;
+        options.Services.AddSingleton<IHostedService>(sp => new DomainEventRoutesCheck(sp, registrations));
         return options;
     }
 }

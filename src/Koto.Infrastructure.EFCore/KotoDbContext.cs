@@ -16,9 +16,8 @@ namespace Koto.Infrastructure.EFCore;
 ///   off for one aggregate with <see cref="EntityTypeBuilderExtensions.HasNoConcurrencyCheck{TEntity}"/>;</item>
 ///   <item>refuses a model in which <c>GetByIdAsync</c> would load an aggregate without its parts;</item>
 ///   <item>never drops domain events: a save clears them only after a publisher took them
-///   (<see cref="EfCoreUnitOfWork{TContext}"/> through the outbox, Wolverine's scraping). Inside a transaction that
-///   Wolverine's transactional middleware commits, with its domain event scraping configured, they stay on the
-///   aggregates for that commit. Any other save with pending events throws instead of losing them.</item>
+///   (<see cref="EfCoreUnitOfWork{TContext}"/> through the outbox, the only road, ADR-030). Any other save with
+///   pending events throws instead of losing them.</item>
 /// </list>
 /// </summary>
 public abstract class KotoDbContext : DbContext
@@ -30,7 +29,7 @@ public abstract class KotoDbContext : DbContext
 
     /// <summary>
     /// Called by whoever has just handed the pending domain events of the tracked aggregates to a publisher
-    /// (the unit of work, Wolverine's scraping): the next save may proceed and clears them after it succeeds.
+    /// (the unit of work): the next save may proceed and clears them after it succeeds.
     /// </summary>
     internal void DomainEventsTaken() => _domainEventsTaken = true;
 
@@ -78,26 +77,16 @@ public abstract class KotoDbContext : DbContext
             .ToList();
         if (holders.Count > 0 && !_domainEventsTaken)
         {
-            // Inside a transaction someone else commits, with Wolverine scraping configured (its transactional
-            // middleware saves first and scrapes at its commit): the events stay on the aggregates for it.
-            if (Database.CurrentTransaction is null || !DomainEventsTakenByWolverine.AreScraped(ApplicationServices()))
-            {
-                var events = holders.SelectMany(h => h.DomainEvents).Select(e => e.GetType().Name).Distinct();
-                throw new InvalidOperationException(
-                    $"Koto: the tracked aggregates hold domain events ({string.Join(", ", events)}) that nobody has published, and " +
-                    "SaveChanges would lose them. Commit through IUnitOfWork.CommitAsync() (the command pipeline does it for you): " +
-                    "it saves and publishes them through the outbox in one transaction.");
-            }
-
-            holders = [];
+            var events = holders.SelectMany(h => h.DomainEvents).Select(e => e.GetType().Name).Distinct();
+            throw new InvalidOperationException(
+                $"Koto: the tracked aggregates hold domain events ({string.Join(", ", events)}) that nobody has published, and " +
+                "SaveChanges would lose them. Commit through IUnitOfWork.CommitAsync() (the command pipeline does it for you): " +
+                "it saves and publishes them through the outbox in one transaction.");
         }
 
         AggregateVersions.Stamp(entries);
         return holders;
     }
-
-    private IServiceProvider? ApplicationServices() =>
-        this.GetService<IDbContextOptions>().FindExtension<CoreOptionsExtension>()?.ApplicationServiceProvider;
 
     private static void ClearEvents(List<IHasDomainEvents> holders)
     {
