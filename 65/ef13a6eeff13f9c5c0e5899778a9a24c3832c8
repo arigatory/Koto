@@ -1,0 +1,23 @@
+adr/ADR-019-http-integration-client.md
+  s_a6c0ded000d54c::t_643395b7c2d2d3 158-167
+docs/review-fixes/http-scheduling.md
+  s_a6c0ded000d54c::t_777a34ac9608ba 1-161
+adr/ADR-014-quartz-scheduling.md
+  s_a6c0ded000d54c::t_643395b7c2d2d3 163-171
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "65ef13a6eeff13f9c5c0e5899778a9a24c3832c8",
+  "prompts": {},
+  "sessions": {
+    "s_a6c0ded000d54c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "30facb2d-c1d1-4acb-83e9-e62fbb695a02",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
