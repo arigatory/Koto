@@ -1,6 +1,7 @@
 using System.Reflection;
 using Koto.Application;
 using Koto.Domain;
+using Koto.Testing.Inspection;
 
 namespace Koto.Testing.Catalog;
 
@@ -75,6 +76,113 @@ public static class ErrorCatalog
 
         if (problems.Count > 0)
             throw new InvalidOperationException("Error catalog problems:\n - " + string.Join("\n - ", problems));
+    }
+
+    /// <summary>
+    /// Asserts that every error of the catalog in <paramref name="catalogs"/> is named by a test in
+    /// <paramref name="tests"/>: <c>.Should().BeFailureWith&lt;T&gt;()</c>, <c>.Should().HaveError&lt;T&gt;()</c> or a
+    /// scenario step <c>Fails&lt;T&gt;(…)</c>. An error no test names is a rule nobody has seen refuse:
+    /// <code>
+    /// [Fact]
+    /// public void Every_error_is_tested() =>
+    ///     ErrorCatalog.ShouldBeCovered(typeof(OrderTests).Assembly, typeof(Order).Assembly, typeof(PlaceOrderHandler).Assembly);
+    /// </code>
+    /// The test assembly is read as compiled code: nothing runs.
+    /// </summary>
+    /// <param name="tests">The assembly with the tests, e.g. <c>typeof(OrderTests).Assembly</c>.</param>
+    /// <param name="catalogs">The assemblies whose errors must be covered: the domain and the use cases.</param>
+    /// <exception cref="ArgumentException">No catalog assembly is given.</exception>
+    /// <exception cref="InvalidOperationException">Some errors are named by no test; the message lists them.</exception>
+    public static void ShouldBeCovered(Assembly tests, params Assembly[] catalogs)
+    {
+        ArgumentNullException.ThrowIfNull(tests);
+        ArgumentNullException.ThrowIfNull(catalogs);
+        if (catalogs.Length == 0)
+            throw new ArgumentException("Name the assemblies whose errors the tests should cover.", nameof(catalogs));
+
+        var named = NamedByTests(tests);
+        var missing = ErrorTypes(catalogs).Where(type => !named.Contains(type)).ToList();
+        if (missing.Count == 0)
+            return;
+
+        var lines = missing.Select(type => $"{type.Name} ({CodeOf(type)})");
+        throw new InvalidOperationException(
+            $"Every error should be named by a test, but no test in '{tests.GetName().Name}' names:\n - " +
+            string.Join("\n - ", lines) +
+            $"\nWrite a test that ends in .Should().BeFailureWith<{missing[0].Name}>() (or HaveError<{missing[0].Name}>(), " +
+            $"or a scenario step Fails<{missing[0].Name}>(…)).");
+    }
+
+    /// <summary>
+    /// Asserts that a handler never answers an error in its short form when a fuller one exists: when a record
+    /// derives from <see cref="EnrichedError"/> and takes an error <c>X</c>
+    /// (<c>MeetupFullWithAlternative(MeetupFull Cause, Guid AlternativeId)</c>), every handler that can answer
+    /// <c>X</c> must build it — usually <c>errors.Enrich&lt;X&gt;(x =&gt; new Fuller(x, …))</c>.
+    /// The same contract the API checks at run time on a concrete refusal, checked here for every handler at once,
+    /// by reading which errors each handler can reach.
+    /// </summary>
+    /// <param name="assemblies">The domain and the use cases.</param>
+    /// <exception cref="InvalidOperationException">A handler can answer a short form; the message lists every case.</exception>
+    public static void EnrichmentShouldBeComplete(params Assembly[] assemblies)
+    {
+        ArgumentNullException.ThrowIfNull(assemblies);
+        var behavior = new Behavior(assemblies);
+        var fuller = Behavior.FullerForms(behavior.Types).ToList();
+        if (fuller.Count == 0)
+            return;
+
+        var problems = new List<string>();
+        foreach (var (handler, request, _) in behavior.Handlers().OrderBy(h => h.Handler.Name, StringComparer.Ordinal))
+        {
+            var facts = behavior.UseCase(request);
+            foreach (var answer in facts.Answers.Where(answer => answer.Error is not null && answer.Cause is null))
+            {
+                var form = fuller.FirstOrDefault(form => form.Cause.IsAssignableFrom(answer.Error));
+                if (form.Fuller is null || facts.Enriched.Any(enriched => enriched.IsAssignableFrom(answer.Error)))
+                    continue;
+
+                var name = answer.Error!.Name;
+                problems.Add(
+                    $"{handler.Name} can answer {name} (from {answer.Origin}), but {form.Fuller.Name} adds data clients rely on: " +
+                    $"build it in the handler — errors.Enrich<{name}>(x => new {form.Fuller.Name}(x, …)).");
+            }
+        }
+
+        if (problems.Count > 0)
+            throw new InvalidOperationException("Errors that reach clients without their fuller form:\n - " + string.Join("\n - ", problems));
+    }
+
+    // The error types a test assembly names in BeFailureWith<T>, HaveError<T> and Scenario.Fails<T>.
+    private static HashSet<Type> NamedByTests(Assembly tests)
+    {
+        var helpers = typeof(ErrorCatalog).Assembly;
+        var named = new HashSet<Type>();
+        foreach (var method in AssemblyScanning.GetLoadableTypes(tests).SelectMany(MethodBodies.DeclaredBy))
+        {
+            foreach (var instruction in MethodBodies.Read(method))
+            {
+                if (instruction is { Invokes: true, Member: MethodInfo { IsGenericMethod: true } assertion }
+                    && assertion.Name is "BeFailureWith" or "HaveError" or "Fails"
+                    && assertion.DeclaringType?.Assembly == helpers)
+                {
+                    named.UnionWith(assertion.GetGenericArguments().Where(type => typeof(Error).IsAssignableFrom(type)));
+                }
+            }
+        }
+
+        return named;
+    }
+
+    internal static string CodeOf(Type type)
+    {
+        try
+        {
+            return Instantiate(type).Code;
+        }
+        catch (InvalidOperationException)
+        {
+            return "code unknown";
+        }
     }
 
     /// <summary>Stand-in for abstract error parameters (e.g. the <c>Inner</c> of an enriched record).</summary>

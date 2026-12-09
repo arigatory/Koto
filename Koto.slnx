@@ -25,7 +25,9 @@
     <Project Path="src/Koto.Validation/Koto.Validation.csproj" />
   </Folder>
   <Folder Name="/tests/Fixtures/">
+    <Project Path="tests/Fixtures/ClockDomain/ClockDomain.csproj" />
     <Project Path="tests/Fixtures/LeakyDomain/LeakyDomain.csproj" />
+    <Project Path="tests/Fixtures/Meetups/Meetups.csproj" />
     <Project Path="tests/Fixtures/MisplacedValidator/MisplacedValidator.csproj" />
     <Project Path="tests/Fixtures/ParcelContracts/ParcelContracts.csproj" />
     <Project Path="tests/Fixtures/PureDomain/PureDomain.csproj" />

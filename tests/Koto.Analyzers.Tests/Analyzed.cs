@@ -48,12 +48,18 @@ internal static class Analyzed
     public static Task<IReadOnlyList<Found>> Members(string members) =>
         Source(Prelude + "public class Sample\n{\n" + members + "\n}\n");
 
+    /// <summary>Analyzes <paramref name="members"/> the way a test project would see them: with xUnit referenced.</summary>
+    public static Task<IReadOnlyList<Found>> TestMembers(string members) =>
+        Source(Prelude + "public class Sample\n{\n" + members + "\n}\n", asTests: true);
+
     /// <summary>Analyzes a whole source file.</summary>
-    public static async Task<IReadOnlyList<Found>> Source(string source, bool withKoto = true)
+    public static async Task<IReadOnlyList<Found>> Source(string source, bool withKoto = true, bool asTests = false)
     {
-        var references = withKoto
-            ? References
-            : [.. References.Where(r => !Path.GetFileName(r.Display!).StartsWith("Koto.", StringComparison.Ordinal))];
+        // The test process runs on xUnit; a sample is production code unless it asks to be a test project.
+        var references = References
+            .Where(r => withKoto || !Path.GetFileName(r.Display!).StartsWith("Koto.", StringComparison.Ordinal))
+            .Where(r => asTests || !Path.GetFileName(r.Display!).StartsWith("xunit", StringComparison.OrdinalIgnoreCase))
+            .ToArray();
         var compilation = CSharpCompilation.Create(
             "Sample",
             [CSharpSyntaxTree.ParseText(source)],
@@ -65,7 +71,7 @@ internal static class Analyzed
             throw new InvalidOperationException("The sample does not compile:\n" + string.Join("\n", broken));
 
         var diagnostics = await compilation
-            .WithAnalyzers([new ResultUsageAnalyzer()])
+            .WithAnalyzers([new ResultUsageAnalyzer(), new ErrorCodeAnalyzer(), new UncheckedValueAnalyzer()])
             .GetAnalyzerDiagnosticsAsync();
 
         return [.. diagnostics
