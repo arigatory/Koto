@@ -1,0 +1,45 @@
+samples/Shop/Shop.Tests/ShopScenarioTests.cs
+  s_8bd46b5d956da1::t_559df2f997c691 27,29-34,78,80-81
+docs/review-fixes/analyzers-testing.md
+  s_8bd46b5d956da1::t_78567764544643 137
+  s_8bd46b5d956da1::t_d8908b23f74df2 19-28
+src/Koto.Testing/README.md
+  s_8bd46b5d956da1::t_d8908b23f74df2 121-124,154,158-161
+samples/Shop/Shop.Tests/ArchitectureTests.cs
+  s_8bd46b5d956da1::t_559df2f997c691 33-35
+  s_8bd46b5d956da1::t_283a5d22b24a39 32
+samples/Shop/Shop.Application/Customers/RegisterCustomer.cs
+  s_8bd46b5d956da1::t_5983d9cdc4a608 28,30
+tests/Koto.Domain.Tests/ErrorTests.cs
+  s_8bd46b5d956da1::t_5983d9cdc4a608 101,103
+tests/Fixtures/Meetups/Application/UseCases.cs
+  s_8bd46b5d956da1::t_986e5ae2cbff12 103-127
+src/Koto.Testing/Inspection/Behavior.cs
+  s_8bd46b5d956da1::t_935208873081f4 255-256,261-269,299,301
+tests/Koto.Testing.Tests/DomainMapBehaviourTests.cs
+  s_8bd46b5d956da1::t_986e5ae2cbff12 97-108
+  s_8bd46b5d956da1::t_d30729ef5a6c8b 94-96
+src/Koto.Testing/Architecture/Layers.cs
+  s_8bd46b5d956da1::t_d527c74afa8f81 138-139,169,193-195,206,211,213-218,240
+adr/ADR-033-behaviour-from-code.md
+  s_8bd46b5d956da1::t_d8908b23f74df2 83-84,95-99
+tests/Koto.Testing.Tests/ClockTests.cs
+  s_8bd46b5d956da1::t_ea43f8032012b4 35-43,47
+  s_8bd46b5d956da1::t_085c4c400c8649 34
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9aa0f7a63a90e5c4f9b354567664de3575b3dfad",
+  "prompts": {},
+  "sessions": {
+    "s_8bd46b5d956da1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "29d80dcd-cf52-45cb-9c22-4a7ce50f9503",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
