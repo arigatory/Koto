@@ -1,0 +1,180 @@
+tests/Koto.Observability.Tests/TelemetrySourcesTests.cs
+  s_7b0d989fb9b2f9::t_4728a8fd7edaa4 1-46
+src/Koto.Messaging.Wolverine.Postgres/PostgresProcessedMessageStore.cs
+  s_7b0d989fb9b2f9::t_351721a3bbe558 8-11,14-31,38,55,63-103,108,110,113,117,122,124,131-132,140,159,168-205
+tests/Koto.Messaging.Wolverine.Tests/ProcessedMessageStoreStartupCheckTests.cs
+  s_7b0d989fb9b2f9::t_aa97ba3e4a35f6 1-67
+tests/Koto.Messaging.Wolverine.Tests/CorrelationIdMiddlewareTests.cs
+  s_7b0d989fb9b2f9::t_70a721121b7f70 2,12,18-19
+  s_7b0d989fb9b2f9::t_3c734b76d88d86 14,16,20,23-24,26,28,30,32-33
+  s_7b0d989fb9b2f9::t_dd43097a483e79 5
+src/Koto.Application/CQRS/CqrsDispatcher.cs
+  s_7b0d989fb9b2f9::t_193eb95d87b21b 32,44,56
+  s_7b0d989fb9b2f9::t_7d78cbcb3a6f16 2,33,45,57-79
+src/Koto.Messaging.Wolverine.Postgres/ProcessedMessageCleanupService.cs
+  s_7b0d989fb9b2f9::t_4f322d96785e69 30-39,41-53,55
+src/Koto.Api.FastEndpoints/KotoFastEndpointsConfig.cs
+  s_7b0d989fb9b2f9::t_e3041245f7f0df 132
+src/Koto.Messaging.Wolverine/README.md
+  s_7b0d989fb9b2f9::t_b2d924807f6bef 9,12-15,21-24,26-31,33,35-36,38-40,42,44,46-59,61-63,65,70-73,75,77,82-88,90-94,97,100-102,104,106-109,125-135
+tests/Koto.Api.FastEndpoints.Tests/CorrelationIdMiddlewareTests.cs
+  s_7b0d989fb9b2f9::t_aef2cd45ddf812 2,4,14,26,42,70,78-113
+tests/Koto.Application.Tests/Observability/PartitionKeyTests.cs
+  s_7b0d989fb9b2f9::t_3b82d574af74fc 10
+  s_7b0d989fb9b2f9::t_b414f41c527bf5 1-9,11-30
+src/Koto.Messaging.Wolverine/Consuming/IntegrationCommandConsumerBase.cs
+  s_7b0d989fb9b2f9::t_e18daa65491dfc 32
+  s_7b0d989fb9b2f9::t_aa3207a95bec3a 4,10-11,17-18,29,31,36,41
+  s_7b0d989fb9b2f9::t_2e531c0b1a5104 5
+tests/Koto.Messaging.Wolverine.Tests/KafkaWireTests.cs
+  s_7b0d989fb9b2f9::t_3a339e5cebc3a4 105-106,117,173
+  s_7b0d989fb9b2f9::t_0d18ff34b5b6c8 1-12,14,16-104,107-116,118-172,174-180
+  s_7b0d989fb9b2f9::t_48fd1e844d6351 13
+  s_7b0d989fb9b2f9::t_dd43097a483e79 15
+tests/Fixtures/ParcelContracts/Parcels.cs
+  s_7b0d989fb9b2f9::t_48fd1e844d6351 1-11,13-19
+  s_7b0d989fb9b2f9::t_3b82d574af74fc 12
+src/Koto.Messaging.Wolverine/Consuming/ConsumerLog.cs
+  s_7b0d989fb9b2f9::t_aa3207a95bec3a 1-34
+src/Koto.Messaging.Wolverine/ServiceCollectionExtensions.cs
+  s_7b0d989fb9b2f9::t_fd4f17cf44f862 6,14-16,19-21,33,35-39
+src/Koto.Infrastructure.Http/CorrelationIdHandler.cs
+  s_7b0d989fb9b2f9::t_6fbedaf4765230 1-2,6-8,25-26
+tests/Koto.Messaging.Wolverine.Postgres.Tests/PostgresProcessedMessageStoreTests.cs
+  s_7b0d989fb9b2f9::t_6089fe15e5870a 158,161-163
+  s_7b0d989fb9b2f9::t_37e403e90aafb1 2-3,31,34-35,43-44,52-69,71,73,75,77-78,80,83,85,87-90,93-94,96-98,100-110,114,116,120-122,124-137,141,143,147-148,151,157,166-167,169,172,178,186-190,192-231
+src/Koto.Application/README.md
+  s_7b0d989fb9b2f9::t_08f77990ff0801 166-178
+src/Koto.Application/Observability/KotoDiagnostics.cs
+  s_7b0d989fb9b2f9::t_ed2a8284901689 1-37
+src/Koto.Messaging.Wolverine/KotoWolverineOptions.cs
+  s_7b0d989fb9b2f9::t_21536f45e1f1ae 13,17-36
+tests/Koto.Application.Tests/Observability/DispatcherTelemetryTests.cs
+  s_7b0d989fb9b2f9::t_36b11c5ecaa7a8 1-55,57-69,71-111,114-121
+  s_7b0d989fb9b2f9::t_e41d1704339eba 56,70,112-113
+src/Koto.Messaging.Wolverine/Consuming/MessageInProgressException.cs
+  s_7b0d989fb9b2f9::t_4a9275f7a21138 1-23
+src/Koto.Api.FastEndpoints/Middleware/GlobalExceptionHandler.cs
+  s_7b0d989fb9b2f9::t_e3041245f7f0df 45
+src/Koto.Api.FastEndpoints/Middleware/CorrelationIdMiddleware.cs
+  s_7b0d989fb9b2f9::t_e3041245f7f0df 1-2,8-12,21-23,25,28-29
+src/Koto.Api.FastEndpoints/README.md
+  s_7b0d989fb9b2f9::t_2e08d88aa45864 17
+src/Koto.Observability/Enrichers/CorrelationIdEnricher.cs
+  s_7b0d989fb9b2f9::t_dcb1b338135340 1,8-10,17-21,23
+tests/Koto.Messaging.Wolverine.Tests/WolverineOptionsExtensionsTests.cs
+  s_7b0d989fb9b2f9::t_03b5745a49ff3b 32,46,58,64-73
+src/Koto.Messaging.Wolverine/Middleware/WolverineCorrelation.cs
+  s_7b0d989fb9b2f9::t_e18daa65491dfc 1-32
+tests/Koto.Infrastructure.Http.Tests/ServiceHttpClientTests.cs
+  s_7b0d989fb9b2f9::t_7429843c9eeb15 222,244
+tests/Koto.Infrastructure.Http.Tests/CorrelationPropagationTests.cs
+  s_7b0d989fb9b2f9::t_046e01e62826e1 1-54
+src/Koto.Observability/Koto.Observability.csproj
+  s_7b0d989fb9b2f9::t_dcb1b338135340 6,26-27
+  s_7b0d989fb9b2f9::t_f0bf66ab9a0f77 28-29
+src/Koto.Api.FastEndpoints/Endpoints/EndpointResultExtensions.cs
+  s_7b0d989fb9b2f9::t_e3041245f7f0df 21,31
+src/Koto.Messaging.Wolverine/Consuming/ProcessedMessageStoreStartupCheck.cs
+  s_7b0d989fb9b2f9::t_fd4f17cf44f862 1-33
+src/Koto.Application/Integration/IIntegrationEvent.cs
+  s_7b0d989fb9b2f9::t_1a8a07128193f2 24-25,27
+  s_7b0d989fb9b2f9::t_4a9275f7a21138 21-23,26
+src/Koto.Messaging.Wolverine/Middleware/CorrelationIdMiddleware.cs
+  s_7b0d989fb9b2f9::t_aa3207a95bec3a 1,8-10,12,19,21
+  s_7b0d989fb9b2f9::t_2e531c0b1a5104 3
+  s_7b0d989fb9b2f9::t_e18daa65491dfc 22
+  s_7b0d989fb9b2f9::t_f7b2ad620b2bf9 14-18
+tests/Koto.Api.FastEndpoints.Tests/KotoFastEndpointsConfigTests.cs
+  s_7b0d989fb9b2f9::t_aef2cd45ddf812 30
+tests/Koto.Application.Tests/Observability/CorrelationContextTests.cs
+  s_7b0d989fb9b2f9::t_36b11c5ecaa7a8 1-46
+src/Koto.Messaging.Wolverine/Kafka/IntegrationEventKafkaMapper.cs
+  s_7b0d989fb9b2f9::t_9618e6bd80556b 72
+  s_7b0d989fb9b2f9::t_fd4f17cf44f862 1-21,34-40,51-65,73-89,91-105
+  s_7b0d989fb9b2f9::t_6b09158e5ab629 22-33,41-50,66-71,90
+src/Koto.Messaging.Wolverine.Postgres/README.md
+  s_7b0d989fb9b2f9::t_2e08d88aa45864 7,29,35-39,41-42,45-46,52-54,56-57,59-65,72,77-80
+tests/Koto.Observability.Tests/ObservabilitySetupTests.cs
+  s_7b0d989fb9b2f9::t_4728a8fd7edaa4 28
+src/Koto.Observability/HostApplicationBuilderExtensions.cs
+  s_7b0d989fb9b2f9::t_dcb1b338135340 1,16-22,24-25,34-36,59,83,88
+Koto.slnx
+  s_7b0d989fb9b2f9::t_48fd1e844d6351 29
+tests/Fixtures/ParcelContracts/ParcelContracts.csproj
+  s_7b0d989fb9b2f9::t_48fd1e844d6351 1-13
+src/Koto.Messaging.Wolverine/Consuming/ConsumerTelemetry.cs
+  s_7b0d989fb9b2f9::t_aa3207a95bec3a 1-35
+src/Koto.Api.FastEndpoints/ServiceCollectionExtensions.cs
+  s_7b0d989fb9b2f9::t_6fbedaf4765230 3
+  s_7b0d989fb9b2f9::t_e3041245f7f0df 31
+src/Koto.Infrastructure.Http/ServiceCollectionExtensions.cs
+  s_7b0d989fb9b2f9::t_6fbedaf4765230 1,43-44
+src/Koto.Infrastructure.Http/README.md
+  s_7b0d989fb9b2f9::t_b14320325264a4 18,59
+src/Koto.Application/Observability/RequestTelemetry.cs
+  s_7b0d989fb9b2f9::t_ed2a8284901689 1-18,22-23,25-77
+  s_7b0d989fb9b2f9::t_7d78cbcb3a6f16 19-21,24
+src/Koto.Messaging.Wolverine/Consuming/IProcessedMessageStore.cs
+  s_7b0d989fb9b2f9::t_4a9275f7a21138 4-6,8-13,16-17,19-36
+src/Koto.Messaging.Wolverine/Consuming/InMemoryProcessedMessageStore.cs
+  s_7b0d989fb9b2f9::t_435ebe2e5cc0f4 6-9,13-22,24-60,62-74,77,79-83,85,89,91-92,94,96-97
+  s_7b0d989fb9b2f9::t_21536f45e1f1ae 93,95
+src/Koto.Messaging.Wolverine/WolverineOptionsExtensions.cs
+  s_7b0d989fb9b2f9::t_2e531c0b1a5104 8
+  s_7b0d989fb9b2f9::t_8b385e553f3aae 4,9-10,28-30,37,43-44,54-58,63,69,74,86-87,137,139-144,150-170
+  s_7b0d989fb9b2f9::t_e18daa65491dfc 88
+src/Koto.Messaging.Wolverine/Consuming/IntegrationEventConsumerBase.cs
+  s_7b0d989fb9b2f9::t_2e531c0b1a5104 5
+  s_7b0d989fb9b2f9::t_aa3207a95bec3a 4,10-12,14-27,32-33,36,45,49-50,52,54-57,59,61,63-70,75,77-79,83-87
+  s_7b0d989fb9b2f9::t_e18daa65491dfc 58
+tests/Koto.Messaging.Wolverine.Postgres.Tests/ProcessedMessageCleanupServiceTests.cs
+  s_7b0d989fb9b2f9::t_d14ca1327f4c82 6-46,49
+  s_7b0d989fb9b2f9::t_3efeeb7ce8632f 55-56
+  s_7b0d989fb9b2f9::t_cbf5984cefe2a5 1-5,47-48,50-54,57-58
+tests/Koto.Messaging.Wolverine.Postgres.Tests/ParallelCopiesTests.cs
+  s_7b0d989fb9b2f9::t_b048de0764c407 1-65
+tests/Koto.Messaging.Wolverine.Tests/InMemoryProcessedMessageStoreTests.cs
+  s_7b0d989fb9b2f9::t_aa97ba3e4a35f6 1-87
+tests/Koto.Application.Tests/Observability/LoggingBehaviorTests.cs
+  s_7b0d989fb9b2f9::t_36b11c5ecaa7a8 1-24,26-35,37-55
+  s_7b0d989fb9b2f9::t_e41d1704339eba 25,36
+src/Koto.Application/Observability/ICorrelationIdAccessor.cs
+  s_7b0d989fb9b2f9::t_ed2a8284901689 1-19
+src/Koto.Application/Pipeline/LoggingBehavior.cs
+  s_7b0d989fb9b2f9::t_f01bef6e176a61 2,8-10,16-17,26-27,31-37,42,47-61
+  s_7b0d989fb9b2f9::t_c3892679e88317 62
+src/Koto.Application/Observability/CorrelationContext.cs
+  s_7b0d989fb9b2f9::t_ed2a8284901689 25-26
+  s_7b0d989fb9b2f9::t_c890ef21da40b8 1-24,27-28,35
+  s_7b0d989fb9b2f9::t_f7b2ad620b2bf9 29-34
+src/Koto.Observability/README.md
+  s_7b0d989fb9b2f9::t_b14320325264a4 8-15,25,38-39,45-49
+tests/Koto.Observability.Tests/CorrelationIdEnricherTests.cs
+  s_7b0d989fb9b2f9::t_dcb1b338135340 2,18,22,25,28,30,32-45,49,51-53,55,57
+tests/Koto.Messaging.Wolverine.Tests/IntegrationEventConsumerBaseTests.cs
+  s_7b0d989fb9b2f9::t_dd43097a483e79 8
+  s_7b0d989fb9b2f9::t_aa97ba3e4a35f6 4,6-7,16,18-19,21,23-24,26,28-29,31-41,47-62,66,68-69,71-72,77,79,81-84,86-87,89-90,93,95,97-98,100-102,104-116,118-122,125,127,129-131,133,135-136,140,142-144,146-148,150-160
+tests/Koto.Messaging.Wolverine.Tests/Koto.Messaging.Wolverine.Tests.csproj
+  s_7b0d989fb9b2f9::t_70a721121b7f70 14-16
+  s_7b0d989fb9b2f9::t_48fd1e844d6351 31
+src/Koto.Application/Integration/IntegrationEvent.cs
+  s_7b0d989fb9b2f9::t_1a8a07128193f2 22-23,26
+  s_7b0d989fb9b2f9::t_3b82d574af74fc 19-21,24-25,27
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f414c121f34cd7ea00a411b39cda30d051ca3f6d",
+  "prompts": {},
+  "sessions": {
+    "s_7b0d989fb9b2f9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "87940a3d-5260-4297-b81f-616b4b117dfb",
+        "model": "unknown"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
