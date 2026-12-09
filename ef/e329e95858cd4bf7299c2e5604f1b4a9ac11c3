@@ -1,0 +1,83 @@
+src/Koto.Infrastructure.EFCore/Consistency/EntityTypeBuilderExtensions.cs
+  s_6112d799bfc82c::t_7f8036d3dde080 1-22
+tests/Koto.Infrastructure.EFCore.Tests/Koto.Infrastructure.EFCore.Tests.csproj
+  s_6112d799bfc82c::t_087910f2d110e2 15-16
+  s_6112d799bfc82c::t_6d7def5e8421d9 14,32
+tests/Koto.Infrastructure.EFCore.Tests/Consistency/WolverineHostTests.cs
+  s_6112d799bfc82c::t_563482becd29c1 1-193
+src/Koto.Infrastructure.EFCore/EfCoreUnitOfWork.cs
+  s_6112d799bfc82c::t_bf40087fcff4dc 68,78-88
+  s_6112d799bfc82c::t_2b3012b4a3dc46 3-4,24-30,38,51,54-58,61,63-67,69-77,89-91,115-117,121,123-127
+src/Koto.Infrastructure.EFCore/Consistency/WholeAggregateConvention.cs
+  s_6112d799bfc82c::t_34efc624ed60aa 1-54
+src/Koto.Infrastructure.EFCore/Consistency/AggregateVersions.cs
+  s_6112d799bfc82c::t_5fa578c78ade6e 63-64
+  s_6112d799bfc82c::t_2de323f9adf4eb 1-62,65-103
+src/Koto.Infrastructure.EFCore/ServiceCollectionExtensions.cs
+  s_6112d799bfc82c::t_53b04918588d3c 3,29,33-35,59,63-64,67-70
+  s_6112d799bfc82c::t_5fa578c78ade6e 72
+  s_6112d799bfc82c::t_9063398b6f7083 30-32,65-66,71
+  s_6112d799bfc82c::t_5a9bd0c9af7b40 73
+src/Koto.Infrastructure.EFCore/Consistency/AggregateConcurrencyConvention.cs
+  s_6112d799bfc82c::t_e8e0bdcc6110ab 59-62,65,67-69
+  s_6112d799bfc82c::t_86baa760390105 1-58,63-64,66,70-98
+src/Koto.Infrastructure.EFCore/ValueConverters/StronglyTypedIdValueConverter.cs
+  s_6112d799bfc82c::t_35ee7d9e539374 1-2,9-11,17-18,20,22-26,28-34
+src/Koto.Infrastructure.EFCore/Repository.cs
+  s_6112d799bfc82c::t_5fa578c78ade6e 8-9,17-19,21-22
+tests/Koto.Infrastructure.EFCore.Tests/Consistency/BankModel.cs
+  s_6112d799bfc82c::t_e5943cba52fad2 123-127
+  s_6112d799bfc82c::t_84c0e8e0f231d1 1-70,74-122,128-177
+  s_6112d799bfc82c::t_5fa578c78ade6e 71-73
+tests/Koto.Testing.Integration.Tests/ConcurrentlyTests.cs
+  s_6112d799bfc82c::t_44f6e79d2f05a3 1-61
+tests/Koto.Infrastructure.EFCore.Tests/Consistency/ConcurrencyTests.cs
+  s_6112d799bfc82c::t_42f7cef9217458 1-174
+tests/Koto.Infrastructure.EFCore.Tests/RepositoryTests.cs
+  s_6112d799bfc82c::t_9063398b6f7083 64
+src/Koto.Infrastructure.EFCore/Consistency/RepositoryContext.cs
+  s_6112d799bfc82c::t_9063398b6f7083 5-7,9,11-12,14-24
+  s_6112d799bfc82c::t_5fa578c78ade6e 1,4,13
+  s_6112d799bfc82c::t_53b04918588d3c 2-3,8,10,25
+src/Koto.Testing.Integration/Concurrently.cs
+  s_6112d799bfc82c::t_86c2fa71277106 1-57
+tests/Koto.Infrastructure.EFCore.Tests/Consistency/ContextRulesTests.cs
+  s_6112d799bfc82c::t_3b5c353608b1ee 1-140
+tests/Koto.Infrastructure.EFCore.Tests/Consistency/VersionCounterTests.cs
+  s_6112d799bfc82c::t_2acff58d31e97e 48-49,69-70
+  s_6112d799bfc82c::t_f31cba771df0dc 1-47,50-68,71-76
+tests/Koto.Infrastructure.EFCore.Tests/ServiceCollectionExtensionsTests.cs
+  s_6112d799bfc82c::t_c9ad96a082ff45 33
+src/Koto.Infrastructure.EFCore/Consistency/DomainEventsTakenByWolverine.cs
+  s_6112d799bfc82c::t_53b04918588d3c 1-24,30-31,33
+  s_6112d799bfc82c::t_405c59e83cca60 25-29,32
+src/Koto.Infrastructure.EFCore/KotoDbContext.cs
+  s_6112d799bfc82c::t_dba63c919553f4 2,10,12-17,26-27,31-36,38,40-51,53-67,69-80,93-97,101-105,111,114-116
+  s_6112d799bfc82c::t_10802bb8994e26 84-88,90-92
+  s_6112d799bfc82c::t_405c59e83cca60 5,20-21,81-83,89,98-100
+  s_6112d799bfc82c::t_6f1bdbdc3fb18b 18-19
+src/Koto.Testing.Integration/README.md
+  s_6112d799bfc82c::t_142e17f1000e05 3,31-40
+  s_6112d799bfc82c::t_ae28dc2788be40 41-42
+tests/Koto.Infrastructure.EFCore.Tests/Consistency/EventsInsideTransactionTests.cs
+  s_6112d799bfc82c::t_0dc6e4c4cbdf16 1-60
+src/Koto.Infrastructure.EFCore/README.md
+  s_6112d799bfc82c::t_142e17f1000e05 16-18,42-73,124,128-132,149-150,152,155-156
+  s_6112d799bfc82c::t_9158d9c36ec373 125-127
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "efe329e95858cd4bf7299c2e5604f1b4a9ac11c3",
+  "prompts": {},
+  "sessions": {
+    "s_6112d799bfc82c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "de5754a2-ef24-401d-be7b-cfce5134530a",
+        "model": "unknown"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
