@@ -1,8 +1,11 @@
+using Koto.Application;
+
 namespace Koto.Infrastructure.Http;
 
 /// <summary>
-/// Delegating handler that appends the current correlation ID as an
-/// <c>X-Correlation-ID</c> request header.
+/// Delegating handler that sends the current correlation id (<see cref="ICorrelationIdAccessor"/>, by default
+/// <see cref="CorrelationContext.Current"/>) as the <c>X-Correlation-ID</c> request header. The W3C
+/// <c>traceparent</c> header is added by .NET's HttpClient instrumentation itself.
 /// </summary>
 public sealed class CorrelationIdHandler : DelegatingHandler
 {
@@ -19,7 +22,8 @@ public sealed class CorrelationIdHandler : DelegatingHandler
         HttpRequestMessage request,
         CancellationToken cancellationToken)
     {
-        if (_accessor.GetCorrelationId() is { } correlationId)
+        ArgumentNullException.ThrowIfNull(request);
+        if (_accessor.CorrelationId is { } correlationId && !request.Headers.Contains("X-Correlation-ID"))
             request.Headers.TryAddWithoutValidation("X-Correlation-ID", correlationId);
 
         return base.SendAsync(request, cancellationToken);

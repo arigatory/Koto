@@ -82,7 +82,7 @@ public sealed class MartenWithWolverineTests : IAsyncLifetime
             .ConfigureServices(services =>
             {
                 services.AddKotoMarten(connection);
-                services.AddKotoWolverine();
+                services.AddKotoWolverine(o => o.AllowInMemoryProcessedMessageStore = true); // a test host: no consumers to deduplicate
                 services.AddKotoApplication(o => o.AddTransactionBehavior(), typeof(CreditAccountHandler).Assembly);
             })
             .StartAsync();

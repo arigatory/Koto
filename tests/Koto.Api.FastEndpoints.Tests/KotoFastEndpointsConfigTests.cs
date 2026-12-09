@@ -27,7 +27,7 @@ public class KotoFastEndpointsConfigTests
         var services = new ServiceCollection();
         services.AddSingleton<TimeProvider>(new FixedTimeProvider(FixedTimeProvider.Default));
         var ctx = new DefaultHttpContext { RequestServices = services.BuildServiceProvider() };
-        CorrelationContext.Current.Value = "corr-fe";
+        CorrelationContext.Current = "corr-fe";
         var failures = new List<ValidationFailure>
         {
             new("Name", "'Name' must not be empty.") { ErrorCode = "NotEmptyValidator" },

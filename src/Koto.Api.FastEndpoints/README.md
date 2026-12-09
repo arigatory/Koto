@@ -14,7 +14,7 @@ FastEndpoints integration for Koto DDD building blocks. Builds on **Koto.Api.Asp
 | `MappedQueryEndpoint<TRequest, TQuery, TResult>` | Maps an HTTP request DTO to a query via `ToQuery` |
 | `UseKotoFastEndpoints()` / `MapKotoFastEndpoints()` | `UseFastEndpoints` with binding and validator failures rendered as the envelope, strict binding (a non-nullable property is required), and commands/queries with nothing in the body (no properties, or route-only) accepted without one |
 | `ClaimsPrincipalExtensions.GetUserId()` | Reads the user id from the `NameIdentifier` claim (`TryGetUserId` for the no-throw path) |
-| `CorrelationIdMiddleware` / `ICorrelationIdAccessor` | Reads/generates `X-Correlation-ID`, echoes it in the response and in every envelope |
+| `CorrelationIdMiddleware` | Takes `X-Correlation-ID` (or the request's trace id) into `CorrelationContext` (Koto.Application), echoes it in the response and in every envelope |
 | `UseKotoApi()` | Correlation id + `KotoExceptionResponse` (Koto.Api.AspNetCore): 500 envelope for the unexpected, mapped exceptions as their errors, 499 for an abandoned request |
 
 Every response of a Koto endpoint is the envelope: `200` with `success: true` on success, the status

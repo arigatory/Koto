@@ -18,7 +18,7 @@ internal static class EndpointResultExtensions
     {
         var result = await pending.ConfigureAwait(false);
         var httpContext = endpoint.HttpContext;
-        var envelope = result.ToEnvelope(httpContext.GetKotoTimeProvider().GetUtcNow(), CorrelationContext.Current.Value);
+        var envelope = result.ToEnvelope(httpContext.GetKotoTimeProvider().GetUtcNow(), CorrelationContext.Current);
         await httpContext.Response.SendAsync(envelope, result.ResolveStatusCode(httpContext), cancellation: ct).ConfigureAwait(false);
     }
 
@@ -28,7 +28,7 @@ internal static class EndpointResultExtensions
         var result = await pending.ConfigureAwait(false);
         var httpContext = endpoint.HttpContext;
         var now = httpContext.GetKotoTimeProvider().GetUtcNow();
-        var correlationId = CorrelationContext.Current.Value;
+        var correlationId = CorrelationContext.Current;
         if (result.IsSuccess)
             await httpContext.Response.SendAsync(Envelope.Ok(result.Value, now, correlationId), cancellation: ct).ConfigureAwait(false);
         else

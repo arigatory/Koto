@@ -27,6 +27,7 @@
   <Folder Name="/tests/Fixtures/">
     <Project Path="tests/Fixtures/LeakyDomain/LeakyDomain.csproj" />
     <Project Path="tests/Fixtures/MisplacedValidator/MisplacedValidator.csproj" />
+    <Project Path="tests/Fixtures/ParcelContracts/ParcelContracts.csproj" />
     <Project Path="tests/Fixtures/PureDomain/PureDomain.csproj" />
     <Project Path="tests/Fixtures/StartupApp/StartupApp.csproj" />
   </Folder>

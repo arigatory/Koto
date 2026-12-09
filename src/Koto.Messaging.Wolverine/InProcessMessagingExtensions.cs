@@ -36,7 +36,10 @@ public static class InProcessMessagingExtensions
         options.Services.AddSingletonMarker();
 
         options.Policies.UseDurableLocalQueues();
-        options.Policies.AddMiddleware<CorrelationIdMiddleware>();
+        // Correlation: every handler takes the id of its incoming envelope, every message sent or published from a flow
+        // with an explicit id (a request) carries that id (ADR-031).
+        options.Policies.AddMiddleware(typeof(CorrelationIdMiddleware));
+        options.MetadataRules.Add(new WolverineCorrelation.OutgoingRule());
 
         // Without a policy Wolverine moves a message to dead letter right after the first exception — and with
         // subscriptions to several sources the race "the prerequisite event has not been handled yet" is a normal

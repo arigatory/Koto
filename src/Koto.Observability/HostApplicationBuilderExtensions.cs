@@ -1,3 +1,4 @@
+using Koto.Application;
 using Koto.Observability.Enrichers;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -12,9 +13,16 @@ namespace Koto.Observability;
 /// <summary>Extension methods for <see cref="IHostApplicationBuilder"/>.</summary>
 public static class HostApplicationBuilderExtensions
 {
+    // By name, without package references: a service that does not use Marten or Wolverine pays nothing.
+    private static readonly string[] TracingSources = [KotoDiagnostics.Name, "Wolverine", "Npgsql", "Marten"];
+
+    // Wolverine names its meter "Wolverine:<service name>".
+    private static readonly string[] Meters =
+        [KotoDiagnostics.Name, "Wolverine:*", "Npgsql", "Marten", "Microsoft.EntityFrameworkCore"];
+
     /// <summary>
-    /// Configures Serilog (structured logging with OTLP sink) and OpenTelemetry
-    /// (traces + metrics with OTLP exporter) in a single call.
+    /// Configures Serilog (structured logging with OTLP sink, every line with the correlation id of
+    /// <see cref="CorrelationContext"/>) and OpenTelemetry (traces + metrics with OTLP exporter) in a single call.
     /// </summary>
     /// <remarks>
     /// Environment variables:
@@ -23,6 +31,9 @@ public static class HostApplicationBuilderExtensions
     ///   <item><c>OTEL_EXPORTER_OTLP_ENDPOINT</c> — OTLP collector endpoint (default: http://localhost:4317)</item>
     ///   <item><c>KOTO_LOG_LEVEL</c> — minimum Serilog log level (default: Information)</item>
     /// </list>
+    /// Traces: ASP.NET Core, HttpClient, Koto (<c>koto.command</c> / <c>koto.query</c>), Wolverine (handlers, sends,
+    /// Kafka), Npgsql (SQL of EF Core, Marten and the outbox) and Marten. Metrics: the same plus .NET runtime and EF Core.
+    /// The libraries are subscribed by name: nothing is referenced, an absent library costs nothing.
     /// </remarks>
     public static IHostApplicationBuilder AddKotoObservability(
         this IHostApplicationBuilder builder,
@@ -45,7 +56,7 @@ public static class HostApplicationBuilderExtensions
                 .MinimumLevel.Is(opts.MinimumLevel)
                 .Enrich.WithMachineName()
                 .Enrich.WithEnvironmentName()
-                .Enrich.With(new CorrelationIdEnricher(opts.CorrelationIdProvider))
+                .Enrich.With(new CorrelationIdEnricher())
                 .WriteTo.Console(
                     outputTemplate: "[{Timestamp:HH:mm:ss} {Level:u3}] {Message:lj}" +
                                     "{NewLine}{Exception}")
@@ -69,10 +80,12 @@ public static class HostApplicationBuilderExtensions
             .WithTracing(tracing => tracing
                 .AddAspNetCoreInstrumentation()
                 .AddHttpClientInstrumentation()
+                .AddSource(TracingSources)
                 .AddOtlpExporter(otlp => otlp.Endpoint = new Uri(opts.OtlpEndpoint)))
             .WithMetrics(metrics => metrics
                 .AddAspNetCoreInstrumentation()
                 .AddRuntimeInstrumentation()
+                .AddMeter(Meters)
                 .AddOtlpExporter(otlp => otlp.Endpoint = new Uri(opts.OtlpEndpoint)));
     }
 }

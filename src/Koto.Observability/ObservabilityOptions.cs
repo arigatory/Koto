@@ -28,12 +28,6 @@ public sealed class ObservabilityOptions
     public LogEventLevel MinimumLevel { get; set; } = ParseLogLevel(
         Environment.GetEnvironmentVariable("KOTO_LOG_LEVEL"));
 
-    /// <summary>
-    /// Optional delegate that returns the current correlation ID to include in every log event.
-    /// Example: <c>opts.CorrelationIdProvider = () => CorrelationContext.Current.Value</c>
-    /// </summary>
-    public Func<string?> CorrelationIdProvider { get; set; } = () => null;
-
     private static LogEventLevel ParseLogLevel(string? value) =>
         Enum.TryParse<LogEventLevel>(value, ignoreCase: true, out var level)
             ? level

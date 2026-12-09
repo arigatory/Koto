@@ -5,9 +5,14 @@ One-liner observability setup for Koto microservices.
 ## What's included
 
 - **Serilog** — structured logs with console sink (dev) + OTLP sink (prod)
-- **OpenTelemetry Traces** — ASP.NET Core + HttpClient instrumentation → OTLP
-- **OpenTelemetry Metrics** — ASP.NET Core + .NET Runtime → OTLP
-- **CorrelationIdEnricher** — adds `CorrelationId` to every Serilog event
+- **OpenTelemetry Traces** — ASP.NET Core, HttpClient, Koto (`koto.command` / `koto.query` spans with type, outcome and
+  first error code), Wolverine (handlers, sends, Kafka), Npgsql (SQL of EF Core, Marten, the outbox), Marten → OTLP
+- **OpenTelemetry Metrics** — ASP.NET Core, .NET runtime, Koto (`koto.requests`, `koto.request.duration`, `koto.errors`
+  by `error.code`, `koto.messages.consumed`, `koto.messages.duplicates`), Wolverine, Npgsql, Marten, EF Core → OTLP
+- **CorrelationIdEnricher** — adds `CorrelationId` (Koto.Application `CorrelationContext`: the request's
+  `X-Correlation-ID`, the incoming message's correlation id, or the trace id) to every Serilog event
+
+Wolverine, Npgsql, Marten and EF Core are subscribed by name: the package references none of them.
 
 ## Setup
 
@@ -16,10 +21,8 @@ One-liner observability setup for Koto microservices.
 builder.AddKotoObservability(opts =>
 {
     opts.ServiceName = "orders-service";
-    opts.EnableConsoleExporter = true; // dev only
-    // wire up correlation ID from the HTTP middleware
-    opts.CorrelationIdProvider = () => CorrelationContext.Current.Value;
 });
+// The correlation id needs no wiring: Koto's HTTP middleware and Wolverine consumers fill CorrelationContext.
 ```
 
 ## Environment variables
@@ -32,10 +35,15 @@ builder.AddKotoObservability(opts =>
 
 ## EF Core instrumentation
 
-`OpenTelemetry.Instrumentation.EntityFrameworkCore` has no stable NuGet release yet.
-Add it manually once it ships:
+SQL of EF Core on PostgreSQL is traced by Npgsql. For EF-level spans `OpenTelemetry.Instrumentation.EntityFrameworkCore`
+(no stable release yet) can be added by hand:
 
 ```csharp
 // in WithTracing:
 tracing.AddEntityFrameworkCoreInstrumentation();
 ```
+
+## Upgrading from 0.5.0-preview.9
+
+`ObservabilityOptions.CorrelationIdProvider` is gone: the enricher reads `Koto.Application.CorrelationContext.Current`.
+Delete the `opts.CorrelationIdProvider = …` line.

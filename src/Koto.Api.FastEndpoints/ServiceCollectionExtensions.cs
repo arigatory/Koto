@@ -1,7 +1,9 @@
 using Koto.Api.AspNetCore;
 using Koto.Api.FastEndpoints.Middleware;
+using Koto.Application;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Koto.Api.FastEndpoints;
 
@@ -28,7 +30,7 @@ public static class ServiceCollectionExtensions
     {
         services.AddKotoAspNetCore(configureErrors);
         services.AddSingleton<CorrelationIdMiddleware>();
-        services.AddSingleton<ICorrelationIdAccessor, CorrelationIdAccessor>();
+        services.TryAddSingleton<ICorrelationIdAccessor, CorrelationIdAccessor>();
         return services;
     }
 
@@ -39,7 +41,7 @@ public static class ServiceCollectionExtensions
     public static IApplicationBuilder UseKotoApi(this IApplicationBuilder app)
     {
         app.UseMiddleware<CorrelationIdMiddleware>();
-        app.UseKotoExceptionHandler(_ => CorrelationContext.Current.Value);
+        app.UseKotoExceptionHandler();
         return app;
     }
 }

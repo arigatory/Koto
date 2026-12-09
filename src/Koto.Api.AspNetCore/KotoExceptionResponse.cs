@@ -85,15 +85,11 @@ public static class KotoExceptionResponse
     /// <c>UseExceptionHandler</c> answering with <see cref="WriteAsync"/> — for Minimal APIs and MVC (FastEndpoints
     /// hosts get it from <c>UseKotoApi()</c>). The middleware's own error log is suppressed: Koto logs each
     /// exception once, at the level it deserves.
+    /// The envelope carries <see cref="CorrelationContext.Current"/> — the library's one correlation id.
     /// </summary>
-    public static IApplicationBuilder UseKotoExceptionHandler(this IApplicationBuilder app) =>
-        app.UseKotoExceptionHandler(_ => null);
-
-    /// <summary>The same, with the correlation id of the request taken from <paramref name="correlationId"/>.</summary>
-    public static IApplicationBuilder UseKotoExceptionHandler(this IApplicationBuilder app, Func<HttpContext, string?> correlationId)
+    public static IApplicationBuilder UseKotoExceptionHandler(this IApplicationBuilder app)
     {
         ArgumentNullException.ThrowIfNull(app);
-        ArgumentNullException.ThrowIfNull(correlationId);
         return app.UseExceptionHandler(new ExceptionHandlerOptions
         {
             // A mapped not-found answers 404; without this the middleware would rethrow it.
@@ -101,7 +97,7 @@ public static class KotoExceptionResponse
             SuppressDiagnosticsCallback = _ => true,
             ExceptionHandler = httpContext =>
                 httpContext.Features.Get<IExceptionHandlerFeature>() is { } feature
-                    ? WriteAsync(httpContext, feature.Error, correlationId(httpContext))
+                    ? WriteAsync(httpContext, feature.Error, CorrelationContext.Current)
                     : Task.CompletedTask,
         });
     }

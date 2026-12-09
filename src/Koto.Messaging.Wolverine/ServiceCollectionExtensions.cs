@@ -3,6 +3,7 @@ using Koto.Messaging.Wolverine.Consuming;
 using Koto.Messaging.Wolverine.Publishing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 
 namespace Koto.Messaging.Wolverine;
 
@@ -10,27 +11,14 @@ namespace Koto.Messaging.Wolverine;
 public static class ServiceCollectionExtensions
 {
     /// <summary>
-    /// Registers Wolverine-backed implementations of Koto messaging abstractions.
+    /// Registers Wolverine-backed implementations of Koto messaging abstractions: the integration event publisher,
+    /// the integration command dispatcher, the in-memory <see cref="IProcessedMessageStore"/> (replaced by
+    /// <c>AddPostgresProcessedMessageStore</c> regardless of the call order) and <see cref="ICorrelationIdAccessor"/>.
     /// </summary>
     /// <remarks>
-    /// Still call <c>host.UseWolverine(opts => { ... })</c> separately to configure
-    /// Kafka transport, topic routing, and error policies (DLQ, retries).
-    /// Example Wolverine setup:
-    /// <code>
-    /// host.UseWolverine(opts =>
-    /// {
-    ///     opts.UseKafka("bootstrap-servers:9092")
-    ///         .AutoProvisionTopics();
-    ///
-    ///     opts.PublishMessage&lt;OrderPlacedEvent&gt;()
-    ///         .ToKafkaTopic("orders.order-placed");
-    ///
-    ///     opts.ListenToKafkaTopic("payments.payment-processed")
-    ///         .ProcessInline();
-    ///
-    ///     opts.Policies.AddMiddleware&lt;CorrelationIdMiddleware&gt;();
-    /// });
-    /// </code>
+    /// Outside the <c>Development</c> environment the host does not start with the in-memory store, unless
+    /// <see cref="KotoWolverineOptions.AllowInMemoryProcessedMessageStore"/> is set. Configure the transport separately:
+    /// <c>builder.UseWolverine(opts => opts.UseKotoKafka(...))</c>.
     /// </remarks>
     /// <param name="services">The service collection.</param>
     /// <param name="configure">Optional configuration for <see cref="KotoWolverineOptions"/>.</param>
@@ -42,11 +30,13 @@ public static class ServiceCollectionExtensions
 
         services.AddScoped<IIntegrationEventPublisher, WolverineIntegrationEventPublisher>();
         services.AddScoped<IIntegrationCommandDispatcher, WolverineIntegrationCommandDispatcher>();
+        services.TryAddSingleton<ICorrelationIdAccessor, CorrelationIdAccessor>();
 
-        // Default in-memory idempotency store (dev/tests). For production install
-        // Koto.Messaging.Wolverine.Postgres and call AddPostgresProcessedMessageStore(...) —
-        // TryAdd here makes the durable registration win regardless of call order.
-        services.TryAddSingleton<IProcessedMessageStore, InMemoryProcessedMessageStore>();
+        // TryAdd: the durable registration wins regardless of call order.
+        services.TryAddSingleton<IProcessedMessageStore>(sp => new InMemoryProcessedMessageStore(
+            sp.GetRequiredService<IOptions<KotoWolverineOptions>>(),
+            sp.GetService<TimeProvider>()));
+        services.AddHostedService<ProcessedMessageStoreStartupCheck>();
 
         return services;
     }

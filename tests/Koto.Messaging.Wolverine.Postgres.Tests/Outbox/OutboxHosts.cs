@@ -48,7 +48,7 @@ public static class OutboxHost
             .ConfigureServices(services =>
             {
                 services.AddKotoEFCore<ParcelDb>(o => o.UseNpgsql(connectionString));
-                services.AddKotoWolverine();
+                services.AddKotoWolverine(o => o.AllowInMemoryProcessedMessageStore = true); // a test host: no consumers to deduplicate
                 services.AddKotoApplication(o => o.AddTransactionBehavior(), typeof(ShipParcelCommandHandler).Assembly);
             })
             .StartAsync();

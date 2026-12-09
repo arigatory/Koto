@@ -11,6 +11,9 @@
     <PackageReference Include="AwesomeAssertions" Version="9.4.0" />
     <PackageReference Include="coverlet.collector" Version="6.0.4" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.7" />
+    <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.7" />
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" Version="10.8.0" />
+    <PackageReference Include="Testcontainers.Kafka" Version="4.16.0" />
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.7" />
     <PackageReference Include="Microsoft.Extensions.Options" Version="10.0.7" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
@@ -25,6 +28,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Koto.Messaging.Wolverine\Koto.Messaging.Wolverine.csproj" />
+    <ProjectReference Include="..\Fixtures\ParcelContracts\ParcelContracts.csproj" />
   </ItemGroup>
 
 </Project>
