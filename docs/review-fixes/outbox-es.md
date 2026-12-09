@@ -45,6 +45,26 @@ scope и после исчерпания отвечает `general.aggregate.con
   регистрируется экземпляром), поэтому маркер старт не останавливает: тест
   `A_scraper_that_is_not_Wolverines_domain_event_scraping_does_not_stop_the_start`.
 
+## Слияние с messaging-obs (`fix/rv-messaging-obs`, f414c12, 0552559)
+
+- `UseKotoKafka` → `UseKotoInProcessMessaging`: в `InProcessMessagingExtensions.cs` заменить
+  `AddMiddleware<CorrelationIdMiddleware>()` на их `AddMiddleware(typeof(CorrelationIdMiddleware))` (middleware стал
+  статическим) и добавить рядом `options.MetadataRules.Add(new WolverineCorrelation.OutgoingRule());`: корреляция
+  нужна и in-process обработчикам. Из `UseKotoKafka` эти строки убрать, если они там остались после слияния.
+  Только для Kafka в `UseKotoKafka` остаются параметр `partitions` и `TopicPartitionsPolicy`, `IntegrationEventKafkaMapper`
+  (через `UseInterop`), `CustomizeOutgoing(StampIntegrationEvent)`. Политика ретраев одна, живёт в
+  `UseKotoInProcessMessaging`.
+- `WolverineIntegrationEventPublisher` `CorrelationId` не заполняет: его берёт маппер messaging-obs
+  (`event.CorrelationId`, затем `Koto.Application.CorrelationContext.Current`). Если позже заполнять в публикаторе,
+  то только из `Koto.Application.CorrelationContext.Current`.
+- `README.md` Koto.Messaging.Wolverine переписан у messaging-obs; в него перенести мои разделы «Publishing
+  integration events», «In-process handlers without Kafka», строки таблицы про публикатор, транслятор и
+  `UseKotoInProcessMessaging` и снятый совет со скрейпингом.
+- `PostgresProcessedMessageStore` / `ProcessedMessageCleanupService` (их правки) и мои файлы в
+  Koto.Messaging.Wolverine.Postgres (`WolverineOptionsExtensions.cs`, `DomainEventRoutesCheck.cs`, README) не пересекаются;
+  README пакета: у меня раздел про outbox, у них — про стор идемпотентности.
+- В файлах с `using Koto.Application;` и `using Wolverine;` `Envelope` неоднозначен: `using Envelope = Wolverine.Envelope;`.
+
 ## Ломающие изменения
 
 1. **`UseKotoDurableOutbox` no longer switches on Wolverine's domain event scraping, and refuses it.**
