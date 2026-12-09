@@ -27,4 +27,18 @@ public class ArchitectureTests
     public void The_domain_map_is_up_to_date() =>
         DomainMap.ShouldBeUpToDate("../docs/domain-map.md", [typeof(Order).Assembly, typeof(PlaceOrderHandler).Assembly]);
     #endregion
+
+    #region snippet:behaviour-checks
+    [Fact]
+    public void Every_error_is_named_by_a_test() =>
+        ErrorCatalog.ShouldBeCovered(typeof(ArchitectureTests).Assembly, typeof(Order).Assembly, typeof(PlaceOrderHandler).Assembly);
+
+    [Fact]
+    public void Every_error_reaches_clients_in_its_fullest_form() =>
+        ErrorCatalog.EnrichmentShouldBeComplete(typeof(Order).Assembly, typeof(PlaceOrderHandler).Assembly);
+    #endregion
+
+    [Fact(Skip = "Koto's DomainEvent makes up its EventId and OccurredAt in its constructor until the app-api-domain fix (ADR-034) lands")]
+    public void The_domain_takes_the_time_as_a_parameter() =>
+        Layers.DomainShouldNotReadTheClock(typeof(Order).Assembly);
 }

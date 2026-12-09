@@ -49,8 +49,8 @@ public class DomainMapTests
     public void Lists_the_error_catalog_with_codes_and_detail_types()
     {
         Map.Should().Contain("## Errors");
-        Map.Should().Contain("| `orders.order.already-cancelled` | `OrderAlreadyCancelled` | `orderId`: Guid |");
-        Map.Should().Contain("| `wallet.account.insufficient-funds` | `InsufficientFunds` | `available`: int, `requested`: int |");
+        Map.Should().Contain("| `orders.order.already-cancelled` | 409 | `OrderAlreadyCancelled` | `orderId`: Guid |");
+        Map.Should().Contain("| `wallet.account.insufficient-funds` | 422 | `InsufficientFunds` | `available`: int, `requested`: int |");
     }
 
     [Fact]

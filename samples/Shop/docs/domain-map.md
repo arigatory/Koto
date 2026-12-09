@@ -2,6 +2,8 @@
 
 Generated from the code by `DomainMap` (Koto.Testing). Do not edit it: change the code and run the tests.
 
+What an operation refuses with and raises, and what a use case may answer, is read from the compiled code; calls through an interface (a repository, a service) are not followed. HTTP is the status Koto's API answers by default (`KotoApiOptions`): an error bound to a field answers 400 unless its code says otherwise.
+
 ## Aggregates
 
 ### Customer
@@ -11,6 +13,8 @@ Someone who can place orders.
 Operations:
 
 - `Register(Email email)` → `Result<Customer>`
+  - refuses: `StaffCannotRegisterAsCustomers`
+  - raises: `CustomerRegisteredDomainEvent`
 
 ### Order
 
@@ -19,19 +23,25 @@ What a customer asked the shop to deliver.
 Rules in numbers:
 
 - `MaxLines` = 20 — An order holds at most this many lines.
-- `CancellationWindow` = 00:30:00 — A customer may cancel an order this long after placing it.
+- `CancellationWindow` = 30 minutes — A customer may cancel an order this long after placing it.
 
 Operations:
 
 - `Place(CustomerId customerId, IReadOnlyList<OrderLine> lines, DateTimeOffset now)` → `Result<Order>`
+  - refuses: `OrderHasNoLines`, `OrderHasTooManyLines`
+  - raises: `OrderPlacedDomainEvent`
 - `Cancel(string reason, DateTimeOffset now)` → `Result`
+  - refuses: `OrderAlreadyCancelled`, `CancellationWindowClosed`
+  - raises: `OrderCancelledDomainEvent`
 
 ## Value objects
 
 - `Email` — The address a customer is known by.
   - `Create(string address)` → `Result<Email>`
+    - refuses: `EmailIsMalformed`
 - `OrderLine` — One product and how many of it.
   - `Create(string product, int quantity)` → `Result<OrderLine>`
+    - refuses: `OrderLineHasNoProduct`, `QuantityMustBePositive`
 
 ## Domain events
 
@@ -41,26 +51,69 @@ Operations:
 
 ## Errors
 
-| Code | Error | Details |
-|---|---|---|
-| `shop.customer.not-found` | `CustomerNotFound` | `customerId`: Guid |
-| `shop.customer.staff-address` | `StaffCannotRegisterAsCustomers` |  |
-| `shop.email.already-registered` | `EmailAlreadyRegistered` | `email`: string |
-| `shop.email.malformed` | `EmailIsMalformed` |  |
-| `shop.order-line.no-product` | `OrderLineHasNoProduct` |  |
-| `shop.order-line.quantity-not-positive` | `QuantityMustBePositive` | `quantity`: int |
-| `shop.order.already-cancelled` | `OrderAlreadyCancelled` | `orderId`: Guid |
-| `shop.order.cancellation-window-closed` | `CancellationWindowClosed` | `closedAt`: DateTimeOffset |
-| `shop.order.no-lines` | `OrderHasNoLines` |  |
-| `shop.order.not-found` | `OrderNotFound` | `orderId`: Guid |
-| `shop.order.too-many-lines` | `OrderHasTooManyLines` | `maxLines`: int |
+| Code | HTTP | Error | Details |
+|---|---|---|---|
+| `shop.customer.not-found` | 404 | `CustomerNotFound` | `customerId`: Guid |
+| `shop.customer.staff-address` | 422 | `StaffCannotRegisterAsCustomers` |  |
+| `shop.email.already-registered` | 409 | `EmailAlreadyRegistered` | `email`: string |
+| `shop.email.malformed` | 422 | `EmailIsMalformed` |  |
+| `shop.order-line.no-product` | 422 | `OrderLineHasNoProduct` |  |
+| `shop.order-line.quantity-not-positive` | 422 | `QuantityMustBePositive` | `quantity`: int |
+| `shop.order.already-cancelled` | 409 | `OrderAlreadyCancelled` | `orderId`: Guid |
+| `shop.order.cancellation-window-closed` | 422 | `CancellationWindowClosed` | `closedAt`: DateTimeOffset |
+| `shop.order.no-lines` | 422 | `OrderHasNoLines` |  |
+| `shop.order.not-found` | 404 | `OrderNotFound` | `orderId`: Guid |
+| `shop.order.too-many-lines` | 422 | `OrderHasTooManyLines` | `maxLines`: int |
 
 ## Commands
 
-- `CancelOrderCommand(Guid OrderId, string Reason)`
-- `PlaceOrderCommand(Guid CustomerId, IReadOnlyList<PlaceOrderLine> Lines)` → `Guid`
-- `RegisterCustomerCommand(string Email)` → `Guid`
+### CancelOrderCommand
+
+`CancelOrderCommand(Guid OrderId, string Reason)`
+
+Calls `Order.Cancel`. Raises `OrderCancelledDomainEvent`.
+
+| Answer | HTTP | Field | Error | From |
+|---|---|---|---|---|
+| `shop.order.not-found` | 404 |  | `OrderNotFound` | handler |
+| `shop.order.already-cancelled` | 409 |  | `OrderAlreadyCancelled` | `Order.Cancel` |
+| `shop.order.cancellation-window-closed` | 422 |  | `CancellationWindowClosed` | `Order.Cancel` |
+
+### PlaceOrderCommand
+
+`PlaceOrderCommand(Guid CustomerId, IReadOnlyList<PlaceOrderLine> Lines)` → `Guid`
+
+Calls `OrderLine.Create`, `Order.Place`. Raises `OrderPlacedDomainEvent`.
+
+| Answer | HTTP | Field | Error | From |
+|---|---|---|---|---|
+| `general.value.is-required` | 400 | `lines` | `ValueIsRequired` | validator |
+| `shop.customer.not-found` | 404 |  | `CustomerNotFound` | handler |
+| `shop.order-line.no-product` | 400 | `lines` | `OrderLineHasNoProduct` | `OrderLine.Create` |
+| `shop.order-line.quantity-not-positive` | 400 | `lines` | `QuantityMustBePositive` | `OrderLine.Create` |
+| `shop.order.no-lines` | 422 |  | `OrderHasNoLines` | `Order.Place` |
+| `shop.order.too-many-lines` | 422 |  | `OrderHasTooManyLines` | `Order.Place` |
+
+### RegisterCustomerCommand
+
+`RegisterCustomerCommand(string Email)` → `Guid`
+
+Calls `Email.Create`, `Customer.Register`. Raises `CustomerRegisteredDomainEvent`.
+
+| Answer | HTTP | Field | Error | From |
+|---|---|---|---|---|
+| `shop.email.malformed` | 400 | `email` | `EmailIsMalformed` | `Email.Create` |
+| `general.value.is-required` | 400 | `email` | `ValueIsRequired` | validator |
+| `shop.email.malformed` | 422 |  | `EmailIsMalformed` | `Email.Create` |
+| `shop.email.already-registered` | 409 | `email` | `EmailAlreadyRegistered` | handler |
+| `shop.customer.staff-address` | 400 | `email` | `StaffCannotRegisterAsCustomers` | `Customer.Register` |
 
 ## Queries
 
-- `GetOrderQuery(Guid OrderId)` → `OrderDto`
+### GetOrderQuery
+
+`GetOrderQuery(Guid OrderId)` → `OrderDto`
+
+| Answer | HTTP | Field | Error | From |
+|---|---|---|---|---|
+| `shop.order.not-found` | 404 |  | `OrderNotFound` | handler |

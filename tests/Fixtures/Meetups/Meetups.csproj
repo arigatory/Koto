@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Test fixture: a small service with rules, validators and handlers, for the checks that read behaviour from code. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\Koto.Domain\Koto.Domain.csproj" />
+    <ProjectReference Include="..\..\..\src\Koto.Application\Koto.Application.csproj" />
+    <ProjectReference Include="..\..\..\src\Koto.Validation\Koto.Validation.csproj" />
+  </ItemGroup>
+
+</Project>

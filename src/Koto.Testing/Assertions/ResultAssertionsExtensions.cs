@@ -46,19 +46,16 @@ public abstract class ResultAssertionsBase<TSubject, TAssertions> : ReferenceTyp
     /// <summary>How a success is described in a failure message, e.g. <c>"it succeeded with value 42"</c>.</summary>
     private protected virtual string DescribeSuccess() => "it succeeded";
 
-    private TAssertions Self => (TAssertions)this;
+    private protected TAssertions Self => (TAssertions)this;
 
     private string FirstErrorCode => Subject.IsFailure ? Subject.Errors[0].Code : "(none)";
 
-    /// <summary>Asserts that the result is a success.</summary>
-    public AndConstraint<TAssertions> BeSuccess(string because = "", params object[] becauseArgs)
-    {
+    /// <summary>Asserts success; shared by every result type, each of which returns what fits it.</summary>
+    private protected void BeSuccessCore(string because, object[] becauseArgs) =>
         CurrentAssertionChain
             .BecauseOf(because, becauseArgs)
             .ForCondition(Subject.IsSuccess)
             .FailWith("Expected result to be a success{reason}, but it failed with error {0}.", FirstErrorCode);
-        return new AndConstraint<TAssertions>(Self);
-    }
 
     /// <summary>Asserts that the result is a failure.</summary>
     public AndConstraint<TAssertions> BeFailure(string because = "", params object[] becauseArgs)
@@ -109,13 +106,19 @@ public abstract class ResultAssertionsBase<TSubject, TAssertions> : ReferenceTyp
     {
         var first = Subject.IsFailure ? Subject.Errors[0] : null;
         var match = first is null ? null : Find<TError>(first);
+        var name = typeof(TError).Name;
+        // The rule may be there behind another one: say so, and name the assertion that looks past the first error.
+        var elsewhere = Subject.IsFailure && Subject.Errors.Skip(1).Any(error => Find<TError>(error) is not null)
+            ? $" {name} is among the other errors: to find it anywhere, use HaveError<{name}>()."
+            : "";
         CurrentAssertionChain
             .BecauseOf(because, becauseArgs)
             .ForCondition(Subject.IsFailure)
-            .FailWith("Expected result to be a failure with " + typeof(TError).Name + "{reason}, but it succeeded.")
+            .FailWith("Expected result to be a failure with " + name + "{reason}, but it succeeded.")
             .Then
             .ForCondition(match is not null)
-            .FailWith("Expected result to be a failure with " + typeof(TError).Name + "{reason}, but its first error is " + Escape(Describe(first)) + ".");
+            .FailWith("Expected result to be a failure with " + name + "{reason}, but its first error is " +
+                      Escape(Describe(first)) + "." + Escape(elsewhere));
         return new AndWhichConstraint<TAssertions, TError>(Self, match!);
     }
 
@@ -194,6 +197,16 @@ public sealed class ResultAssertions<T> : ResultAssertionsBase<Result<T>, Result
 
     private protected override string DescribeSuccess() => Subject.IsSuccess ? $"it succeeded with value {Subject.Value}" : "it succeeded";
 
+    /// <summary>
+    /// Asserts that the result is a success; <c>Which</c> is its value:
+    /// <c>Order.Place(…).Should().BeSuccess().Which.Lines.Should().HaveCount(2);</c>
+    /// </summary>
+    public AndWhichConstraint<ResultAssertions<T>, T> BeSuccess(string because = "", params object[] becauseArgs)
+    {
+        BeSuccessCore(because, becauseArgs);
+        return new AndWhichConstraint<ResultAssertions<T>, T>(Self, Subject.IsSuccess ? Subject.Value : default!);
+    }
+
     /// <summary>Asserts that the result is a success with the specified value.</summary>
     public AndConstraint<ResultAssertions<T>> HaveValue(T expected, string because = "", params object[] becauseArgs) =>
         HaveValueCore(Subject.IsSuccess ? Subject.Value : default, expected, because, becauseArgs);
@@ -205,6 +218,13 @@ public sealed class ResultAssertions : ResultAssertionsBase<Result, ResultAssert
     /// <inheritdoc/>
     public ResultAssertions(Result subject, AssertionChain assertionChain)
         : base(subject, assertionChain) { }
+
+    /// <summary>Asserts that the result is a success.</summary>
+    public AndConstraint<ResultAssertions> BeSuccess(string because = "", params object[] becauseArgs)
+    {
+        BeSuccessCore(because, becauseArgs);
+        return new AndConstraint<ResultAssertions>(Self);
+    }
 }
 
 /// <summary>AwesomeAssertions assertions for <see cref="AppResult{T}"/>.</summary>
@@ -216,6 +236,13 @@ public sealed class AppResultAssertions<T> : ResultAssertionsBase<AppResult<T>, 
         : base(subject, assertionChain) { }
 
     private protected override string DescribeSuccess() => Subject.IsSuccess ? $"it succeeded with value {Subject.Value}" : "it succeeded";
+
+    /// <summary>Asserts that the result is a success; <c>Which</c> is its value.</summary>
+    public AndWhichConstraint<AppResultAssertions<T>, T> BeSuccess(string because = "", params object[] becauseArgs)
+    {
+        BeSuccessCore(because, becauseArgs);
+        return new AndWhichConstraint<AppResultAssertions<T>, T>(Self, Subject.IsSuccess ? Subject.Value : default!);
+    }
 
     /// <summary>Asserts that the result is a success with the specified value.</summary>
     public AndConstraint<AppResultAssertions<T>> HaveValue(T expected, string because = "", params object[] becauseArgs) =>
@@ -235,6 +262,13 @@ public sealed class AppResultAssertions : ResultAssertionsBase<AppResult, AppRes
     /// <inheritdoc/>
     public AppResultAssertions(AppResult subject, AssertionChain assertionChain)
         : base(subject, assertionChain) { }
+
+    /// <summary>Asserts that the result is a success.</summary>
+    public AndConstraint<AppResultAssertions> BeSuccess(string because = "", params object[] becauseArgs)
+    {
+        BeSuccessCore(because, becauseArgs);
+        return new AndConstraint<AppResultAssertions>(Self);
+    }
 
     /// <summary>
     /// Asserts that the result is a failure with at least one error bound to <paramref name="field"/>.
