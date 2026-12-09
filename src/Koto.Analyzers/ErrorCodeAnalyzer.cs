@@ -29,10 +29,13 @@ public sealed class ErrorCodeAnalyzer : DiagnosticAnalyzer
     private const string Category = "Koto";
     private const string HelpLink = "https://github.com/arigatory/Koto/blob/main/src/Koto.Domain/README.md#analyzers";
 
-    // The same pattern as Koto.Domain.ErrorCode.Pattern: kebab-case segments, at least three, separated by dots.
-    private static readonly Regex Format = new(
-        @"^[a-z0-9]+(?:-[a-z0-9]+)*(?:\.[a-z0-9]+(?:-[a-z0-9]+)*){2,}$",
-        RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture);
+    /// <summary>
+    /// The format of a code: kebab-case segments, at least three, separated by dots. The same as
+    /// <c>Koto.Domain.ErrorCode.Pattern</c> (the analyzer cannot reference Koto.Domain; a test keeps the two equal).
+    /// </summary>
+    public const string Pattern = @"^[a-z0-9]+(?:-[a-z0-9]+)*(?:\.[a-z0-9]+(?:-[a-z0-9]+)*){2,}$";
+
+    private static readonly Regex Format = new(Pattern, RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture);
 
     // Last segments that say "there is no such thing" in other words.
     private static readonly string[] NotFoundWords = ["missing", "unknown", "does-not-exist", "not-exists", "no-such", "absent", "not-found"];

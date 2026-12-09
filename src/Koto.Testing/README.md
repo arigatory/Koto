@@ -13,15 +13,16 @@ dotnet add package Koto.Testing --prerelease
 
 | Type | Purpose |
 |---|---|
-| `Should()` on `Result`, `Result<T>`, `AppResult`, `AppResult<T>` | `BeSuccess()`, `BeFailureWith<TError>()`, `HaveError<TError>()`, `HaveValue(x)`, `HaveErrorForField("email")`; by code: `BeFailureWith("code")`, `HaveErrors("a", "b")` |
+| `Should()` on `Result`, `Result<T>`, `AppResult`, `AppResult<T>` | `BeSuccess()` (`.Which` is the value), `BeFailureWith<TError>()`, `HaveError<TError>()`, `HaveValue(x)`, `HaveErrorForField("email")`; by code: `BeFailureWith("code")`, `HaveErrors("a", "b")` |
 | `Should()` on an aggregate | `HaveRaised<TEvent>()`, `NotHaveRaised<TEvent>()`, `HaveRaisedNothing()` |
 | `Given.History<TAggregate>(events…)` | An event-sourced aggregate rebuilt from its past |
-| `Layers` | `DomainShouldBePure`, `DomainNamespaceShouldBePure`, `ShouldNotReference` |
-| `ErrorCatalog` | `ShouldBeValid(assemblies)` — every error constructs, every code is well-formed and unique; `Scan(assemblies)` lists them |
-| `DomainMap` | The domain as Markdown, generated from the code and kept current by a test |
+| `Layers` | `DomainShouldBePure`, `DomainNamespaceShouldBePure`, `ShouldNotReference`, `DomainShouldNotReadTheClock` |
+| `ErrorCatalog` | `ShouldBeValid(assemblies)` — every error constructs, every code is well-formed and unique; `ShouldBeCovered(tests, assemblies)` — every error is named by a test; `EnrichmentShouldBeComplete(assemblies)` — no handler answers the short form of an error that has a fuller one; `Scan(assemblies)` lists them |
+| `DomainMap` | The domain as a specification in Markdown: what each operation refuses with and raises, what each command answers and with which HTTP status — generated from the code and kept current by a test |
+| `Scenario` | A story of commands and queries played through the real pipeline, each outcome checked on the spot |
 | `FakeRepository<TAgg, TId>` / `FakeIntegrationEventPublisher` | In-memory stand-ins for handler tests |
 
-Namespaces: `Koto.Testing.Assertions`, `.Aggregates`, `.Architecture`, `.Catalog`, `.Fakes`.
+Namespaces: `Koto.Testing.Assertions`, `.Aggregates`, `.Architecture`, `.Catalog`, `.Fakes`, `.Scenarios`.
 
 ## The rules as tests
 
@@ -65,6 +66,9 @@ public void An_order_cannot_be_cancelled_twice()
 <!-- /snippet -->
 
 - `BeFailureWith<TError>()` checks the first error, `HaveError<TError>()` any of them; `.Which` is the error.
+  When the rule is there but not first, the failure says so and names `HaveError<TError>()`.
+- `BeSuccess().Which` is the value of a `Result<T>` or `AppResult<T>`:
+  `Order.Place(ann, lines, now).Should().BeSuccess().Which.Lines.Should().HaveCount(2);`
 - On a handler's `AppResult` the domain error is found inside the `EnrichedError` that carries it, so the
   same assertion works one layer up: `result.Should().BeFailureWith<OrderNotFound>()`.
 - `aggregate.Should()` keeps the usual object assertions (`NotBeNull`, `Be`, `BeSameAs`).
@@ -112,6 +116,17 @@ public void Every_error_has_a_valid_and_unique_code() =>
   `Koto.Application`, so a Koto service passes this check without exceptions. A Kafka consumer
   (`IntegrationEventConsumerBase<T>`) is an adapter built on Wolverine: keep it in the infrastructure or host
   project and let it call the use case, not in the use-case assembly.
+- `Layers.DomainShouldNotReadTheClock(assembly)` — the domain takes the time as a parameter (`DateTimeOffset now`):
+  no `DateTime.Now` / `UtcNow` / `Today`, `DateTimeOffset.Now` / `UtcNow`, `TimeProvider.System`, `Random`, and no
+  `Guid.NewGuid()` outside a strongly-typed id (`OrderId.New()` is where an identity is made). Method bodies are read —
+  lambdas and `async` methods included — and so is the part of `Koto.Domain` they call. A reader kept on purpose is
+  named by its type: `DomainShouldNotReadTheClock(assembly, "MyService.Domain.SystemClock")`.
+
+  ```csharp
+  [Fact]
+  public void The_domain_takes_the_time_as_a_parameter() =>
+      Layers.DomainShouldNotReadTheClock(typeof(Order).Assembly);
+  ```
 
 ## The domain map
 
@@ -123,13 +138,72 @@ public void The_domain_map_is_up_to_date() =>
 ```
 <!-- /snippet -->
 
-The test writes `docs/domain-map.md` from the code — aggregates with their operations and the numbers
-their rules use, value objects, events, the error catalog, commands and queries. When the code changes,
-the test rewrites the file and fails once, so the change to the map lands in the same commit.
+The test writes `docs/domain-map.md` from the code. It is a specification, not a table of contents:
+
+- every operation of an aggregate or a value object with the errors it **refuses** with, in the order the code
+  checks them, and the events it **raises**; the numbers its rules use (`CancellationWindow` = 30 minutes);
+- the error catalog with the **HTTP status** each code answers by default (a code that should be a 404 and is not
+  shows up as 422 right there);
+- every command and query with the operations it **calls** and a table of every **answer** it can give: code,
+  HTTP status, the request field it is bound to, and where it comes from (the validator, the handler or
+  `Order.Cancel`). An error the handler enriches is shown in its fuller form.
+
+All of it is read from the compiled code — validators, handlers, lambdas and `async` methods included; calls
+through an interface (a repository) are not followed. When the code changes, the test rewrites the file and fails
+once, so a change of behaviour shows up as a diff of the map in the same commit.
 An example: [`samples/Shop/docs/domain-map.md`](https://github.com/arigatory/Koto/blob/main/samples/Shop/docs/domain-map.md).
 
-Summaries are quoted from XML documentation when the project generates it
+Summaries of types, operations and constants are quoted from XML documentation when the project generates it
 (`<GenerateDocumentationFile>true</GenerateDocumentationFile>`).
+
+## Every error tested, every error complete
+
+<!-- snippet:koto/behaviour-checks -->
+```csharp
+[Fact]
+public void Every_error_is_named_by_a_test() =>
+    ErrorCatalog.ShouldBeCovered(typeof(ArchitectureTests).Assembly, typeof(Order).Assembly, typeof(PlaceOrderHandler).Assembly);
+
+[Fact]
+public void Every_error_reaches_clients_in_its_fullest_form() =>
+    ErrorCatalog.EnrichmentShouldBeComplete(typeof(Order).Assembly, typeof(PlaceOrderHandler).Assembly);
+```
+<!-- /snippet -->
+
+- `ErrorCatalog.ShouldBeCovered(tests, assemblies…)` — every error of the catalog is named by a test in the test
+  assembly: `.Should().BeFailureWith<T>()`, `.Should().HaveError<T>()` or a scenario step `Fails<T>(…)`. An error no
+  test names is a rule nobody has seen refuse. The failure lists them and the assertion to write.
+- `ErrorCatalog.EnrichmentShouldBeComplete(assemblies…)` — when a record such as
+  `MeetupFullWithAlternative(MeetupFull Cause, Guid AlternativeId) : EnrichedError(Cause)` exists, every handler that
+  can answer `MeetupFull` must build it (`errors.Enrich<MeetupFull>(full => new MeetupFullWithAlternative(full, …))`).
+  The API checks the same contract at run time on one refusal; this test checks every handler at once.
+
+## A story of several steps
+
+Rules that are right one by one can still clash. A `Scenario` plays commands and queries through the real
+pipeline — validation, behaviors, handler, each step in a scope of its own — and checks each outcome on the spot:
+
+<!-- snippet:koto/scenario -->
+```csharp
+[Fact]
+public async Task A_customer_registers_orders_and_changes_their_mind_in_time()
+{
+    var ann = await _shop.Succeeds(new RegisterCustomerCommand("ann@example.com"));
+    await _shop.Fails<EmailAlreadyRegistered>(new RegisterCustomerCommand("Ann@Example.com"));
+
+    var order = await _shop.Succeeds(new PlaceOrderCommand(ann, [new("Green tea", 2)]));
+    _clock.Advance(TimeSpan.FromMinutes(10));
+
+    await _shop.Succeeds(new CancelOrderCommand(order, "Changed my mind"));
+    await _shop.Fails<OrderAlreadyCancelled>(new CancelOrderCommand(order, "Again"));
+}
+```
+<!-- /snippet -->
+
+- `Succeeds(command)` returns the value for the next steps; `Fails<TError>(command)` returns the error, so its data
+  can be checked; `Fails(command, "code")` names it by code.
+- When a step goes differently, the test fails with the whole story so far: every step and how it ended.
+- `new Scenario(serviceProvider)` resolves `ICqrsDispatcher` per step; `new Scenario(dispatcher)` uses the one given.
 
 ## A handler with fakes
 
@@ -147,6 +221,10 @@ result.Should().BeSuccess();
 `FakeIntegrationEventPublisher` captures what was published: `publisher.GetPublishedEvent<OrderPlacedV1>()`.
 
 ## Upgrading
+
+Within 0.5 (the review fixes): the domain map has a new shape — operations list their refusals and events, the
+error table has an HTTP column, every command and query has a table of answers. Run the tests once and commit the
+rewritten `docs/domain-map.md`.
 
 Within 0.5 (preview.2): `AggregateTestFixture`, `AggregateAssertions` (`ShouldHaveRaised…`) and
 `IAggregateApply<TEvent>` are gone. Call the aggregate directly and assert on the result and on the

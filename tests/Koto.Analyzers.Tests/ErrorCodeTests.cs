@@ -10,6 +10,12 @@ namespace Koto.Analyzers.Tests;
 public class ErrorCodeTests
 {
     [Fact]
+    public void The_analyzer_checks_the_same_format_as_Error_itself()
+    {
+        ErrorCodeAnalyzer.Pattern.Should().Be(Koto.Domain.ErrorCode.Pattern);
+    }
+
+    [Fact]
     public async Task A_code_that_is_not_kebab_case_is_reported_where_it_is_written()
     {
         var found = await Analyzed.Source("""
