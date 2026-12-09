@@ -153,6 +153,13 @@ implementing `IPipelineBehavior<PlaceOrderCommand, AppResult<Guid>>`.
 `TransactionBehavior` commits on success and rolls back on a failed `AppResult`; commands marked
 `INonTransactionalCommand` manage `IUnitOfWork` themselves.
 
+A lost write race is a result, not a 500. When the save meets a concurrent change (`System.Data.DBConcurrencyException`,
+which the EF Core and Marten units of work throw, or SQLSTATE `40001` / `40P01`), the behavior runs the whole command again
+in a new DI scope, up to `AddTransactionBehavior(maxAttempts: 3)` times, then answers `AggregateConflict`
+(`general.aggregate.conflict`, 409). A unique violation (`23505`) is repeated the same way — on the next attempt the handler
+usually sees the winning row and answers with its own error — and ends as `AggregateAlreadyExists`
+(`general.aggregate.already-exists`, 409). Only the outermost command repeats; a nested command joins its unit of work.
+
 ## Pagination
 
 `PagedList<T>` carries `Items`, `Page`, `PageSize`, `TotalCount`, `TotalPages`, `HasNextPage`,

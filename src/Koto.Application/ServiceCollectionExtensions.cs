@@ -44,12 +44,22 @@ public sealed class KotoApplicationOptions
     /// <summary>Adds <see cref="LoggingBehavior{TRequest,TResponse}"/> (request name, elapsed time, outcome).</summary>
     public KotoApplicationOptions AddLoggingBehavior() => AddBehavior(typeof(LoggingBehavior<,>));
 
+    internal int? TransactionMaxAttempts { get; private set; }
+
     /// <summary>
     /// Adds <see cref="TransactionBehavior{TRequest,TResponse}"/> (wraps commands in an
-    /// <see cref="IUnitOfWork"/> transaction; rolls back on failure results).
+    /// <see cref="IUnitOfWork"/> transaction; rolls back on failure results; repeats a command that lost a write
+    /// conflict in a new scope and answers <c>general.aggregate.conflict</c> when the attempts run out).
     /// Requires an <see cref="IUnitOfWork"/> registration: the host refuses to start without one.
     /// </summary>
-    public KotoApplicationOptions AddTransactionBehavior() => AddBehavior(typeof(TransactionBehavior<,>));
+    /// <param name="maxAttempts">How many times a command runs when it keeps losing write conflicts, the first run included; <c>1</c> turns repeating off.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxAttempts"/> is less than 1.</exception>
+    public KotoApplicationOptions AddTransactionBehavior(int maxAttempts = 3)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxAttempts, 1);
+        TransactionMaxAttempts = maxAttempts;
+        return AddBehavior(typeof(TransactionBehavior<,>));
+    }
 }
 
 /// <summary>DI registration helpers for <c>Koto.Application</c>.</summary>
@@ -98,6 +108,9 @@ public static class ServiceCollectionExtensions
         // (repeated AddKotoApplication calls, AddKotoValidation before or after this call).
         foreach (var behaviorType in options.BehaviorTypes)
             services.TryAddEnumerable(ServiceDescriptor.Transient(typeof(IPipelineBehavior<,>), behaviorType));
+
+        if (options.TransactionMaxAttempts is { } maxAttempts)
+            services.Replace(ServiceDescriptor.Singleton(new TransactionBehaviorOptions { MaxAttempts = maxAttempts }));
 
         // A missing IUnitOfWork should stop the host at start, not the first command at run time.
         if (options.BehaviorTypes.Contains(typeof(TransactionBehavior<,>)))
