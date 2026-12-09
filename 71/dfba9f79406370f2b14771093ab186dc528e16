@@ -1,0 +1,31 @@
+docs/review-fixes/analyzers-testing.md
+  s_8bd46b5d956da1::t_1e42f2fd8ada38 1-140
+src/Koto.Testing/README.md
+  s_8bd46b5d956da1::t_293157b07dcaed 16,19-22,25,69-71,119-129,141-153,156,159-207,225-227
+  s_8bd46b5d956da1::t_10d582245c67d4 228
+src/Koto.Analyzers/ErrorCodeAnalyzer.cs
+  s_8bd46b5d956da1::t_f9afa93b5001fa 32-38
+tests/Koto.Analyzers.Tests/ErrorCodeTests.cs
+  s_8bd46b5d956da1::t_f9afa93b5001fa 13-17
+  s_8bd46b5d956da1::t_ead963190bd244 12
+adr/ADR-033-behaviour-from-code.md
+  s_8bd46b5d956da1::t_ae35e191b92819 1-152
+src/Koto.Domain/README.md
+  s_8bd46b5d956da1::t_d7eed59ea251de 181,186-190,192,194-197
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "71dfba9f79406370f2b14771093ab186dc528e16",
+  "prompts": {},
+  "sessions": {
+    "s_8bd46b5d956da1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "29d80dcd-cf52-45cb-9c22-4a7ce50f9503",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
