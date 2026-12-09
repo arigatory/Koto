@@ -1,0 +1,21 @@
+adr/ADR-031-messaging-idempotency-and-observability.md
+  s_7b0d989fb9b2f9::t_dae94e56982ec9 1-148
+docs/review-fixes/messaging-obs.md
+  s_7b0d989fb9b2f9::t_f6b717623de254 1-158
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0552559c176c1969a0abe183917ce829a7ed01e1",
+  "prompts": {},
+  "sessions": {
+    "s_7b0d989fb9b2f9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "87940a3d-5260-4297-b81f-616b4b117dfb",
+        "model": "unknown"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
