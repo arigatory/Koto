@@ -75,6 +75,89 @@ public class DiscardedResultTests
     }
 
     [Fact]
+    public async Task A_call_through_a_null_conditional_is_reported()
+    {
+        var found = await Analyzed.Members("""
+            public void Handle(Order? order, IOrders? orders)
+            {
+                order?.Cancel();
+                orders?.CancelAsync(order!);
+            }
+            """);
+
+        found.Select(f => (f.Id, f.Code)).Should().Equal(
+            ("KOTO001", "order?.Cancel()"),
+            ("KOTO001", "orders?.CancelAsync(order!)"));
+        found[0].Message.Should().StartWith("The result of 'Cancel' is discarded");
+    }
+
+    [Fact]
+    public async Task ConfigureAwait_on_a_call_that_is_not_awaited_is_reported()
+    {
+        var found = await Analyzed.Members("""
+            public void Handle(IOrders orders, Order order)
+            {
+                orders.CancelAsync(order).ConfigureAwait(false);
+            }
+            """);
+
+        found.Should().ContainSingle().Which.Message.Should().StartWith("The result of 'CancelAsync' is discarded");
+    }
+
+    [Fact]
+    public async Task A_result_stored_in_a_variable_nobody_reads_is_reported()
+    {
+        var found = await Analyzed.Members("""
+            public async Task<Result> Handle(IOrders orders, Order order)
+            {
+                var cancelled = order.Cancel();
+                var counted = await orders.CountAsync();
+                return Result.Ok;
+            }
+            """);
+
+        found.Select(f => (f.Id, f.Code)).Should().Equal(
+            ("KOTO001", "cancelled = order.Cancel()"),
+            ("KOTO001", "counted = await orders.CountAsync()"));
+        found[0].Message.Should().Be(
+            "The result of 'Cancel' is stored in 'cancelled', but nothing reads it, so a refusal would go unnoticed. " +
+            "Return it, check it, or write '_ = …' to discard it on purpose.");
+    }
+
+    [Fact]
+    public async Task A_variable_that_is_read_later_or_somewhere_else_is_fine()
+    {
+        var found = await Analyzed.Members("""
+            public Result Returned(Order order)
+            {
+                var cancelled = order.Cancel();
+                return cancelled;
+            }
+
+            public Func<bool> Captured(Order order)
+            {
+                var counted = order.Count();
+                return () => counted.IsSuccess;
+            }
+
+            public bool Overwritten(Order order)
+            {
+                var result = order.Cancel();
+                result = order.Cancel();
+                return result.IsSuccess;
+            }
+
+            public Result NotFromACall()
+            {
+                var ok = Result.Ok;
+                return Result.Ok;
+            }
+            """);
+
+        found.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task A_lambda_that_drops_the_result_is_reported()
     {
         var found = await Analyzed.Members("public void Handle(List<Order> orders) { orders.ForEach(order => order.Cancel()); }");

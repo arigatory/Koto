@@ -192,7 +192,7 @@ public sealed class ResultAssertions<T> : ResultAssertionsBase<Result<T>, Result
     public ResultAssertions(Result<T> subject, AssertionChain assertionChain)
         : base(subject, assertionChain) { }
 
-    private protected override string DescribeSuccess() => $"it succeeded with value {Subject.Value}";
+    private protected override string DescribeSuccess() => Subject.IsSuccess ? $"it succeeded with value {Subject.Value}" : "it succeeded";
 
     /// <summary>Asserts that the result is a success with the specified value.</summary>
     public AndConstraint<ResultAssertions<T>> HaveValue(T expected, string because = "", params object[] becauseArgs) =>
@@ -215,7 +215,7 @@ public sealed class AppResultAssertions<T> : ResultAssertionsBase<AppResult<T>, 
     public AppResultAssertions(AppResult<T> subject, AssertionChain assertionChain)
         : base(subject, assertionChain) { }
 
-    private protected override string DescribeSuccess() => $"it succeeded with value {Subject.Value}";
+    private protected override string DescribeSuccess() => Subject.IsSuccess ? $"it succeeded with value {Subject.Value}" : "it succeeded";
 
     /// <summary>Asserts that the result is a success with the specified value.</summary>
     public AndConstraint<AppResultAssertions<T>> HaveValue(T expected, string because = "", params object[] becauseArgs) =>

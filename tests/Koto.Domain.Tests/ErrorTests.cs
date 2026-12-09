@@ -5,7 +5,10 @@ namespace Koto.Domain.Tests;
 
 public class ErrorTests
 {
+    // KOTO003 stops such a code at compile time; this test checks the run-time guard behind it.
+#pragma warning disable KOTO003
     private sealed record BadCode() : Error("bad", "Bad code.");
+#pragma warning restore KOTO003
 
     private sealed record OtpTooManyAttempts(int RetryAfterSeconds)
         : Error("identity.otp.too-many-attempts", "Too many attempts.");
