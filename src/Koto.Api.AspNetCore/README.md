@@ -11,6 +11,8 @@ response from **Minimal APIs**, **MVC controllers** or any other ASP.NET Core ho
 - `KotoApiOptions` — the coarse error → HTTP status classifier and the guard mode
 - `EnrichmentGuard` — fails fast (Development) when a handler forgot a fuller typed error
 - `ServerError` — the error behind every 500 (`general.server.internal-error`)
+- `KotoJson.UseStrictBinding()` — a non-nullable property of a request is required (`general.value.is-required` + `field`)
+- `KotoExceptionResponse` / `UseKotoExceptionHandler()` — exceptions as the envelope: 500, mapped errors, 499 for an abandoned request
 
 Only application results are accepted. A domain `Result<T>` has no `ToHttpResult`: returned from a
 handler it becomes an `AppResult<T>` implicitly (see `Koto.Application`).
@@ -38,6 +40,8 @@ register another one before `AddKotoAspNetCore`).
 
 ```csharp
 builder.Services.AddKotoAspNetCore(); // optional: o => o.Map("payments.gateway.failed", 502)
+// ...
+app.UseKotoExceptionHandler();        // exceptions and binding failures as the envelope
 ```
 
 Minimal API:
@@ -83,6 +87,37 @@ builder.Services.AddKotoAspNetCore(o => o
 
 Rules receive the `EnrichedError` wrapper; match on the original type through `Inner`:
 `o.Map(e => e is EnrichedError { Inner: QuotaExceeded } ? 429 : null)`.
+
+## Strict binding: the type of a command is its rule of presence
+
+`AddKotoAspNetCore` makes request binding strict for Minimal APIs and MVC: a non-nullable property —
+`string Reason`, `int Quantity`, a constructor parameter without a default — must be in the body and must not be
+`null`; a nullable one (`string? Note`) may be absent. The handler never sees the `null`; the client gets 400 with
+`general.value.is-required` bound to the field (`reason`, `lines[0].sku`). MVC answers through
+`ApiBehaviorOptions.InvalidModelStateResponseFactory` (`KotoModelState.ToEnvelope`; other binding failures are
+`general.request.malformed`); Minimal APIs throw binding failures (`RouteHandlerOptions.ThrowOnBadRequest`) to
+`app.UseKotoExceptionHandler()`. Responses are not made strict. For your own `JsonSerializerOptions`:
+`options.UseStrictBinding()`.
+
+## Exceptions
+
+Exceptions are for the unexpected. `app.UseKotoExceptionHandler()` answers them with the envelope and logs each once,
+at the level it deserves:
+
+| Exception | Status | Body | Log |
+|---|---|---|---|
+| mapped with `Map<TException>(e => error)` | from the error's code | the error | Information |
+| `OperationCanceledException` while the client abandoned the request | 499 | none | Debug |
+| a request body that failed strict binding | 400 | `general.value.is-required` per field | Debug |
+| anything else | 500 | `general.server.internal-error` (no details) | Error |
+
+```csharp
+builder.Services.AddKotoAspNetCore(o => o
+    .Map<DbUpdateConcurrencyException>(_ => new AggregateConflict()));   // general.aggregate.conflict → 409
+```
+
+The most specific mapped type wins. Map only what a client can act on; everything else stays a 500.
+FastEndpoints hosts get the same handler from `app.UseKotoApi()`.
 
 ## EnrichmentGuard — the second level of the error contract
 

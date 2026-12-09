@@ -19,7 +19,8 @@ namespace Koto.Api.AspNetCore;
 /// <item>an exception mapped with <see cref="KotoApiOptions.Map{TException}"/> — its catalog error with the status
 /// the classifier gives the error's code;</item>
 /// <item>a request body that failed strict binding (<see cref="KotoJson"/>) — 400 with
-/// <c>general.value.is-required</c> per field.</item>
+/// <c>general.value.is-required</c> per field; any other unreadable request (<see cref="BadHttpRequestException"/>)
+/// — its status with <see cref="RequestIsMalformed"/>.</item>
 /// </list>
 /// </summary>
 public static class KotoExceptionResponse
@@ -52,6 +53,12 @@ public static class KotoExceptionResponse
             errors = missing;
             status = StatusCodes.Status400BadRequest;
             logger.LogDebug(exception, "The request body is missing required values (CorrelationId: {CorrelationId})", correlationId);
+        }
+        else if (exception is BadHttpRequestException badRequest)
+        {
+            errors = [EnrichedError.From(new RequestIsMalformed("The request could not be read."))];
+            status = badRequest.StatusCode;
+            logger.LogDebug(exception, "The request could not be read (CorrelationId: {CorrelationId})", correlationId);
         }
         else if (options.ErrorFor(exception) is { } mapped)
         {

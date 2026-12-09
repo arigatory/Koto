@@ -90,6 +90,20 @@ public class StrictBindingTests
         response.StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
+    [Theory]
+    [InlineData("/minimal/rename", "general.request.malformed")]
+    [InlineData("/mvc/rename", "general.request.malformed")]
+    public async Task A_value_of_the_wrong_type_is_a_malformed_request_not_a_fault(string path, string code)
+    {
+        using var host = await StartAsync();
+
+        var response = await host.GetTestClient().PostAsync(path, Json("""{"name":5}"""));
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var envelope = await response.Content.ReadFromJsonAsync<Envelope<object?>>(Web);
+        envelope!.Errors.Should().ContainSingle().Which.Code.Should().Be(code);
+    }
+
     [Fact]
     public void Several_missing_values_and_nested_paths_are_named()
     {

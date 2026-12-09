@@ -21,7 +21,7 @@ dotnet add package Koto.Domain --prerelease
 | `Result` / `Result<T>` | The outcome of an operation: success (with a value) or every error that stopped it |
 | `Error` | **Abstract** — each error is a record of its own with a stable code; its properties are its data |
 | `ErrorList<TError>` | The errors of a failed result; returning it propagates all of them |
-| `Errors.General` | A few shared errors: `NotFound`, `ValueIsRequired`, `InvalidLength`, … |
+| `Errors.General` | A few shared errors: `ValueIsRequired`, `InvalidLength`, `CollectionIsTooSmall/Large`. "Not found" is typed where the entity lives: `record OrderNotFound(Guid OrderId)` |
 | `IDomainEvent` / `DomainEvent` | What happened inside the service |
 
 > Repositories and the unit of work are ports of the application layer: `IRepository<TAgg, TId>` and
@@ -63,7 +63,9 @@ The whole class, with its constructor and state:
 Habits that keep it readable:
 
 - The numbers a rule uses are named constants with a summary (`Order.MaxLines`, `Order.CancellationWindow`).
-- Time comes in as a parameter (`DateTimeOffset now`); the handler gets it from `TimeProvider`. The model never asks the clock.
+- Time comes in as a parameter (`DateTimeOffset now`); the handler gets it from `TimeProvider`. The model never asks the clock,
+  and neither does `DomainEvent`: an event that needs the moment declares it (`record OrderCancelled(OrderId Id,
+  DateTimeOffset CancelledAt)`, built from `now`). `EventId` is created on first read; events with the same data are equal.
 - `AddDomainEvent(...)` records what happened. Events are delivered when the unit of work commits.
 
 ## Errors are types
