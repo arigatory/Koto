@@ -1,0 +1,191 @@
+# ADR-030: Одна дорога событий через outbox, конкуренция в Marten, трансляторы с выводимым EventId
+
+**Статус:** ✅ Принято  
+**Дата:** 2026-12-10  
+**Дополняет:** ADR-013 (transactional outbox), ADR-022 (доменные события вне хендлеров), ADR-024 (bootstrap Wolverine),
+ADR-025 (MartenUnitOfWork). **Пересматривает:** ADR-022 в части «`PublishDomainEventsFromEntityFrameworkCore` остаётся
+полезной внутри хендлеров». **Связан с:** ADR-029 (повтор при конфликте, `general.aggregate.conflict`).
+
+---
+
+## 1. Контекст
+
+Ревью 0.5.0-preview.9 (2026-12, `docs/koto-review-2026-12`) проверило обещания outbox пробами на Postgres:
+
+1. **B1. Двойная доставка.** `UseKotoDurableOutbox` включал скрейпинг Wolverine
+   (`PublishDomainEventsFromEntityFrameworkCore`), а `EfCoreUnitOfWork` сам кладёт те же события в outbox. Скрейперы
+   Wolverine запускаются внутри `EfCoreEnvelopeTransaction.CommitAsync`, то есть и в `SaveChangesAndFlushMessagesAsync`
+   нашего unit of work. Итог: в Wolverine-хендлере каждое событие доставлялось дважды.
+2. **B2. Интеграционное событие уходит при откате.** `WolverineIntegrationEventPublisher` был голым
+   `IMessageBus.PublishAsync`, не связанным с транзакцией. Команда откатилась, а другие сервисы узнали о ней.
+   У Marten интеграции с Wolverine не было вовсе.
+3. **B3 (Marten).** `MartenEventSourcedRepository` дописывал события без ожидаемой версии: два параллельных списания
+   с одного счёта прошли оба, баланс −4.
+4. **I9 / probe-b I5.** `IntegrationEvent.EventId` случайный: транслятор доменного события, запущенный повторно
+   (ретрай, упавший узел), выпускает «новое» событие, и дедупликация получателя его пропускает.
+5. **probe-b I2, I3.** Для in-process подписчиков без Kafka нет дороги: durable local queues и политику ретраев
+   агент угадывал сам, первое исключение отправляло сообщение в dead letter.
+6. **probe-b I4.** Транслятор, названный не `*Handler`, терял все события: Wolverine пишет только `info: No routes`.
+7. **I13, probe-b I7, M2.** `AutoCreate.All` по умолчанию, нет рекомендаций по режиму демона и длинным потокам,
+   не описаны восстановление после падения узла и схема `wolverine`.
+
+---
+
+## 2. Требования
+
+| Категория | Требование |
+|---|---|
+| Надёжность | Доменное событие доставляется in-process обработчику ровно один раз на любом пути коммита: диспетчер с `TransactionBehavior`, Wolverine-хендлер с `IUnitOfWork.CommitAsync`, Wolverine-хендлер под транзакционным middleware |
+| Надёжность | Интеграционное событие уходит только вместе с коммитом; при откате не уходит. Без единицы работы — понятное исключение |
+| Надёжность | Два изменения одного загруженного event-sourced агрегата не выигрывают оба: второй коммит — конфликт, который распознаёт повтор из ADR-029 |
+| Надёжность | Повтор транслятора даёт то же интеграционное событие (тот же `EventId`) |
+| Обратная связь | Доменное событие, которому некуда идти, — ошибка старта, а не строка `info` |
+| Простота | Одна дорога на действие: один механизм публикации, одна политика ретраев для Kafka и in-process |
+
+---
+
+## 3. Решение
+
+### 3.1. Доменные события: только unit of work
+
+`UseKotoDurableOutbox` больше не включает скрейпинг. Публикует только `EfCoreUnitOfWork.CommitAsync` — в транзакции
+коммита, где бы он ни вызывался. Стартовая проверка (см. 3.5) останавливает хост, если скрейпинг включили вручную.
+
+Почему не наоборот (оставить скрейпинг, убрать публикацию из UoW): скрейперы работают только в Wolverine
+(транзакционный middleware или `IDbContextOutbox.SaveChangesAndFlushMessagesAsync`), а путь
+`ICqrsDispatcher → TransactionBehavior → IUnitOfWork` — главный путь Koto (HTTP). Единица работы Koto есть на всех путях,
+скрейпер — не на всех.
+
+### 3.2. Интеграционные события едут с коммитом
+
+Новый порт `IIntegrationEventOutbox` (Koto.Application): единица работы, которая умеет нести интеграционные события.
+`WolverineIntegrationEventPublisher` больше не обращается к шине: он отдаёт событие `IUnitOfWork` текущего scope.
+
+```mermaid
+graph LR
+  H[Хендлер] -->|PublishAsync| P[WolverineIntegrationEventPublisher]
+  P -->|Enqueue| U[EfCoreUnitOfWork / MartenUnitOfWork]
+  U -->|CommitAsync: outbox в транзакции| DB[(Postgres)]
+  DB -->|после коммита| W[Wolverine → Kafka / local]
+  U -.->|RollbackAsync: очистить| X[событие не уходит]
+```
+
+- `EfCoreUnitOfWork` публикует их в `IDbContextOutbox` вместе с доменными событиями.
+- `MartenUnitOfWork` — в `IMartenOutbox`, зачисляя (`Enroll`) свою сессию: конверты пишутся в транзакции
+  `SaveChanges`, отправляются после неё. Для этого `AddKotoMarten` вызывает `IntegrateWithWolverine()` и включает
+  durable-отправку; сервис без Wolverine использует `AddKotoMartenWithoutOutbox` (как `AddKotoEFCoreWithoutOutbox`).
+  Marten-сервис не вызывает `UseKotoDurableOutbox`: Wolverine не принимает два основных хранилища сообщений.
+- Нет `IUnitOfWork` или он не реализует порт → `InvalidOperationException` с подсказкой. Событие, опубликованное
+  в scope, который так и не закоммитился, пропадает вместе со scope — как несохранённое изменение агрегата.
+  Wolverine-хендлеру без базы подсказка предлагает каскадное сообщение (возврат события из хендлера).
+
+Доменные события event-sourced агрегатов не публикуются: это их хранимый поток. Реакция на них — интеграционное
+событие из команды или подписка Marten (`PublishEventsToWolverine`); готовой обвязки Koto пока нет.
+
+### 3.3. Оптимистичная конкуренция в Marten
+
+- `EventSourcedAggregateRoot.Version` — число сохранённых событий: 0 у нового, длина потока после `Reconstitute`,
+  `ClearUncommittedEvents` (после коммита) сдвигает её на число сохранённых событий.
+- `Append`: при `Version == 0` — `StartStream<TAgg>` (второй поток с тем же id — конфликт), иначе
+  `Events.Append(id, Version + n, events)`.
+- Конфликт Marten (`JasperFx.ConcurrencyException`, `ExistingStreamIdCollisionException`) превращается в BCL
+  `System.Data.DBConcurrencyException` (исходное исключение — `InnerException`) в `MartenUnitOfWork.CommitAsync` и
+  `SaveAsync`. **Контракт с ADR-029:** `TransactionBehavior` распознаёт `DBConcurrencyException` в цепочке
+  `InnerException` как конфликт, повторяет команду в новом scope и после исчерпания отвечает
+  `general.aggregate.conflict` (409). Koto.Application не ссылается ни на EF, ни на Marten; общий тип из BCL избавляет
+  от отдельного типа исключения Koto.
+- `FetchForWriting` не используется: репозиторий уже восстанавливает агрегат сам, а версия, хранимая в агрегате,
+  работает и для сценария «загрузил в одном scope — сохранил в другом».
+
+### 3.4. Трансляторы с выводимым `EventId`
+
+`DomainEventTranslator<TDomainEvent, TIntegrationEvent>` (Koto.Messaging.Wolverine) — `IWolverineHandler`, поэтому
+Wolverine находит его при любом имени. Метод `Handle` вызывает `Translate` и проставляет:
+
+- `EventId` = UUID версии 5 (SHA-1) от `EventId` доменного события и полного имени типа интеграционного события —
+  один и тот же при повторе, разный для двух интеграционных событий одного доменного;
+- `OccurredAt` = время доменного события (факт случился тогда, а не при трансляции): обе копии равны.
+
+`EventId` по-прежнему можно задать явно (поток app-api-domain меняет базовые `DomainEvent`/`IntegrationEvent`).
+
+### 3.5. Стартовая проверка маршрутов и `[NotPublished]`
+
+`UseKotoDurableOutbox` регистрирует `IHostedLifecycleService`, который в `StartedAsync` (когда граф хендлеров
+Wolverine собран) проверяет:
+
+- каждое конкретное `IDomainEvent` из сборок агрегатов (`IHasDomainEvents`), замапленных DbContext-ами сервиса,
+  имеет маршрут (`IWolverineRuntime.RoutingFor(type).Routes`) или помечено `[NotPublished]`;
+- помеченное `[NotPublished]` событие не имеет обработчика (метка спрятала бы его);
+- скрейпинг Wolverine не включён (`IDomainEventScraper`, кроме служебного `OutgoingDomainEventsScraper`).
+
+Нарушение — исключение со списком и действием («добавь хендлер или пометь `[NotPublished]`»). `[NotPublished]`
+лежит в Koto.Domain: это видимая в коде пометка «на это событие в сервисе никто не реагирует», её может показать карта
+домена. `EfCoreUnitOfWork` такие события не публикует.
+
+### 3.6. In-process обмен
+
+`UseKotoInProcessMessaging(params Assembly[])`: discovery, `UseDurableLocalQueues()`, `CorrelationIdMiddleware` и
+политика ретраев (200 мс/1 с/3 с inline → 10/30/60 с отложенно → dead letter). `UseKotoKafka` вызывает его же, поэтому
+политика одна. Повторный вызов не дублирует middleware и правила.
+
+### 3.7. Значения по умолчанию Marten и эксплуатация
+
+- `AutoCreate.CreateOrUpdate` вместо `All`: создаёт и дополняет, никогда не удаляет. Строгий прод с миграциями
+  ставит `None`. Не стали делать «`None` вне Development»: `AddKotoMarten` вызывается на `IServiceCollection` без
+  окружения, а `None` по умолчанию ломает первый запуск любого сервиса без отдельного шага миграций.
+- README: `DaemonMode.HotCold` при нескольких репликах; длинные потоки — inline-снапшот для чтения, агрегат для
+  записи грузится через репозиторий (нужна версия).
+- README Koto.Messaging.Wolverine.Postgres: таблицы в схеме `wolverine`, восстановление после падения узла
+  (`StaleNodeTimeout`, `StaleNodeEjectionThreshold`, `HealthCheckPollingTime`; в тесте `kill -9` ≈80 с).
+
+### Аргументация
+
+| Критерий | Обоснование |
+|---|---|
+| Одна дорога | Публикация доменных и интеграционных событий — только `IUnitOfWork.CommitAsync`; ретраи — одна политика |
+| Безопасно по умолчанию | Outbox, версия, проверка маршрутов включены без вызовов; отказ от гарантии виден (`[NotPublished]`, `…WithoutOutbox`) |
+| Сенсор вместо инструкции | Двойной скрейпинг, событие без обработчика, метка на обработанном событии — ошибка старта |
+
+#### Последствия
+
+**✅ Положительные:**
+- Тесты считают доставки: ровно одна на каждом пути, ноль при откате (`ExactlyOnceDeliveryTests`, `MartenWithWolverineTests`).
+- Параллельные изменения event-sourced агрегата больше не теряются (`OptimisticConcurrencyTests`).
+- Повтор транслятора склеивается у получателя по `EventId`.
+
+**⚠️ Негативные:**
+- Ломающие изменения: `AddKotoMarten` требует Wolverine (иначе `AddKotoMartenWithoutOutbox`), публикация вне единицы
+  работы бросает, домен с необработанными событиями не стартует до пометки `[NotPublished]`.
+- Проверка маршрутов видит только EF-агрегаты; если в одной сборке живут и EF-, и event-sourced агрегаты, события
+  последних тоже потребуют обработчика или метки.
+- Хендлер, который полагался на `AutoApplyTransactions` без вызова `CommitAsync`, больше не публикует доменные события
+  (скрейпинга нет); поток ef-consistency делает такой `SaveChanges` с неотправленными событиями ошибкой.
+
+**↗️ Зависимости:**
+- `WolverineFx.Marten` 6.66.1 в Koto.EventSourcing.Marten (вместо прямого `WolverineFx`).
+- ADR-029: распознавание `DBConcurrencyException` в `TransactionBehavior`.
+
+---
+
+### 4. Альтернативы
+
+| Вариант | Плюсы | Минусы | Почему отклонен |
+|---|---|---|---|
+| Оставить скрейпинг, UoW не публикует внутри Wolverine-хендлера | Родной механизм Wolverine | Два механизма; UoW должен знать, где он вызван; путь `TransactionBehavior` скрейпер не покрывает | Две дороги |
+| Публикатор пишет в `IDbContextOutbox`/`IMartenOutbox` напрямую | Без нового порта | Koto.Messaging.Wolverine зависел бы от EF и Marten; два публикатора | Порт в Application дешевле |
+| Своё исключение `KotoConcurrencyException` | Говорящее имя | Новый тип в Application, который нужен и EF, и Marten, и behavior; коллизия параллельных потоков | BCL-тип уже есть |
+| `FetchForWriting` в репозитории | Встроенная проверка Marten | Нужна сессия от загрузки до коммита; версия в агрегате проще и видна в домене | — |
+| Проверка маршрутов в момент коммита | Видит ровно публикуемые типы | Ошибка в проде, а не на старте | Сенсор должен срабатывать раньше |
+
+---
+
+### 5. Риски
+
+1. **Проверка маршрутов сканирует сборки целиком** — события, которые ни один EF-агрегат не поднимает, тоже требуют
+   обработчика или метки.  
+   *Меры:* сообщение называет тип и действие; метка `[NotPublished]` дешёвая.
+2. **`UseDurableLocalQueues` в `UseKotoKafka`** — сервису с Kafka без хранилища сообщений durable-очереди не дают
+   гарантий.  
+   *Меры:* README требует `UseKotoDurableOutbox` или `AddKotoMarten` рядом.
+3. **Восстановление после падения узла занимает десятки секунд.**  
+   *Меры:* описано в README с настройками и тем, на что ставить алерты.
