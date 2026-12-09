@@ -44,12 +44,22 @@ public sealed class KotoApplicationOptions
     /// <summary>Adds <see cref="LoggingBehavior{TRequest,TResponse}"/> (request name, elapsed time, outcome).</summary>
     public KotoApplicationOptions AddLoggingBehavior() => AddBehavior(typeof(LoggingBehavior<,>));
 
+    internal int? TransactionMaxAttempts { get; private set; }
+
     /// <summary>
     /// Adds <see cref="TransactionBehavior{TRequest,TResponse}"/> (wraps commands in an
-    /// <see cref="IUnitOfWork"/> transaction; rolls back on failure results).
+    /// <see cref="IUnitOfWork"/> transaction; rolls back on failure results; repeats a command that lost a write
+    /// conflict in a new scope and answers <c>general.aggregate.conflict</c> when the attempts run out).
     /// Requires an <see cref="IUnitOfWork"/> registration: the host refuses to start without one.
     /// </summary>
-    public KotoApplicationOptions AddTransactionBehavior() => AddBehavior(typeof(TransactionBehavior<,>));
+    /// <param name="maxAttempts">How many times a command runs when it keeps losing write conflicts, the first run included; <c>1</c> turns repeating off.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxAttempts"/> is less than 1.</exception>
+    public KotoApplicationOptions AddTransactionBehavior(int maxAttempts = 3)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxAttempts, 1);
+        TransactionMaxAttempts = maxAttempts;
+        return AddBehavior(typeof(TransactionBehavior<,>));
+    }
 
     internal bool CommandsRunWithoutTransactions { get; private set; }
 
@@ -113,6 +123,9 @@ public static class ServiceCollectionExtensions
         // TryAddEnumerable: a behavior type is registered once however many times it is added.
         foreach (var behaviorType in options.BehaviorTypes)
             services.TryAddEnumerable(ServiceDescriptor.Transient(typeof(IPipelineBehavior<,>), behaviorType));
+
+        if (options.TransactionMaxAttempts is { } maxAttempts)
+            services.Replace(ServiceDescriptor.Singleton(new TransactionBehaviorOptions { MaxAttempts = maxAttempts }));
 
         // Wiring mistakes stop the application before the first command: at host start, at
         // ValidateKoto() or at the first dispatch, whichever comes first.
