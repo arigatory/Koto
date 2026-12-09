@@ -1,0 +1,158 @@
+using System.Collections.Concurrent;
+using Koto.Application;
+using Koto.Domain;
+using Koto.Infrastructure.EFCore;
+using Microsoft.EntityFrameworkCore;
+
+namespace Koto.Messaging.Wolverine.Postgres.Tests.Outbox;
+
+// A parcel service written the way a Koto service is written: an EF Core aggregate that raises a domain event,
+// in-process handlers, an integration event published by a command handler.
+
+public sealed record ParcelId(Guid Value) : StronglyTypedId<Guid>(Value)
+{
+    public static ParcelId New() => new(Guid.NewGuid());
+}
+
+public sealed record ParcelShipped(ParcelId ParcelId, string Label) : DomainEvent;
+
+public sealed class Parcel : AggregateRoot<ParcelId>
+{
+    private Parcel()
+    {
+    }
+
+    public string Label { get; private set; } = "";
+
+    public static Parcel Ship(string label)
+    {
+        var parcel = new Parcel { Id = ParcelId.New(), Label = label };
+        parcel.AddDomainEvent(new ParcelShipped(parcel.Id, label));
+        return parcel;
+    }
+}
+
+public sealed class ParcelDb(DbContextOptions<ParcelDb> options) : KotoDbContext(options)
+{
+    public DbSet<Parcel> Parcels => Set<Parcel>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        base.OnModelCreating(modelBuilder);
+        modelBuilder.Entity<Parcel>().HasKey(p => p.Id);
+    }
+}
+
+/// <summary>What the in-process handlers received, by label: every test uses its own label.</summary>
+public static class Deliveries
+{
+    private static readonly ConcurrentDictionary<string, int> Counts = new();
+
+    public static void Record(string label) => Counts.AddOrUpdate(label, 1, (_, n) => n + 1);
+
+    public static int Of(string label) => Counts.GetValueOrDefault(label);
+
+    /// <summary>Waits until <paramref name="label"/> was delivered, then a little longer to see a second delivery.</summary>
+    public static async Task<int> SettleAsync(string label, bool expectAny = true)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(expectAny ? 20 : 3);
+        while (DateTime.UtcNow < deadline && Of(label) == 0)
+            await Task.Delay(100);
+        await Task.Delay(TimeSpan.FromSeconds(2));
+        return Of(label);
+    }
+}
+
+public static class ParcelShippedHandler
+{
+    public static void Handle(ParcelShipped shipped) => Deliveries.Record("domain:" + shipped.Label);
+}
+
+public sealed record ParcelAnnounced : IntegrationEvent
+{
+    public const string Topic = "parcels.parcel-announced";
+
+    public string Label { get; init; } = "";
+}
+
+public static class ParcelAnnouncedHandler
+{
+    public static void Handle(ParcelAnnounced announced) => Deliveries.Record("integration:" + announced.Label);
+}
+
+public sealed record ShipParcelCommand(string Label) : ICommand;
+
+public sealed class ShipParcelCommandHandler(IRepository<Parcel, ParcelId> parcels) : ICommandHandler<ShipParcelCommand>
+{
+    public Task<AppResult> HandleAsync(ShipParcelCommand command, CancellationToken ct = default)
+    {
+        parcels.Add(Parcel.Ship(command.Label));
+        return Task.FromResult<AppResult>(Result.Ok);
+    }
+}
+
+public sealed record ParcelRejected(string Label) : Error("parcels.parcel.rejected", "The parcel was rejected.");
+
+/// <summary>Ships a parcel, announces it to other services, and then fails or succeeds as told.</summary>
+public sealed record AnnounceParcelCommand(string Label, bool Fail) : ICommand;
+
+public sealed class AnnounceParcelCommandHandler(IRepository<Parcel, ParcelId> parcels, IIntegrationEventPublisher publisher)
+    : ICommandHandler<AnnounceParcelCommand>
+{
+    public async Task<AppResult> HandleAsync(AnnounceParcelCommand command, CancellationToken ct = default)
+    {
+        parcels.Add(Parcel.Ship(command.Label));
+        await publisher.PublishAsync(new ParcelAnnounced { Label = command.Label }, ct);
+        if (command.Fail)
+            return new ParcelRejected(command.Label);
+        return Result.Ok;
+    }
+}
+
+/// <summary>A Wolverine message handled by a Wolverine handler that takes Koto's ports.</summary>
+public sealed record ShipParcelMessage(string Label);
+
+public static class ShipParcelMessageHandler
+{
+    public static async Task Handle(
+        ShipParcelMessage message, IRepository<Parcel, ParcelId> parcels, IUnitOfWork unitOfWork, CancellationToken ct)
+    {
+        parcels.Add(Parcel.Ship(message.Label));
+        await unitOfWork.CommitAsync(ct);
+    }
+}
+
+/// <summary>
+/// The same handler under Wolverine's EF Core transactional middleware (what <c>AutoApplyTransactions()</c> applies to
+/// every handler; the attribute names the context because <c>AddKotoEFCore</c> registers two).
+/// </summary>
+public sealed record ShipParcelInTransactionMessage(string Label);
+
+public static class ShipParcelInTransactionMessageHandler
+{
+    [global::Wolverine.Attributes.Transactional(typeof(ParcelDb))]
+    public static async Task Handle(
+        ShipParcelInTransactionMessage message, IRepository<Parcel, ParcelId> parcels, IUnitOfWork unitOfWork, CancellationToken ct)
+    {
+        parcels.Add(Parcel.Ship(message.Label));
+        await unitOfWork.CommitAsync(ct);
+    }
+}
+
+/// <summary>A Wolverine handler that announces an integration event through the port and commits.</summary>
+public sealed record AnnounceParcelMessage(string Label);
+
+public static class AnnounceParcelMessageHandler
+{
+    public static async Task Handle(
+        AnnounceParcelMessage message,
+        IRepository<Parcel, ParcelId> parcels,
+        IIntegrationEventPublisher publisher,
+        IUnitOfWork unitOfWork,
+        CancellationToken ct)
+    {
+        parcels.Add(Parcel.Ship(message.Label));
+        await publisher.PublishAsync(new ParcelAnnounced { Label = message.Label }, ct);
+        await unitOfWork.CommitAsync(ct);
+    }
+}

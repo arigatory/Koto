@@ -1,4 +1,3 @@
-using Koto.Domain;
 using Wolverine;
 using Wolverine.EntityFrameworkCore;
 using Wolverine.Postgresql;
@@ -10,10 +9,13 @@ public static class WolverineOptionsExtensions
 {
     /// <summary>
     /// Full durable outbox setup: envelopes in the service's Postgres, the durable policy
-    /// on all outgoing endpoints, integration with EF Core transactions, and automatic scraping
-    /// of domain events from aggregates on saves inside Wolverine handlers.
-    /// (Saves from ordinary code publish events through <c>EfCoreUnitOfWork</c> —
-    /// see Koto.Infrastructure.EFCore, ADR-022.)
+    /// on all outgoing endpoints and integration with EF Core transactions.
+    /// <para>
+    /// Domain events take one road: <c>IUnitOfWork.CommitAsync</c> (<c>EfCoreUnitOfWork</c>) puts them into the outbox
+    /// in the commit's transaction, whether the commit runs in the dispatcher's <c>TransactionBehavior</c> or in a
+    /// Wolverine handler. Wolverine's own scraping (<c>PublishDomainEventsFromEntityFrameworkCore</c>) is not switched
+    /// on: with it every event was delivered twice (ADR-030).
+    /// </para>
     /// </summary>
     /// <param name="options">The Wolverine options.</param>
     /// <param name="postgresConnectionString">Connection string to the service's database.</param>
@@ -26,8 +28,6 @@ public static class WolverineOptionsExtensions
         options.PersistMessagesWithPostgresql(postgresConnectionString);
         options.Policies.UseDurableOutboxOnAllSendingEndpoints();
         options.UseEntityFrameworkCoreTransactions();
-        options.PublishDomainEventsFromEntityFrameworkCore<IHasDomainEvents, IDomainEvent>(
-            e => e.DomainEvents);
         return options;
     }
 }

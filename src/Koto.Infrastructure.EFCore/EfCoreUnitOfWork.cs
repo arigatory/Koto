@@ -16,17 +16,25 @@ namespace Koto.Infrastructure.EFCore;
 /// plain HTTP endpoints, not only inside Wolverine message handlers.
 /// </para>
 /// <para>
-/// Without domain events the commit is a plain <c>SaveChangesAsync</c>. If aggregates raised events
-/// and no <see cref="IDbContextOutbox"/> is registered, <see cref="CommitAsync"/> throws instead of
-/// losing them silently.
+/// It is the only road domain events take (ADR-030): Wolverine's own scraping is not switched on, so an event is
+/// published once, whether the commit runs in <c>TransactionBehavior</c> or in a Wolverine handler.
+/// </para>
+/// <para>
+/// Integration events handed over by <see cref="IIntegrationEventPublisher"/> (<see cref="IIntegrationEventOutbox"/>)
+/// travel the same way: written with the commit, sent after it, dropped by <see cref="RollbackAsync"/>.
+/// </para>
+/// <para>
+/// Without events the commit is a plain <c>SaveChangesAsync</c>. If there are events and no
+/// <see cref="IDbContextOutbox"/> is registered, <see cref="CommitAsync"/> throws instead of losing them silently.
 /// </para>
 /// </summary>
 /// <typeparam name="TContext">The service's <see cref="KotoDbContext"/>.</typeparam>
-public class EfCoreUnitOfWork<TContext> : IUnitOfWork
+public class EfCoreUnitOfWork<TContext> : IUnitOfWork, IIntegrationEventOutbox
     where TContext : KotoDbContext
 {
     private readonly TContext _context;
     private readonly IDbContextOutbox? _outbox;
+    private readonly List<IIntegrationEvent> _integrationEvents = [];
     private IDbContextTransaction? _transaction;
 
     /// <summary>Initializes the unit of work.</summary>
@@ -47,6 +55,13 @@ public class EfCoreUnitOfWork<TContext> : IUnitOfWork
         _transaction = await _context.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
 
     /// <inheritdoc/>
+    public void Enqueue(IIntegrationEvent integrationEvent)
+    {
+        ArgumentNullException.ThrowIfNull(integrationEvent);
+        _integrationEvents.Add(integrationEvent);
+    }
+
+    /// <inheritdoc/>
     public async Task CommitAsync(CancellationToken ct = default)
     {
         var domainEvents = _context.ChangeTracker
@@ -54,7 +69,7 @@ public class EfCoreUnitOfWork<TContext> : IUnitOfWork
             .SelectMany(e => e.Entity.DomainEvents)
             .ToList();
 
-        if (domainEvents.Count == 0)
+        if (domainEvents.Count == 0 && _integrationEvents.Count == 0)
         {
             await _context.SaveChangesAsync(ct).ConfigureAwait(false);
             await CommitTransactionIfAnyAsync(ct).ConfigureAwait(false);
@@ -63,14 +78,18 @@ public class EfCoreUnitOfWork<TContext> : IUnitOfWork
 
         var outbox = _outbox
             ?? throw new InvalidOperationException(
-                $"{domainEvents.Count} domain event(s) ({string.Join(", ", domainEvents.Select(e => e.GetType().Name).Distinct())}) " +
-                "were raised by tracked aggregates, but no Wolverine outbox (IDbContextOutbox) is registered, so they would be lost. " +
+                $"{domainEvents.Count + _integrationEvents.Count} event(s) " +
+                $"({string.Join(", ", domainEvents.Cast<object>().Concat(_integrationEvents).Select(e => e.GetType().Name).Distinct())}) " +
+                "are waiting for this commit, but no Wolverine outbox (IDbContextOutbox) is registered, so they would be lost. " +
                 "Configure Wolverine with the EF Core outbox (UseWolverine + UseKotoDurableOutbox / AddKotoEFCore) " +
                 "or register your own IUnitOfWork that dispatches domain events.");
 
         outbox.Enroll(_context);
         foreach (var domainEvent in domainEvents)
             await outbox.PublishAsync(domainEvent).ConfigureAwait(false);
+        foreach (var integrationEvent in _integrationEvents)
+            await outbox.PublishAsync(integrationEvent).ConfigureAwait(false);
+        _integrationEvents.Clear();
 
         if (_transaction is null)
         {
@@ -89,6 +108,7 @@ public class EfCoreUnitOfWork<TContext> : IUnitOfWork
     /// <inheritdoc/>
     public async Task RollbackAsync(CancellationToken ct = default)
     {
+        _integrationEvents.Clear();
         if (_transaction is not null)
         {
             await _transaction.RollbackAsync(ct).ConfigureAwait(false);
