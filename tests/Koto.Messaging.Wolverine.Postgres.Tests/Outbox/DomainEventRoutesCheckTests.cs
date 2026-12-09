@@ -1,6 +1,7 @@
 using AwesomeAssertions;
 using Wolverine.EntityFrameworkCore;
 using Koto.Domain;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Koto.Messaging.Wolverine.Postgres.Tests.Outbox;
 
@@ -48,6 +49,20 @@ public sealed class DomainEventRoutesCheckTests(OutboxPostgres postgres) : IClas
 
         failure.Should().NotBeNull();
         failure!.ToString().Should().Contain("PublishDomainEventsFromEntityFrameworkCore");
+    }
+
+    // Only Wolverine's own scraping is the second road; another scraper (e.g. a Koto marker that claims the events)
+    // must not stop the start.
+    [Fact]
+    public async Task A_scraper_that_is_not_Wolverines_domain_event_scraping_does_not_stop_the_start()
+    {
+        (await StartAsync(opts => opts.Services.AddSingleton<IDomainEventScraper, ClaimingScraper>())).Should().BeNull();
+    }
+
+    private sealed class ClaimingScraper : IDomainEventScraper
+    {
+        public Task ScrapeEvents(Microsoft.EntityFrameworkCore.DbContext dbContext, global::Wolverine.Runtime.MessageContext bus) =>
+            Task.CompletedTask;
     }
 
     [Fact]

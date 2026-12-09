@@ -35,6 +35,16 @@
 scope и после исчерпания отвечает `general.aggregate.conflict` (409). `EfCoreUnitOfWork` у них заворачивает
 `DbUpdateConcurrencyException` в тот же тип. Отдельного типа исключения Koto нет.
 
+## Слияние с ef-consistency
+
+- В `EfCoreUnitOfWork.CommitAsync` у ef-consistency перед `outbox.SaveChangesAndFlushMessagesAsync(ct)` стоит
+  `_context.DomainEventsTaken();` (рукопожатие для I2). При слиянии эта строка идёт сразу после цикла публикации
+  интеграционных событий (и `_integrationEvents.Clear()`), прямо перед сохранением.
+- ef-consistency регистрирует в `AddKotoEFCore` свой маркер `IDomainEventScraper` (`DomainEventsTakenByWolverine`).
+  Стартовая проверка outbox считает «второй дорогой» только скрейпер Wolverine `DomainEventScraper<,>` (он
+  регистрируется экземпляром), поэтому маркер старт не останавливает: тест
+  `A_scraper_that_is_not_Wolverines_domain_event_scraping_does_not_stop_the_start`.
+
 ## Ломающие изменения
 
 1. **`UseKotoDurableOutbox` no longer switches on Wolverine's domain event scraping, and refuses it.**

@@ -32,8 +32,11 @@ internal sealed class DomainEventRoutesCheck(IServiceProvider services, IService
     {
         var problems = new List<string>();
 
+        // Wolverine registers PublishDomainEventsFromEntityFrameworkCore as an instance of DomainEventScraper<,>; other
+        // scrapers (Wolverine's OutgoingDomainEventsScraper, Koto's own markers) are not the double road.
         if (registrations.Any(d => d.ServiceType == typeof(IDomainEventScraper)
-                && (d.ImplementationType ?? d.ImplementationInstance?.GetType()) != typeof(OutgoingDomainEventsScraper)))
+                && (d.ImplementationType ?? d.ImplementationInstance?.GetType()) is { IsGenericType: true } scraper
+                && scraper.GetGenericTypeDefinition() == typeof(DomainEventScraper<,>)))
         {
             problems.Add(
                 "Wolverine's domain event scraping (PublishDomainEventsFromEntityFrameworkCore) is switched on. " +
