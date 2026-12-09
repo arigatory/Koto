@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Quartz;
 
 namespace Koto.Scheduling;
@@ -10,9 +11,9 @@ public static class ServiceCollectionExtensions
     /// Configures Quartz.NET and returns a <see cref="KotoSchedulingBuilder"/> for adding jobs.
     /// </summary>
     /// <remarks>
-    /// For distributed locking across multiple pods (HPA), configure Quartz clustered mode
-    /// by calling <c>.UseQuartzJobStore(pgConnectionString)</c> on the builder.
-    /// Without clustering, all pods will execute each job independently.
+    /// Jobs are kept in memory by default: every replica runs every job. For several replicas
+    /// (HPA), call <see cref="KotoSchedulingBuilder.UseJobStore"/> on the builder: the clustered
+    /// PostgreSQL job store runs each firing on one replica only.
     /// </remarks>
     /// <param name="services">The service collection.</param>
     /// <param name="configure">Callback to add jobs and configure clustering.</param>
@@ -23,13 +24,15 @@ public static class ServiceCollectionExtensions
         services.AddQuartz(quartz =>
         {
             quartz.UseSimpleTypeLoader();
-            quartz.UseInMemoryStore(); // default; override with UseQuartzJobStore for clustering
+            quartz.UseInMemoryStore(); // replaced by UseJobStore for clustering
         });
 
-        services.AddQuartzHostedService(opts => opts.WaitForJobsToComplete = true);
-
+        // Start order: the schema of UseJobStore, then the jobs, then Quartz itself.
         var builder = new KotoSchedulingBuilder(services);
         configure?.Invoke(builder);
+
+        services.AddHostedService<JobScheduler>();
+        services.AddQuartzHostedService(opts => opts.WaitForJobsToComplete = true);
 
         return services;
     }
@@ -44,7 +47,9 @@ public sealed class KotoSchedulingBuilder
 
     /// <summary>
     /// Registers <typeparamref name="TJob"/> as a Quartz job with the given cron expression.
-    /// The job is added to the DI container as a transient service.
+    /// The job is added to the DI container as a transient service; its <see cref="IScheduledJob.JobId"/>
+    /// is the Quartz job key (read once at start from an instance resolved in a scope). In the clustered
+    /// store an existing trigger is replaced only when the cron expression changed.
     /// </summary>
     /// <typeparam name="TJob">The job type. Must extend <see cref="ScheduledJobBase"/>.</typeparam>
     /// <param name="cronExpression">
@@ -53,34 +58,42 @@ public sealed class KotoSchedulingBuilder
     public KotoSchedulingBuilder AddJob<TJob>(string cronExpression)
         where TJob : ScheduledJobBase
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(cronExpression);
+        if (!CronExpression.IsValidExpression(cronExpression))
+            throw new ArgumentException($"\"{cronExpression}\" is not a Quartz cron expression.", nameof(cronExpression));
+
         _services.AddTransient<TJob>();
-
-        _services.AddQuartz(quartz =>
-        {
-            var jobKey = new JobKey(typeof(TJob).Name);
-
-            quartz.AddJob<TJob>(opts => opts.WithIdentity(jobKey).StoreDurably());
-            quartz.AddTrigger(opts => opts
-                .ForJob(jobKey)
-                .WithIdentity($"{typeof(TJob).Name}-trigger")
-                .WithCronSchedule(cronExpression));
-        });
-
+        _services.AddSingleton(new JobRegistration(typeof(TJob), cronExpression));
         return this;
     }
 
     /// <summary>
-    /// Configures Quartz to use the PostgreSQL job store (required for clustered / HPA deployments).
+    /// Switches Quartz to the clustered PostgreSQL job store, required when the service runs on several
+    /// replicas: each firing runs on one replica only. Job data is serialized with System.Text.Json, each
+    /// replica gets its own scheduler instance id (<c>AUTO</c>), and the Quartz tables (<c>qrtz_*</c>) are
+    /// created on start if they do not exist.
     /// </summary>
     /// <param name="connectionString">PostgreSQL connection string for the Quartz tables.</param>
-    public KotoSchedulingBuilder UseJobStore(string connectionString)
+    /// <param name="createSchema">
+    /// <c>false</c> when the tables are created by migrations (the script is in the package README); Quartz
+    /// then validates the schema on start.
+    /// </param>
+    public KotoSchedulingBuilder UseJobStore(string connectionString, bool createSchema = true)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
+
+        if (createSchema)
+            _services.AddSingleton<IHostedService>(new QuartzSchema(connectionString));
+
         _services.AddQuartz(quartz =>
         {
+            quartz.SchedulerId = "AUTO";
             quartz.UsePersistentStore(store =>
             {
                 store.UsePostgres(connectionString);
+                store.UseSystemTextJsonSerializer();
                 store.UseClustering();
+                store.PerformSchemaValidation = true;
             });
         });
 

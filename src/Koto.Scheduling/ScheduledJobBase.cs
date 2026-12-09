@@ -11,13 +11,14 @@ namespace Koto.Scheduling;
 [DisallowConcurrentExecution]
 public abstract class ScheduledJobBase : IJob, IScheduledJob
 {
-    private readonly ILogger _logger;
+    /// <summary>The logger for job messages.</summary>
+    protected ILogger Logger { get; }
 
     /// <inheritdoc/>
     public abstract string JobId { get; }
 
     /// <summary>Initializes the base with the required logger.</summary>
-    protected ScheduledJobBase(ILogger<ScheduledJobBase> logger) => _logger = logger;
+    protected ScheduledJobBase(ILogger<ScheduledJobBase> logger) => Logger = logger;
 
     /// <inheritdoc/>
     public async Task Execute(IJobExecutionContext context)
@@ -25,24 +26,24 @@ public abstract class ScheduledJobBase : IJob, IScheduledJob
         var ct = context.CancellationToken;
         var started = DateTime.UtcNow;
 
-        _logger.LogInformation("Job {JobId} started", JobId);
+        Logger.LogInformation("Job {JobId} started", JobId);
 
         try
         {
             await ExecuteAsync(ct).ConfigureAwait(false);
             var elapsed = DateTime.UtcNow - started;
-            _logger.LogInformation("Job {JobId} completed in {ElapsedMs}ms", JobId, elapsed.TotalMilliseconds);
+            Logger.LogInformation("Job {JobId} completed in {ElapsedMs}ms", JobId, elapsed.TotalMilliseconds);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            _logger.LogWarning("Job {JobId} was cancelled", JobId);
+            Logger.LogWarning("Job {JobId} was cancelled", JobId);
         }
         catch (Exception ex)
         {
             var elapsed = DateTime.UtcNow - started;
-            _logger.LogError(ex, "Job {JobId} failed after {ElapsedMs}ms", JobId, elapsed.TotalMilliseconds);
-            // Don't re-throw: Quartz will mark the job as failed and reschedule per policy.
-            // Throwing JobExecutionException with refireImmediately: false is the Quartz idiom.
+            Logger.LogError(ex, "Job {JobId} failed after {ElapsedMs}ms", JobId, elapsed.TotalMilliseconds);
+            // JobExecutionException with refireImmediately: false is the Quartz idiom: the failure is
+            // recorded and the trigger fires again at its next scheduled time.
             throw new JobExecutionException(ex, refireImmediately: false);
         }
     }
