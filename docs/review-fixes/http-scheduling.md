@@ -9,7 +9,7 @@
 |---|---|---|
 | **B5** POST повторяется при 503 | Исправлено. Повторяются только GET/HEAD/OPTIONS/TRACE; POST/PUT/PATCH/DELETE — только с `Idempotency-Key` (`request.WithIdempotencyKey(key)`) | `ResilienceTests.A_POST_answered_with_503_reaches_the_server_once` (было 4 вызова, стал 1), `A_POST_with_an_idempotency_key_is_retried_with_the_same_key`, `A_GET_answered_with_503_is_retried` |
 | **I6** удалённый 5xx/429 → 400 | Исправлено. Коды `general.remote.upstream-unavailable` (503), `-timeout` (504), `-failed` (502), `general.remote.rate-limited` (429, `retryAfterSeconds`); классы статусов добавлены в `KotoApiOptions.StatusCodeFor` | `StatusClassTests.Http_errors_map_to_their_status_class` (было 400), `ServiceHttpClientTests.Non_envelope_error_status_maps_to_its_remote_error`, `Rate_limited_keeps_the_remote_retry_after` |
-| **I7** транспортные сбои → исключение/500, тайм-аут 30 с | Исправлено. `ReadResultAsync(Task<HttpResponseMessage>)` превращает `TimeoutRejectedException`, `BrokenCircuitException`, `HttpRequestException`, тайм-аут `HttpClient` в результат; отмена токена вызывающего пробрасывается. По умолчанию попытка 3 с, весь вызов 10 с; влияние на транзакцию описано в README пакета | `ResilienceTests.A_hanging_call_is_a_timeout_result_not_an_exception` (было `TimeoutRejectedException` через 30 с), `A_refused_connection_is_an_unavailable_result`, `An_open_circuit_is_an_unavailable_result`, `Cancellation_by_the_caller_is_thrown`, `Default_timeouts_stay_well_under_30_seconds`, `ServiceHttpClientTests.A_transport_failure_while_reading_is_a_failed_result`, `An_unexpected_exception_is_not_hidden` |
+| **I7** транспортные сбои → исключение/500, тайм-аут 30 с | Исправлено. `ReadResultAsync(Task<HttpResponseMessage>)` превращает `TimeoutRejectedException`, `BrokenCircuitException`, `HttpRequestException`, тайм-аут `HttpClient` в результат; отмена токена вызывающего пробрасывается. По умолчанию попытка 3 с, весь вызов 10 с; взаимодействие с повтором команды (ADR-029) описано в README пакета | `ResilienceTests.A_hanging_call_is_a_timeout_result_not_an_exception` (было `TimeoutRejectedException` через 30 с), `A_refused_connection_is_an_unavailable_result`, `An_open_circuit_is_an_unavailable_result`, `Cancellation_by_the_caller_is_thrown`, `Default_timeouts_stay_well_under_30_seconds`, `ServiceHttpClientTests.A_transport_failure_while_reading_is_a_failed_result`, `An_unexpected_exception_is_not_hidden` |
 | **B6** `UseJobStore` не стартует | Исправлено. `Quartz.Serialization.SystemTextJson`, `SchedulerId = AUTO`, `PerformSchemaValidation`, создание таблиц `qrtz_*` на старте (`IF NOT EXISTS` под advisory lock; `createSchema: false` для миграций) | `ClusteredJobStoreTests.Two_schedulers_on_one_database_run_each_firing_once` (Testcontainers Postgres, два планировщика, cron каждую секунду: все срабатывания уникальны, разные instance id, кластер включён; было `SchedulerException: You must define object serializer…`), `Without_schema_creation_a_missing_schema_fails_the_start` |
 | Найдено по ходу B6: повторное срабатывание при старте реплики | Исправлено. Штатный `ScheduleJob` Quartz DI перезаписывал триггер при старте каждой реплики, и срабатывание этой секунды выполнялось дважды (воспроизведено тем же тестом). Koto сам планирует задачи до старта Quartz и заменяет триггер, только если поменялся cron | `Two_schedulers_on_one_database_run_each_firing_once` |
 | **M2** `JobKey` = имя класса | Исправлено. Ключ = `JobId` (читается из экземпляра в scope на старте), триггер `{JobId}.trigger`; одинаковые `JobId` — ошибка старта; неверный cron — ошибка регистрации | `RegistrationTests.The_job_key_is_the_JobId`, `Two_jobs_with_one_JobId_fail_the_start`, `An_invalid_cron_expression_fails_the_registration` |
@@ -137,8 +137,8 @@ New package dependencies of `Koto.Scheduling`: `Quartz.Serialization.SystemTextJ
   попытку. Механизм: предикат повтора в `AddServiceHttpClient` (тест `A_POST_answered_with_503_reaches_the_server_once`).
 - Таблица статусов: `*.rate-limited` 429, `*.upstream-unavailable` 503, `*.upstream-timeout` 504, `*.upstream-failed`
   502 — теперь проверяется `KotoApiOptions.StatusCodeFor`. Правило «сбой зависимости не 400» — механизм.
-- Правило про транзакцию: HTTP-вызов внутри команды с `AddTransactionBehavior` держит соединение БД до 10 с;
-  звать удалённый сервис до записей или выносить из команды.
+- Правило про повтор команды: после конфликта `AddTransactionBehavior(maxAttempts)` (ADR-029) запускает хендлер
+  заново, и HTTP-вызов уходит ещё раз. Ключ идемпотентности — из операции, тогда повтор безопасен.
 - Планировщик: «несколько реплик ⇒ `UseJobStore`» (теперь реально работает и создаёт таблицы); `JobId` — ключ задачи,
   уникальный; пакетная задача — `BatchJobBase<TItem>` с keyset (`FetchBatchAsync(after, …)`), регистрируется
   `AddJob`, как обычная.
@@ -159,3 +159,10 @@ New package dependencies of `Koto.Scheduling`: `Quartz.Serialization.SystemTextJ
   упоминают старые сигнатуры и коды (`ServerUnexpected`, `FetchBatchAsync(int offset, …)`).
 - `adr/ADR-019-http-integration-client.md`, `adr/ADR-014-quartz-scheduling.md`: добавлены разделы «Ревизия
   2026-12-10» со ссылками на ADR-032 / ADR-032a.
+
+## После ребейза на `fix/review-2026-12`
+
+Ребейз прошёл без конфликтов. Правки `KotoApiOptions` легли поверх изменений app-api-domain без изменений.
+Абзац README про транзакцию переписан под ADR-029: транзакция во время хендлера больше не держится, но повтор команды
+после конфликта повторяет HTTP-вызов, поэтому ключ идемпотентности строится из операции.
+

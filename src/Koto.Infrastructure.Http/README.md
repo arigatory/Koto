@@ -97,10 +97,12 @@ services.AddServiceHttpClient<IReportService, ReportClient>("reports", baseUrl, 
     o.Resilience = r => r.TotalRequestTimeout.Timeout = TimeSpan.FromSeconds(30));
 ```
 
-**Mind the transaction.** With `AddTransactionBehavior`, a command handler that calls another service
-holds its database transaction, and the pooled connection behind it, for the whole call: up to the total
-timeout when the dependency hangs. Keep the timeout short, call the remote service before the writes
-when the order allows it, or move the call out of the command (an integration event or a scheduled job).
+**Mind the command retry.** The unit of work holds no database transaction while the handler runs
+(ADR-029), so a slow dependency no longer pins a pooled connection; it only holds the caller, for up to
+the total timeout. But `AddTransactionBehavior(maxAttempts)` runs the whole handler again after a
+concurrency conflict, and the remote call goes out again with it. A call that changes something
+therefore needs an idempotency key derived from the operation (the order id, the payment id), never a
+fresh `Guid` per attempt: then the repeat of the command is recognised by the receiving service as well.
 
 ### Reading responses
 
