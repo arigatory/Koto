@@ -1,0 +1,33 @@
+tests/Koto.Application.Tests/TransactionConflictTests.cs
+  s_6112d799bfc82c::t_0058115486d980 1-74,76-252
+  s_6112d799bfc82c::t_cb56604b48099c 75
+src/Koto.Application/ServiceCollectionExtensions.cs
+  s_6112d799bfc82c::t_edc547f8bae5d6 47-48,51-52,55-62,112-113
+  s_6112d799bfc82c::t_7e08b8ad3b19f2 114
+tests/Koto.Application.Tests/NonTransactionalCommandTests.cs
+  s_6112d799bfc82c::t_edc547f8bae5d6 17,29,44
+src/Koto.Application/README.md
+  s_6112d799bfc82c::t_142e17f1000e05 156-162
+src/Koto.Application/Pipeline/ConflictErrors.cs
+  s_6112d799bfc82c::t_f98c9ed5d51a88 1-21
+src/Koto.Application/Pipeline/TransactionBehavior.cs
+  s_6112d799bfc82c::t_d52a6f924dd1b6 1-2,4,9,12-20,23,25-29,39-42,44-45,47-56,61-62,66-67,71-93,95,98,100-101,103-106,108,110,113-165,169,177-180,194-234,236-263,266-277
+  s_6112d799bfc82c::t_15b27b4377a396 21-22,24,166-168,170-176,181-193
+  s_6112d799bfc82c::t_e1b010aa1c2bc2 235
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "411e8f3f5174ddd9d371b2e2f04fb6809cefa571",
+  "prompts": {},
+  "sessions": {
+    "s_6112d799bfc82c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "de5754a2-ef24-401d-be7b-cfce5134530a",
+        "model": "unknown"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
