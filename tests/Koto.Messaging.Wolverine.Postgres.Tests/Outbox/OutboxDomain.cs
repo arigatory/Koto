@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using Koto.Application;
 using Koto.Domain;
 using Koto.Infrastructure.EFCore;
+using Koto.Messaging.Wolverine;
 using Microsoft.EntityFrameworkCore;
 
 namespace Koto.Messaging.Wolverine.Postgres.Tests.Outbox;
@@ -154,5 +155,44 @@ public static class AnnounceParcelMessageHandler
         parcels.Add(Parcel.Ship(message.Label));
         await publisher.PublishAsync(new ParcelAnnounced { Label = message.Label }, ct);
         await unitOfWork.CommitAsync(ct);
+    }
+}
+
+/// <summary>
+/// A translator named not by Wolverine's convention (no <c>Handler</c> suffix): the base class makes it a handler.
+/// </summary>
+public sealed record ParcelShippedIntegrationEvent(string Label) : IntegrationEvent
+{
+    public const string Topic = "parcels.parcel-shipped";
+}
+
+public sealed class ParcelShippedTranslator : DomainEventTranslator<ParcelShipped, ParcelShippedIntegrationEvent>
+{
+    protected override ParcelShippedIntegrationEvent Translate(ParcelShipped shipped) => new(shipped.Label);
+}
+
+public static class ParcelShippedIntegrationEventHandler
+{
+    public static readonly ConcurrentDictionary<string, Guid> EventIds = new();
+
+    public static void Handle(ParcelShippedIntegrationEvent shipped)
+    {
+        EventIds[shipped.Label] = shipped.EventId;
+        Deliveries.Record("translated:" + shipped.Label);
+    }
+}
+
+/// <summary>An in-process subscriber that fails twice before it succeeds: a race with a prerequisite, say.</summary>
+public sealed record FlakyParcelNote(string Label);
+
+public static class FlakyParcelNoteHandler
+{
+    private static readonly ConcurrentDictionary<string, int> Attempts = new();
+
+    public static void Handle(FlakyParcelNote note)
+    {
+        if (Attempts.AddOrUpdate(note.Label, 1, (_, n) => n + 1) <= 2)
+            throw new InvalidOperationException("The prerequisite is not there yet.");
+        Deliveries.Record("flaky:" + note.Label);
     }
 }

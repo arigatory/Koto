@@ -1,10 +1,8 @@
 using System.Reflection;
 using System.Text.Json;
 using Koto.Application;
-using Koto.Messaging.Wolverine.Middleware;
 using Confluent.Kafka;
 using Wolverine;
-using Wolverine.ErrorHandling;
 using Wolverine.Kafka;
 
 namespace Koto.Messaging.Wolverine;
@@ -57,9 +55,6 @@ public static class WolverineOptionsExtensions
         ArgumentException.ThrowIfNullOrWhiteSpace(kafkaConnectionString);
         ArgumentException.ThrowIfNullOrWhiteSpace(consumerGroup);
 
-        foreach (var assembly in handlerAssemblies)
-            options.Discovery.IncludeAssembly(assembly);
-
         options.UseKafka(kafkaConnectionString)
             .ConfigureConsumers(consumer =>
             {
@@ -67,21 +62,9 @@ public static class WolverineOptionsExtensions
                 consumer.AutoOffsetReset = AutoOffsetReset.Earliest;
             })
             .AutoProvision();
-        options.Policies.AddMiddleware<CorrelationIdMiddleware>();
-
-        // Default error policy for consumers. Without it Wolverine moves a message to
-        // dead letter right after the first exception — and with subscriptions to several
-        // topics the race "the prerequisite event has not been handled yet" is a normal situation:
-        // the consumer throws, and the message must be RETRIED, not lost.
-        // Fast inline retries absorb short races; delayed ones cover long tails
-        // (with a durable inbox they also survive a restart); dead letter comes only after all attempts.
-        // More specific service policies (by exception type) take precedence.
-        options.Policies.OnException<Exception>()
-            .RetryWithCooldown(
-                TimeSpan.FromMilliseconds(200), TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(3))
-            .Then.ScheduleRetry(
-                TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(60))
-            .Then.MoveToErrorQueue();
+        // Handler discovery, durable local queues, correlation and the retry policy: the same for Kafka consumers
+        // and in-process handlers (ADR-030).
+        options.UseKotoInProcessMessaging(handlerAssemblies);
 
         return options;
     }

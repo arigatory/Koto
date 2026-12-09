@@ -89,6 +89,29 @@ public sealed class ExactlyOnceDeliveryTests(OutboxPostgres postgres) : IClassFi
         (await Deliveries.SettleAsync("integration:" + label)).Should().Be(1);
         (await Deliveries.SettleAsync("domain:" + label)).Should().Be(1);
     }
+
+    // Runtime I9, probe-b I4/I5: a translator is found whatever its name and its event id is derived from the domain event.
+    [Fact]
+    public async Task A_translator_turns_the_domain_event_into_an_integration_event_with_a_derived_id()
+    {
+        var label = NewLabel();
+
+        (await OutboxHost.SendAsync(_plain, new ShipParcelCommand(label))).IsSuccess.Should().BeTrue();
+
+        (await Deliveries.SettleAsync("translated:" + label)).Should().Be(1);
+        ParcelShippedIntegrationEventHandler.EventIds[label].Version.Should().Be(5);
+    }
+
+    // Probe-b I3: an in-process subscriber gets the same retries as a Kafka consumer instead of dead letter at once.
+    [Fact]
+    public async Task An_in_process_subscriber_that_fails_twice_is_retried_and_succeeds()
+    {
+        var label = NewLabel();
+
+        await _plain.MessageBus().PublishAsync(new FlakyParcelNote(label));
+
+        (await Deliveries.SettleAsync("flaky:" + label)).Should().Be(1);
+    }
 }
 
 internal static class HostExtensions

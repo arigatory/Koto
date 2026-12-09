@@ -41,8 +41,8 @@ public static class OutboxHost
         var host = await Host.CreateDefaultBuilder()
             .UseWolverine(opts =>
             {
-                opts.Discovery.IncludeAssembly(typeof(ParcelShippedHandler).Assembly);
                 opts.UseKotoDurableOutbox(connectionString);
+                opts.UseKotoInProcessMessaging(typeof(ParcelShippedHandler).Assembly);
                 extra?.Invoke(opts);
             })
             .ConfigureServices(services =>
