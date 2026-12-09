@@ -26,7 +26,9 @@
   </Folder>
   <Folder Name="/tests/Fixtures/">
     <Project Path="tests/Fixtures/LeakyDomain/LeakyDomain.csproj" />
+    <Project Path="tests/Fixtures/MisplacedValidator/MisplacedValidator.csproj" />
     <Project Path="tests/Fixtures/PureDomain/PureDomain.csproj" />
+    <Project Path="tests/Fixtures/StartupApp/StartupApp.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Koto.Analyzers.Tests/Koto.Analyzers.Tests.csproj" />

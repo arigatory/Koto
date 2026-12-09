@@ -13,7 +13,7 @@ public interface IIntegrationEvent
     /// </summary>
     Guid EventId { get; }
 
-    /// <summary>Timestamp when the event occurred (UTC by default). Survives serialization round-trips.</summary>
+    /// <summary>When the event occurred, as the producer's clock (<c>TimeProvider</c>) saw it. Survives serialization round-trips.</summary>
     DateTimeOffset OccurredAt { get; }
 
     /// <summary>Optional correlation ID for distributed tracing.</summary>

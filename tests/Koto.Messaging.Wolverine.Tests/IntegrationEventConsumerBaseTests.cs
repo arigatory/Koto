@@ -36,7 +36,7 @@ public class IntegrationEventConsumerBaseTests
         var store = Substitute.For<IProcessedMessageStore>();
         store.IsProcessedAsync(Arg.Any<Guid>()).Returns(false);
         var consumer = new TestConsumer(store);
-        var @event = new PaymentReceived("pay-1");
+        var @event = new PaymentReceived("pay-1") { OccurredAt = DateTimeOffset.UnixEpoch };
 
         await consumer.HandleAsync(@event, CancellationToken.None);
 
@@ -51,7 +51,7 @@ public class IntegrationEventConsumerBaseTests
         store.IsProcessedAsync(Arg.Any<Guid>()).Returns(true);
         var consumer = new TestConsumer(store);
 
-        await consumer.HandleAsync(new PaymentReceived("pay-2"), CancellationToken.None);
+        await consumer.HandleAsync(new PaymentReceived("pay-2") { OccurredAt = DateTimeOffset.UnixEpoch }, CancellationToken.None);
 
         consumer.Handled.Should().BeEmpty();
         await store.DidNotReceive().MarkAsProcessedAsync(Arg.Any<Guid>());
@@ -64,7 +64,7 @@ public class IntegrationEventConsumerBaseTests
         store.IsProcessedAsync(Arg.Any<Guid>()).Returns(false);
         var consumer = new TestConsumer(store) { ThrowOnConsume = true };
 
-        var act = () => consumer.HandleAsync(new PaymentReceived("pay-3"), CancellationToken.None);
+        var act = () => consumer.HandleAsync(new PaymentReceived("pay-3") { OccurredAt = DateTimeOffset.UnixEpoch }, CancellationToken.None);
 
         await act.Should().ThrowAsync<InvalidOperationException>();
         await store.DidNotReceive().MarkAsProcessedAsync(Arg.Any<Guid>());
@@ -76,8 +76,8 @@ public class IntegrationEventConsumerBaseTests
         var store = new InMemoryProcessedMessageStore(
             Microsoft.Extensions.Options.Options.Create(new KotoWolverineOptions()));
         var consumer = new TestConsumer(store);
-        var e1 = new PaymentReceived("pay-4");
-        var e2 = new PaymentReceived("pay-5");
+        var e1 = new PaymentReceived("pay-4") { OccurredAt = DateTimeOffset.UnixEpoch };
+        var e2 = new PaymentReceived("pay-5") { OccurredAt = DateTimeOffset.UnixEpoch };
 
         await consumer.HandleAsync(e1, CancellationToken.None);
         await consumer.HandleAsync(e2, CancellationToken.None);
@@ -91,7 +91,7 @@ public class IntegrationEventConsumerBaseTests
         var store = new InMemoryProcessedMessageStore(
             Microsoft.Extensions.Options.Options.Create(new KotoWolverineOptions()));
         var consumer = new TestConsumer(store);
-        var @event = new PaymentReceived("pay-6");
+        var @event = new PaymentReceived("pay-6") { OccurredAt = DateTimeOffset.UnixEpoch };
 
         await consumer.HandleAsync(@event, CancellationToken.None);
         await consumer.HandleAsync(@event, CancellationToken.None); // simulated redelivery

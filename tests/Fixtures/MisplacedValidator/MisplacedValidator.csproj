@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Test fixture: a validator written for an HTTP request DTO instead of the command — it would never run. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\Koto.Validation\Koto.Validation.csproj" />
+  </ItemGroup>
+
+</Project>

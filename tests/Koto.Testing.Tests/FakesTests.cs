@@ -73,7 +73,7 @@ public class FakesTests
     public async Task FakePublisher_captures_published_events()
     {
         var publisher = new FakeIntegrationEventPublisher();
-        var @event = new ProductShipped("SKU-001");
+        var @event = new ProductShipped("SKU-001") { OccurredAt = DateTimeOffset.UnixEpoch };
 
         await publisher.PublishAsync(@event);
 
@@ -84,8 +84,8 @@ public class FakesTests
     public async Task FakePublisher_GetPublishedEvent_returns_first_matching()
     {
         var publisher = new FakeIntegrationEventPublisher();
-        var e1 = new ProductShipped("SKU-001");
-        var e2 = new ProductShipped("SKU-002");
+        var e1 = new ProductShipped("SKU-001") { OccurredAt = DateTimeOffset.UnixEpoch };
+        var e2 = new ProductShipped("SKU-002") { OccurredAt = DateTimeOffset.UnixEpoch };
 
         await publisher.PublishAsync(e1);
         await publisher.PublishAsync(e2);
@@ -107,7 +107,7 @@ public class FakesTests
     public async Task FakePublisher_Clear_removes_all_events()
     {
         var publisher = new FakeIntegrationEventPublisher();
-        await publisher.PublishAsync(new ProductShipped("SKU-001"));
+        await publisher.PublishAsync(new ProductShipped("SKU-001") { OccurredAt = DateTimeOffset.UnixEpoch });
 
         publisher.Clear();
 

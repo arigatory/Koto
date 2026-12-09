@@ -50,6 +50,20 @@ public sealed class KotoApplicationOptions
     /// Requires an <see cref="IUnitOfWork"/> registration: the host refuses to start without one.
     /// </summary>
     public KotoApplicationOptions AddTransactionBehavior() => AddBehavior(typeof(TransactionBehavior<,>));
+
+    internal bool CommandsRunWithoutTransactions { get; private set; }
+
+    /// <summary>
+    /// Says that commands deliberately run without <see cref="TransactionBehavior{TRequest,TResponse}"/> although an
+    /// <see cref="IUnitOfWork"/> is registered — the unit of work is committed some other way (Wolverine's
+    /// <c>AutoApplyTransactions</c>, by hand). Without it, that combination stops the application at start:
+    /// every command would answer success and nothing would be committed.
+    /// </summary>
+    public KotoApplicationOptions WithoutTransactions()
+    {
+        CommandsRunWithoutTransactions = true;
+        return this;
+    }
 }
 
 /// <summary>DI registration helpers for <c>Koto.Application</c>.</summary>
@@ -90,18 +104,23 @@ public static class ServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(assemblies);
 
         services.TryAddScoped<ICqrsDispatcher, CqrsDispatcher>();
+        // Handlers take the time from a TimeProvider; a registered one (a fake clock in tests) wins.
+        services.TryAddSingleton(TimeProvider.System);
         RegisterAssemblies(services, assemblies);
 
         var options = new KotoApplicationOptions();
         configure(options);
-        // TryAddEnumerable: a behavior type is registered once however many times it is added
-        // (repeated AddKotoApplication calls, AddKotoValidation before or after this call).
+        // TryAddEnumerable: a behavior type is registered once however many times it is added.
         foreach (var behaviorType in options.BehaviorTypes)
             services.TryAddEnumerable(ServiceDescriptor.Transient(typeof(IPipelineBehavior<,>), behaviorType));
 
-        // A missing IUnitOfWork should stop the host at start, not the first command at run time.
-        if (options.BehaviorTypes.Contains(typeof(TransactionBehavior<,>)))
-            services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, TransactionBehaviorStartupCheck>());
+        // Wiring mistakes stop the application before the first command: at host start, at
+        // ValidateKoto() or at the first dispatch, whichever comes first.
+        Singleton(services, () => new KotoApplicationSettings()).Add(options, assemblies);
+        services.TryAddSingleton<KotoStartupValidator>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, KotoStartupHostedService>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IKotoStartupCheck, TransactionWiringCheck>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IKotoStartupCheck, HandlerDependenciesCheck>());
 
         var scannedTypes = assemblies
             .SelectMany(AssemblyScanning.GetLoadableTypes)
@@ -130,18 +149,18 @@ public static class ServiceCollectionExtensions
         return services;
     }
 
-    private static void RegisterAssemblies(IServiceCollection services, Assembly[] assemblies)
-    {
-        var registry = services
-            .FirstOrDefault(d => d.ServiceType == typeof(KotoApplicationAssemblies))
-            ?.ImplementationInstance as KotoApplicationAssemblies;
-        if (registry is null)
-        {
-            registry = new KotoApplicationAssemblies();
-            services.AddSingleton(registry);
-        }
+    private static void RegisterAssemblies(IServiceCollection services, Assembly[] assemblies) =>
+        Singleton(services, () => new KotoApplicationAssemblies()).Add(assemblies);
 
-        registry.Add(assemblies);
+    // A singleton instance shared by every AddKotoApplication call, so their settings accumulate.
+    private static T Singleton<T>(IServiceCollection services, Func<T> create)
+        where T : class
+    {
+        if (services.FirstOrDefault(d => d.ServiceType == typeof(T))?.ImplementationInstance is T existing)
+            return existing;
+        var created = create();
+        services.AddSingleton(created);
+        return created;
     }
 
     private static bool IsHandlerInterface(Type t) =>

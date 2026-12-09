@@ -40,6 +40,23 @@ public class HandlerValidationTests
             Task.FromResult(AppResult<AppResult<string>>.Success(AppResult<string>.Success("x")));
     }
 
+    // A query that may answer "nothing": AppResult never carries null, so the wiring is refused at start.
+    private sealed record MaybeName(Guid Id) : IQuery<string?>;
+
+    private sealed class MaybeNameHandler : IQueryHandler<MaybeName, string?>
+    {
+        public Task<AppResult<string?>> HandleAsync(MaybeName query, CancellationToken ct = default) =>
+            Task.FromResult(AppResult<string?>.Success("x"));
+    }
+
+    private sealed record MaybeCount : IQuery<int?>;
+
+    private sealed class MaybeCountHandler : IQueryHandler<MaybeCount, int?>
+    {
+        public Task<AppResult<int?>> HandleAsync(MaybeCount query, CancellationToken ct = default) =>
+            Task.FromResult(AppResult<int?>.Success(1));
+    }
+
     private static readonly Assembly TestAssembly = typeof(HandlerValidationTests).Assembly;
 
     [Fact]
@@ -80,6 +97,17 @@ public class HandlerValidationTests
             .WithMessage($"*{typeof(Twice).FullName}: 2 handlers*")
             .WithMessage($"*{nameof(TwiceHandlerA)}*")
             .WithMessage("*ValidateHandlers*");
+    }
+
+    [Fact]
+    public void Throws_when_a_query_declares_a_nullable_result()
+    {
+        var act = () => new ServiceCollection().AddKotoApplication(TestAssembly);
+
+        act.Should().Throw<InvalidOperationException>()
+            .WithMessage($"*{typeof(MaybeName).FullName}: declares a nullable result (String?)*")
+            .WithMessage($"*{typeof(MaybeCount).FullName}: declares a nullable result (Int32?)*")
+            .WithMessage("*not-found*");
     }
 
     [Fact]
