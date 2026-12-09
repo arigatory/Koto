@@ -1,0 +1,21 @@
+docs/review-fixes/ef-consistency.md
+  s_6112d799bfc82c::t_3a21a82c7f9ffc 1-135
+adr/ADR-029-aggregate-consistency-under-load.md
+  s_6112d799bfc82c::t_63026a7918c030 1-158
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f712e75fffea013e340d988a48dcb9181f93db71",
+  "prompts": {},
+  "sessions": {
+    "s_6112d799bfc82c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "de5754a2-ef24-401d-be7b-cfce5134530a",
+        "model": "unknown"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
