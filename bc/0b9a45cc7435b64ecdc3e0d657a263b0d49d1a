@@ -1,0 +1,19 @@
+docs/review-fixes/outbox-es.md
+  s_80bf6e3d9f9492::t_c3f520abdfc14d 48-67
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "bc0b9a45cc7435b64ecdc3e0d657a263b0d49d1a",
+  "prompts": {},
+  "sessions": {
+    "s_80bf6e3d9f9492": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "65519d1f-2b39-4eee-88b4-378cab8a0d1e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
