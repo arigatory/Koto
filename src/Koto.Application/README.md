@@ -18,7 +18,7 @@ dotnet add package Koto.Application
 | `ICommandHandler<T>` / `ICommandHandler<T, TResult>` / `IQueryHandler<TQuery, TResult>` | Handler contracts: `Task<AppResult>` for a command without a value, `Task<AppResult<TResult>>` otherwise |
 | `ICqrsDispatcher` | Dispatches commands and queries through the pipeline |
 | `IPipelineBehavior<TRequest, TResponse>` | Middleware for the CQRS pipeline |
-| `KotoApplicationOptions` | Opt-in behaviors (`AddLoggingBehavior()`, `AddTransactionBehavior()`, `AddBehavior(type)`), `ValidateHandlers` |
+| `KotoApplicationOptions` | Opt-in behaviors (`AddLoggingBehavior()`, `AddTransactionBehavior()`, `AddBehavior(type)`), `WithoutTransactions()`, `ValidateHandlers` |
 | `LoggingBehavior<,>` / `TransactionBehavior<,>` | Built-in behaviors |
 | `IUnitOfWork` / `IRepository<TAgg, TId>` | Persistence ports implemented by infrastructure |
 | `AppResult` / `AppResult<T>` | What a handler returns: success (with a value) or an `ErrorList<EnrichedError>`. Domain errors and results convert implicitly |
@@ -31,6 +31,7 @@ dotnet add package Koto.Application
 | `IntegrationEventTopics` | `Topic` constant convention for integration contracts |
 | `PagedList<T>` | Page of results with metadata |
 | `KotoApplicationAssemblies` | The scanned assemblies (used by the API layer's error-catalog checks) |
+| `ValidateKoto()` / `IKotoStartupCheck` | Runs the wiring checks now (consoles, tests); the contract other Koto packages add their checks through |
 
 ## Register
 
@@ -38,14 +39,27 @@ dotnet add package Koto.Application
 builder.Services.AddKotoApplication(
     o => o.AddLoggingBehavior().AddValidationBehavior().AddTransactionBehavior(),  // order = execution order
     typeof(PlaceOrderHandler).Assembly);
-builder.Services.AddKotoValidation(typeof(PlaceOrderHandler).Assembly);           // scans validators
+builder.Services.AddKotoValidation(typeof(PlaceOrderHandler).Assembly);           // registers validators
 ```
 
-Wiring mistakes stop the application at start, not at the first request:
+`AddKotoApplication` also registers `TimeProvider.System` for handlers that take the time (a clock registered
+before it wins — a fake one in tests).
 
-- a command or query in the scanned assemblies has no handler, or more than one;
-- a command or query declares a result wrapper as its result — `ICommand<Result<Guid>>` instead of `ICommand<Guid>`;
-- `AddTransactionBehavior()` is enabled and no `IUnitOfWork` is registered.
+Wiring mistakes stop the application before the first command, with a message that says what to write:
+
+- at registration: a command or query in the scanned assemblies has no handler, or more than one; declares a
+  result wrapper as its result (`ICommand<Result<Guid>>` instead of `ICommand<Guid>`); declares a nullable result
+  (`IQuery<OrderDto?>` — `AppResult` never carries `null`: answer with a typed not-found error of the catalog);
+- before the first command: `AddTransactionBehavior()` without a registered `IUnitOfWork`; a registered
+  `IUnitOfWork` without `AddTransactionBehavior()` — every command would answer success and nothing would be
+  committed (say `o.WithoutTransactions()` when the unit of work is committed some other way); a handler or a
+  behavior whose dependencies cannot be resolved (`AddLoggingBehavior()` without `services.AddLogging()`, a
+  repository nobody registered); and the checks other packages add (`Koto.Validation`: a validator that would
+  never run).
+
+The second group runs when the generic host starts. Without one — a console, a worker, a test — call
+`provider.ValidateKoto()` after `BuildServiceProvider()`; otherwise the first dispatch runs it. The dispatcher is
+scoped: create a scope per command (`provider.CreateScope()`).
 
 Set `o.ValidateHandlers = false` if handlers are registered by hand.
 
@@ -152,6 +166,16 @@ implementing `IPipelineBehavior<PlaceOrderCommand, AppResult<Guid>>`.
 
 `TransactionBehavior` commits on success and rolls back on a failed `AppResult`; commands marked
 `INonTransactionalCommand` manage `IUnitOfWork` themselves.
+
+## Events
+
+`IntegrationEvent` requires `OccurredAt`: the producer gives the time it has (`clock.GetUtcNow()` in a handler, the
+domain's `now` in a translator), the base reads no clock. `EventId` is created on first read and survives
+serialization; a translator may set a deterministic one (`EventId = …`) so a retry is deduplicated downstream.
+
+```csharp
+await publisher.PublishAsync(new OrderPlacedIntegrationEvent(order.Id.Value) { OccurredAt = clock.GetUtcNow() }, ct);
+```
 
 ## Pagination
 

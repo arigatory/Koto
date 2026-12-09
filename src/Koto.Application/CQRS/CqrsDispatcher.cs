@@ -17,14 +17,25 @@ public sealed class CqrsDispatcher : ICqrsDispatcher
     private static readonly ConcurrentDictionary<(Type, Type), object> _queryInvokers = new();
 
     private readonly IServiceProvider _services;
+    private bool _checked;
 
     /// <summary>Initializes the dispatcher with the application's service provider.</summary>
     public CqrsDispatcher(IServiceProvider services) => _services = services;
+
+    // Hosts without the generic host never run the hosted check: the first dispatch runs it instead.
+    private void EnsureWiringChecked()
+    {
+        if (_checked)
+            return;
+        _services.GetService<KotoStartupValidator>()?.EnsureValid();
+        _checked = true;
+    }
 
     /// <inheritdoc/>
     public async Task<AppResult> SendAsync(ICommand command, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(command);
+        EnsureWiringChecked();
         var invoker = _voidInvokers.GetOrAdd(command.GetType(), t =>
             (VoidCommandInvoker)Activator.CreateInstance(
                 typeof(VoidCommandInvokerImpl<>).MakeGenericType(t))!);
@@ -35,6 +46,7 @@ public sealed class CqrsDispatcher : ICqrsDispatcher
     public async Task<AppResult<TResult>> SendAsync<TResult>(ICommand<TResult> command, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(command);
+        EnsureWiringChecked();
         var invoker = (ResultCommandInvoker<TResult>)_resultInvokers.GetOrAdd(
             (command.GetType(), typeof(TResult)),
             key => Activator.CreateInstance(
@@ -46,6 +58,7 @@ public sealed class CqrsDispatcher : ICqrsDispatcher
     public async Task<AppResult<TResult>> QueryAsync<TResult>(IQuery<TResult> query, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(query);
+        EnsureWiringChecked();
         var invoker = (QueryInvoker<TResult>)_queryInvokers.GetOrAdd(
             (query.GetType(), typeof(TResult)),
             key => Activator.CreateInstance(

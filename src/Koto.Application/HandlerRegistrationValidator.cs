@@ -1,10 +1,11 @@
+using System.Reflection;
 using Koto.Domain;
 
 namespace Koto.Application;
 
 /// <summary>
 /// Finds commands and queries that are wired incorrectly among scanned types: no handler, more than one,
-/// or a result wrapper declared as the result type.
+/// a result wrapper declared as the result type, or a nullable result.
 /// </summary>
 internal static class HandlerRegistrationValidator
 {
@@ -23,7 +24,7 @@ internal static class HandlerRegistrationValidator
         }
 
         var problems = new List<string>();
-        foreach (var request in scannedTypes.Where(IsRequestType))
+        foreach (var request in scannedTypes.Where(RequestTypes.IsRequest))
         {
             if (!handlersByRequest.TryGetValue(request, out var handlers))
                 problems.Add($"{request.FullName}: no handler");
@@ -32,9 +33,38 @@ internal static class HandlerRegistrationValidator
 
             if (ResultWrapperProblem(request) is { } wrapper)
                 problems.Add(wrapper);
+            else if (handlers is { Count: 1 } && NullableResultProblem(request, handlers[0]) is { } nullable)
+                problems.Add(nullable);
         }
 
         return problems;
+    }
+
+    // IQuery<OrderDto?> compiles, but AppResult never carries null: "nothing there" is an error of the catalog.
+    private static string? NullableResultProblem(Type request, Type handler)
+    {
+        var contract = handler.GetInterfaces().FirstOrDefault(i => IsHandlerInterface(i) && i.GetGenericArguments()[0] == request);
+        if (contract is null || contract.GetGenericArguments().Length < 2)
+            return null;
+
+        var result = contract.GetGenericArguments()[1];
+        var nullable = Nullable.GetUnderlyingType(result) is not null;
+        if (!nullable && !result.IsValueType)
+        {
+            // Task<AppResult<T?>> HandleAsync(...): the annotation lives on the implementing method.
+            var method = handler.GetInterfaceMap(contract).TargetMethods[0];
+            var returned = new NullabilityInfoContext().Create(method.ReturnParameter);
+            nullable = returned.GenericTypeArguments is [{ GenericTypeArguments: [{ ReadState: NullabilityState.Nullable }] }];
+        }
+
+        if (!nullable)
+            return null;
+
+        var bare = Friendly(Nullable.GetUnderlyingType(result) ?? result);
+        return $"{request.FullName}: declares a nullable result ({bare}?) — AppResult answers with a value or with errors, " +
+               $"never with null. When there may be nothing, return a typed error of the catalog " +
+               $"(record OrderNotFound(Guid OrderId) : Error(\"shop.order.not-found\", …), 404) or a value that can be empty " +
+               $"(a list, a DTO with a flag), and declare the bare type: {bare}";
     }
 
     // ICommand<Result<OrderId>> compiles, but the handler would then return AppResult<Result<OrderId>>.
@@ -69,10 +99,6 @@ internal static class HandlerRegistrationValidator
         var name = type.Name[..type.Name.IndexOf('`', StringComparison.Ordinal)];
         return $"{name}<{string.Join(", ", type.GetGenericArguments().Select(Friendly))}>";
     }
-
-    private static bool IsRequestType(Type type) =>
-        !type.IsAbstract && !type.IsInterface && !type.IsGenericTypeDefinition
-        && (typeof(ICommandBase).IsAssignableFrom(type) || typeof(IQueryBase).IsAssignableFrom(type));
 
     private static bool IsHandlerInterface(Type t) =>
         t.IsGenericType && t.GetGenericTypeDefinition() is { } def &&

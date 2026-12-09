@@ -15,7 +15,7 @@ public class WolverineIntegrationEventPublisherTests
     {
         var bus = Substitute.For<IMessageBus>();
         var publisher = new WolverineIntegrationEventPublisher(bus);
-        var @event = new OrderPlaced("ord-1");
+        var @event = new OrderPlaced("ord-1") { OccurredAt = DateTimeOffset.UnixEpoch };
 
         await publisher.PublishAsync(@event);
 
@@ -29,7 +29,7 @@ public class WolverineIntegrationEventPublisherTests
         bus.PublishAsync(Arg.Any<object>()).Returns(x => throw new InvalidOperationException("bus down"));
         var publisher = new WolverineIntegrationEventPublisher(bus);
 
-        var act = () => publisher.PublishAsync(new OrderPlaced("ord-2"));
+        var act = () => publisher.PublishAsync(new OrderPlaced("ord-2") { OccurredAt = DateTimeOffset.UnixEpoch });
 
         await act.Should().ThrowAsync<InvalidOperationException>();
     }

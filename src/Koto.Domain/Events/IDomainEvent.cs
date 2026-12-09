@@ -8,7 +8,4 @@ public interface IDomainEvent
 {
     /// <summary>Unique identifier for this event instance. Survives serialization round-trips.</summary>
     Guid EventId { get; }
-
-    /// <summary>Timestamp when the event occurred (UTC by default). Survives serialization round-trips.</summary>
-    DateTimeOffset OccurredAt { get; }
 }

@@ -235,7 +235,7 @@ public class ValidationBehaviorTests
     }
 
     [Fact]
-    public async Task Raw_rule_failure_maps_to_validation_rule_failed_with_rule_detail()
+    public async Task A_rule_with_a_full_error_code_keeps_it()
     {
         var dispatcher = Build(s =>
         {
@@ -246,7 +246,7 @@ public class ValidationBehaviorTests
         var result = await dispatcher.SendAsync<string>(new CreateUserCmd(""));
 
         result.IsFailure.Should().BeTrue();
-        result.FirstError.Code.Should().Be("validation.rule.failed");
+        result.FirstError.Code.Should().Be("users.email.async-check-failed");
         result.FirstError.Message.Should().Be("Email failed the async check.");
         result.FirstError.Field.Should().Be("Email");
         result.FirstError.Inner.Should().BeOfType<ValidationRuleFailed>().Which.Rule.Should().Be("users.email.async-check-failed");
@@ -268,5 +268,41 @@ public class ValidationBehaviorTests
         _ = await dispatcher.SendAsync<string>(new CreateUserCmd("a@b.com"));
 
         journal.Entries.Should().Equal("A:start", "A:end", "B:start", "B:end");
+    }
+
+    // The code carries the meaning (ADR-026): each built-in rule answers with its own code, not one shared code.
+    [Theory]
+    [InlineData("NotEmptyValidator", "validation.not-empty.failed")]
+    [InlineData("MaximumLengthValidator", "validation.maximum-length.failed")]
+    [InlineData("PredicateValidator", "validation.predicate.failed")]
+    [InlineData("ORDER_TOO_BIG", "validation.order-too-big.failed")]
+    [InlineData("shop.order.too-big", "shop.order.too-big")]
+    public void Each_rule_has_its_own_code(string rule, string code)
+    {
+        var error = new ValidationRuleFailed(rule, "Message.");
+
+        error.Code.Should().Be(code);
+        error.Rule.Should().Be(rule);
+    }
+
+    [Fact]
+    public async Task A_built_in_rule_failure_carries_the_rule_in_its_code()
+    {
+        var dispatcher = Build(s =>
+        {
+            s.AddTransient<ICommandHandler<MultiFieldCmd, string>, MultiFieldHandler>();
+            s.AddTransient<IValidator<MultiFieldCmd>, NotEmptyNameValidator>();
+        });
+
+        var result = await dispatcher.SendAsync<string>(new MultiFieldCmd("a@b.c", ""));
+
+        result.FirstError.Code.Should().Be("validation.not-empty.failed");
+        result.FirstError.Field.Should().Be("Name");
+        ErrorDetails.Of(result.FirstError)["rule"].Should().Be("NotEmptyValidator");
+    }
+
+    private sealed class NotEmptyNameValidator : AbstractValidator<MultiFieldCmd>
+    {
+        public NotEmptyNameValidator() => RuleFor(x => x.Name).NotEmpty();
     }
 }

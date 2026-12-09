@@ -12,10 +12,10 @@ FastEndpoints integration for Koto DDD building blocks. Builds on **Koto.Api.Asp
 | `QueryEndpoint<TQuery, TResult>` | Dispatches a query → `Envelope<TResult>` |
 | `MappedCommandEndpoint<TRequest, TCommand[, TResult]>` | Maps an HTTP request DTO to a command via `ToCommand` — keeps server-derived fields out of the wire contract |
 | `MappedQueryEndpoint<TRequest, TQuery, TResult>` | Maps an HTTP request DTO to a query via `ToQuery` |
-| `UseKotoFastEndpoints()` / `MapKotoFastEndpoints()` | `UseFastEndpoints` with binding and validator failures rendered as the envelope, and commands/queries with nothing in the body (no properties, or route-only) accepted without one |
+| `UseKotoFastEndpoints()` / `MapKotoFastEndpoints()` | `UseFastEndpoints` with binding and validator failures rendered as the envelope, strict binding (a non-nullable property is required), and commands/queries with nothing in the body (no properties, or route-only) accepted without one |
 | `ClaimsPrincipalExtensions.GetUserId()` | Reads the user id from the `NameIdentifier` claim (`TryGetUserId` for the no-throw path) |
 | `CorrelationIdMiddleware` / `ICorrelationIdAccessor` | Reads/generates `X-Correlation-ID`, echoes it in the response and in every envelope |
-| `GlobalExceptionHandler` | Unhandled exception → 500 envelope with `general.server.internal-error` |
+| `UseKotoApi()` | Correlation id + `KotoExceptionResponse` (Koto.Api.AspNetCore): 500 envelope for the unexpected, mapped exceptions as their errors, 499 for an abandoned request |
 
 Every response of a Koto endpoint is the envelope: `200` with `success: true` on success, the status
 chosen by `KotoApiOptions` (404 / 409 / 400 / 422 …) with `success: false` and **all** errors on
@@ -27,8 +27,10 @@ generated OpenAPI matches what is sent.
 ```csharp
 // Program.cs
 builder.Services.AddKotoApi();          // Koto.Api.AspNetCore + correlation id + exception handler
-// Or customize the error → status classifier:
-builder.Services.AddKotoApi(o => o.Map("payments.gateway.failed", 502));
+// Or customize the error → status classifier and answer known exceptions with errors of the catalog:
+builder.Services.AddKotoApi(o => o
+    .Map("payments.gateway.failed", 502)
+    .Map<DbUpdateConcurrencyException>(_ => new AggregateConflict()));   // general.aggregate.conflict → 409
 builder.Services.AddFastEndpoints();
 // ... other services
 
@@ -128,12 +130,53 @@ public sealed class SubmitJudgmentEndpoint
 Prefer the plain `CommandEndpoint`/`QueryEndpoint` when the request **is** the command (no server-derived
 fields). `HandleAsync` is sealed on the mapped variants — you only implement `Configure` and `ToCommand`/`ToQuery`.
 
+## The type of a command is its rule of presence
+
+`UseKotoFastEndpoints()` binds strictly: a non-nullable property — `string Reason`, `int Quantity`, a list — must be
+in the body and must not be `null`; a nullable one (`string? Note`) may be absent. A request that leaves one out is
+answered with 400 before the command is dispatched:
+
+```json
+{ "success": false, "result": null,
+  "errors": [ { "code": "general.value.is-required", "message": "A value is required.", "field": "reason", "details": {} } ], … }
+```
+
+Nested values are named by their path (`lines[1].sku`). Properties filled from the route
+(`POST /orders/{orderId}/cancel` with `record CancelOrderCommand(Guid OrderId, string Reason)`) and those with a
+FastEndpoints binding attribute (`[FromClaim]`, `[FromHeader]`, `[QueryParam]`, …) are not required in the body.
+So `MustBePresent()` is needed only for what the type cannot say. Responses are not affected. If the host replaces
+`Config.Endpoints.Configurator`, call `KotoFastEndpointsConfig.ApplyKotoDefaults(ep)` from it: it records the route
+parameters.
+
 ## Binding and validator failures
 
 FastEndpoints' own failures (JSON binding, `Validator<TRequest>` rules) are sent through the same
 envelope with status 400: a failure carrying a Koto `Error` in `CustomState` (`MustBeValueObject`)
-keeps its code, any other rule becomes `validation.rule.failed` with `details.rule`. The `field`
-is camelCased per path segment (`items[0].name`), matching the JSON property names.
+keeps its code, any other rule gets a code of its own — `validation.not-empty.failed`, a value of the wrong type
+`validation.binding.failed` — with `details.rule`. The `field` is camelCased per path segment (`items[0].name`),
+matching the JSON property names.
+
+## Vertical slices: `ICommand` is Koto's
+
+FastEndpoints has its own `ICommand` and `ICommandHandler` (its command bus), so a file that imports both
+`FastEndpoints` and `Koto.Application` does not compile (`CS0104: 'ICommand' is an ambiguous reference`). A slice —
+command, validator, handler and endpoint in one file — needs nothing from the `FastEndpoints` namespace: the endpoint
+base classes live in `Koto.Api.FastEndpoints.Endpoints`, and `Configure()` calls their own methods. Import Koto's
+namespaces only, and reach a FastEndpoints type through an alias:
+
+```csharp
+using Koto.Api.FastEndpoints.Endpoints;
+using Koto.Application;
+using FE = FastEndpoints;            // only if the slice needs FE.Validator<T>, FE.EmptyRequest, …
+
+public sealed record ArchiveNoteCommand(Guid NoteId, string Reason) : ICommand;   // Koto's ICommand
+public sealed class ArchiveNoteEndpoint : CommandEndpoint<ArchiveNoteCommand>
+{
+    public override void Configure() { Post("/notes/{noteId}/archive"); AllowAnonymous(); }
+}
+```
+
+`Program.cs` keeps `using FastEndpoints;` for `AddFastEndpoints()`; it declares no commands.
 
 ## Error code → HTTP status mapping
 
@@ -141,6 +184,14 @@ Status codes come from `KotoApiOptions` (Koto.Api.AspNetCore): exact code → cu
 `*.not-found` 404 → `*.already-*` / `*.conflict` 409 → `*.unauthorized` 401 → `*.forbidden` 403 →
 `general.*` / `validation.*` / field-bound 400 → **422** fallback. Customize via
 `AddKotoApi(o => o.Map("payments.gateway.failed", 502))`.
+
+## Exceptions
+
+Exceptions are for the unexpected: anything a handler throws is a 500 with `general.server.internal-error`, logged
+once as an error, details never sent. Two kinds are not faults of the server: a request the client abandoned
+(`OperationCanceledException` while `RequestAborted` is cancelled) is recorded as 499 without a body and logged at
+Debug, and an exception mapped with `Map<TException>(e => new SomeError(…))` is answered with that error and the
+status of its code, logged at Information.
 
 ## Upgrading from 0.4
 

@@ -22,6 +22,8 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\Fixtures\StartupApp\StartupApp.csproj" />
+    <ProjectReference Include="..\Fixtures\MisplacedValidator\MisplacedValidator.csproj" />
     <ProjectReference Include="..\..\src\Koto.Validation\Koto.Validation.csproj" />
   </ItemGroup>
 

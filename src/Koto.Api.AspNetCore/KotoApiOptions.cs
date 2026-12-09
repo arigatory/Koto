@@ -28,6 +28,7 @@ public sealed class KotoApiOptions
 {
     private readonly Dictionary<string, int> _exact = new(StringComparer.Ordinal);
     private readonly List<Func<Error, int?>> _rules = [];
+    private readonly Dictionary<Type, Func<Exception, Error>> _exceptions = [];
 
     /// <summary>
     /// Status for business errors not matched by any rule. Defaults to 422 Unprocessable Entity:
@@ -52,6 +53,34 @@ public sealed class KotoApiOptions
         ArgumentNullException.ThrowIfNull(rule);
         _rules.Insert(0, rule);
         return this;
+    }
+
+    /// <summary>
+    /// Answers an exception of <typeparamref name="TException"/> (or a type derived from it) with an error of the
+    /// catalog instead of a 500: <c>Map&lt;DbUpdateConcurrencyException&gt;(_ =&gt; new AggregateConflict())</c>.
+    /// The status comes from the error's code, like for any other error (<c>*.conflict</c> → 409); the exception is
+    /// logged at Information, not as a fault. The most specific mapped type wins. Exceptions stay for the
+    /// unexpected: map only what a client can act on.
+    /// </summary>
+    public KotoApiOptions Map<TException>(Func<TException, Error> toError)
+        where TException : Exception
+    {
+        ArgumentNullException.ThrowIfNull(toError);
+        _exceptions[typeof(TException)] = exception => toError((TException)exception);
+        return this;
+    }
+
+    /// <summary>The error <paramref name="exception"/> is mapped to (<see cref="Map{TException}"/>), or <c>null</c> when it is unexpected.</summary>
+    public Error? ErrorFor(Exception exception)
+    {
+        ArgumentNullException.ThrowIfNull(exception);
+        for (var type = exception.GetType(); type is not null && type != typeof(object); type = type.BaseType)
+        {
+            if (_exceptions.TryGetValue(type, out var toError))
+                return toError(exception);
+        }
+
+        return null;
     }
 
     /// <summary>Resolves the HTTP status code for <paramref name="error"/>.</summary>
