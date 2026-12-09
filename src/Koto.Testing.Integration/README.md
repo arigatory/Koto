@@ -1,6 +1,6 @@
 # Koto.Testing.Integration
 
-Building blocks for integration tests of Koto microservices (WebApplicationFactory + Testcontainers style). Extracted from real service suites by the rule of three: test auth, async-effect assertions, and a convention-driven Kafka test producer kept getting copy-pasted between test projects.
+Building blocks for integration tests of Koto microservices (WebApplicationFactory + Testcontainers style). Extracted from real service suites by the rule of three: test auth, async-effect assertions, parallel commands, and a convention-driven Kafka test producer kept getting copy-pasted between test projects.
 
 ## Header test authentication
 
@@ -26,6 +26,18 @@ await Eventually.AssertAsync(async () =>
     var detail = await client.GetFromJsonAsync<JsonElement>($"/meetups/{id}");
     return detail.GetProperty("status").GetString() == "Settled";
 }, TimeSpan.FromSeconds(45), "meetup becomes Settled");
+```
+
+## Concurrently
+
+Sends many commands at once, each in its own scope, the way parallel requests or replicas arrive. An invariant under
+load is one call and one assertion:
+
+```csharp
+var results = await Concurrently.SendAsync(app.Services, 10, _ => new Withdraw(accountId, 7));
+
+(await BalanceOf(accountId)).Should().Be(3);              // never below zero
+results.Count(r => r.IsSuccess).Should().Be(1);
 ```
 
 ## RawJsonKafkaProducer

@@ -1,5 +1,6 @@
 using Koto.Application;
 using Koto.Domain;
+using Koto.Infrastructure.EFCore.Consistency;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -25,18 +26,13 @@ public static class ServiceCollectionExtensions
         where TContext : KotoDbContext
     {
         services.AddDbContextWithWolverineIntegration<TContext>(configure);
-        // Repository<,> depends on the abstract KotoDbContext; forward it to the concrete context
-        // (TryAdd — with several contexts in one service the first registered one backs the generic repository).
-        services.TryAddScoped<KotoDbContext>(sp => sp.GetRequiredService<TContext>());
-        // The repositories and the unit of work of one handler must share one context instance. Wolverine 6 would
-        // build TContext itself in generated handler code and refuse the KotoDbContext forwarding (a factory), so
-        // both are resolved from the handler's scope: one instance, and no service-location error.
-        services.ConfigureWolverine(opts =>
-        {
-            opts.CodeGeneration.AlwaysUseServiceLocationFor<TContext>();
-            opts.CodeGeneration.AlwaysUseServiceLocationFor<KotoDbContext>();
-        });
-        services.AddScoped(typeof(IRepository<,>), typeof(Repository<,>));
+        AddRepositories<TContext>(services);
+        // The repositories and the unit of work of one handler must share one context instance: Wolverine resolves
+        // it from the handler's scope instead of building its own in generated code.
+        services.ConfigureWolverine(opts => opts.CodeGeneration.AlwaysUseServiceLocationFor<TContext>());
+        // Lets a save inside a Wolverine handler clear the events Wolverine has just scraped (KotoDbContext refuses
+        // to drop events nobody took).
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IDomainEventScraper, DomainEventsTakenByWolverine>());
         // Default unit of work: commits publish domain events through the Wolverine outbox.
         // TryAdd — a hand-written IUnitOfWork registered by the consumer wins.
         services.TryAddScoped<IUnitOfWork, EfCoreUnitOfWork<TContext>>();
@@ -60,9 +56,19 @@ public static class ServiceCollectionExtensions
         where TContext : KotoDbContext
     {
         services.AddDbContext<TContext>(configure);
-        services.TryAddScoped<KotoDbContext>(sp => sp.GetRequiredService<TContext>());
-        services.TryAddScoped(typeof(IRepository<,>), typeof(Repository<,>));
+        AddRepositories<TContext>(services);
         services.TryAddScoped<IUnitOfWork, EfCoreUnitOfWork<TContext>>();
         return services;
+    }
+
+    // The generic repository works on the concrete context through a holder that is not itself a DbContext
+    // registration (Wolverine's AutoApplyTransactions() refuses a second DbContext type) but depends on TContext by
+    // its constructor, so Wolverine sees which context a handler that takes a repository uses. TryAdd — with several
+    // contexts in one service the first registered one backs the generic repository.
+    private static void AddRepositories<TContext>(IServiceCollection services)
+        where TContext : KotoDbContext
+    {
+        services.TryAddScoped<RepositoryContext, RepositoryContext<TContext>>();
+        services.TryAddScoped(typeof(IRepository<,>), typeof(Repository<,>));
     }
 }

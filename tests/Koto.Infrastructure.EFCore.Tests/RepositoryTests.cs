@@ -61,7 +61,7 @@ public sealed class RepositoryTests : IAsyncLifetime
 
         _context = new TestDbContext(opts);
         await _context.Database.EnsureCreatedAsync();
-        _repo = new Repository<TestAggregate, TestId>(_context);
+        _repo = new Repository<TestAggregate, TestId>(new RepositoryContext<TestDbContext>(_context));
     }
 
     public async Task DisposeAsync()

@@ -13,8 +13,9 @@ dotnet add package Npgsql.EntityFrameworkCore.PostgreSQL  # or your preferred pr
 
 | Type | Purpose |
 |---|---|
-| `KotoDbContext` | Abstract DbContext; auto-applies `StronglyTypedIdConvention`; clears domain events after save |
-| `Repository<TAgg, TId>` | Generic `IRepository` implementation backed by EF Core |
+| `KotoDbContext` | Abstract DbContext: strongly typed ids, an optimistic concurrency token on every aggregate, a check that aggregates load whole, and no silent loss of domain events |
+| `Repository<TAgg, TId>` | Generic `IRepository` implementation backed by EF Core; takes a `RepositoryContext` |
+| `HasNoConcurrencyCheck()` | Opts one aggregate out of the concurrency check (the last writer wins) |
 | `StronglyTypedIdValueConverter<TId, TRaw>` | EF Core `ValueConverter` for `StronglyTypedId<T>` properties |
 | `StronglyTypedIdConvention` | Auto-applies converters to all strongly-typed ID properties |
 | `AddKotoEFCore<TContext>()` | Registers the DbContext via Wolverine's EF Core integration |
@@ -37,6 +38,38 @@ public class AppDbContext : KotoDbContext
 ```
 
 `StronglyTypedIdConvention` is applied automatically — no manual `HasConversion` calls needed.
+
+### Parallel requests cannot break an aggregate's rules
+
+Every aggregate root gets an optimistic concurrency token, with no code in your configuration:
+
+- on PostgreSQL it is the `xmin` system column (no migration: the column already exists);
+- on other providers it is a `Version` column (`long`) that Koto increments; add it with a migration.
+
+A change of any part of the aggregate (a new order line, a changed owned value) is checked against the root's token too,
+so two requests that both read "9 lines of 10" cannot both add the tenth. The request that loses the race is not an
+exception for the caller: `TransactionBehavior` (Koto.Application) runs the command again in a new scope and, if it keeps
+losing, answers `general.aggregate.conflict` (409). A unique-key violation is answered with `general.aggregate.already-exists` (409).
+
+```csharp
+// The last writer wins, on purpose: an append-only log, a cache entry.
+modelBuilder.Entity<AuditEntry>().HasNoConcurrencyCheck();
+```
+
+### An aggregate loads whole
+
+`GetByIdAsync` returns the root with all its parts, or the model does not build. Map each part as an owned type
+(`OwnsOne` / `OwnsMany`) or load it with the root:
+
+```csharp
+modelBuilder.Entity<Order>(b =>
+{
+    b.HasMany(o => o.Lines).WithOne();
+    b.Navigation(o => o.Lines).AutoInclude();    // without it the model refuses to build
+});
+```
+
+A navigation to another aggregate root is not a part and is not checked: keep that aggregate's id instead.
 
 ### 2 — Register
 
@@ -88,6 +121,15 @@ If aggregates raised domain events and no Wolverine outbox (`IDbContextOutbox`) 
 `CommitAsync` **throws** instead of saving and dropping the events silently — configure Wolverine
 or register your own `IUnitOfWork` that dispatches them.
 
+A direct `dbContext.SaveChangesAsync()` with pending domain events throws for the same reason: commit through
+`IUnitOfWork`. The one exception is a Wolverine handler under `AutoApplyTransactions()` / `[Transactional]` with
+`PublishDomainEventsFromEntityFrameworkCore` configured: Wolverine saves inside its transaction and scrapes the events at
+its commit, so they stay on the aggregates for it.
+
+The unit of work holds no connection while the handler runs: `BeginTransactionAsync` opens the unit of work, not a
+database transaction, and `CommitAsync` writes everything in one short transaction. Raw SQL a handler runs itself
+(`ExecuteUpdateAsync`, `ExecuteSqlAsync`) is therefore not part of the command's transaction.
+
 ### Without Wolverine
 
 A service whose aggregates raise no domain events does not need Wolverine. One call replaces the
@@ -104,14 +146,14 @@ that is the signal to move to `AddKotoEFCore` with Wolverine.
 
 ### 3 — Use a repository
 
+Rely on the registered `IRepository<Order, OrderId>`, or derive a repository for extra queries:
+
 ```csharp
-public class OrderRepository : Repository<Order, OrderId>
-{
-    public OrderRepository(AppDbContext ctx) : base(ctx) { }
-}
+public class OrderRepository(RepositoryContext context) : Repository<Order, OrderId>(context);
 ```
 
-Or rely on the registered `IRepository<Order, OrderId>` directly.
+`AddKotoEFCore` registers `RepositoryContext` for the scope's context (and no second `DbContext` service, so Wolverine's
+`AutoApplyTransactions()` works). In a test without a container: `new Repository<Order, OrderId>(new RepositoryContext<AppDbContext>(db))`.
 
 ## Pagination
 

@@ -1,45 +1,119 @@
 using Koto.Domain;
+using Koto.Infrastructure.EFCore.Consistency;
 using Koto.Infrastructure.EFCore.Conventions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 
 namespace Koto.Infrastructure.EFCore;
 
 /// <summary>
-/// Abstract EF Core DbContext base that:
+/// Abstract EF Core DbContext base for a Koto service:
 /// <list type="bullet">
-///   <item>Applies <see cref="StronglyTypedIdConvention"/> automatically.</item>
-///   <item>Clears domain events from all tracked aggregates after each successful save.</item>
+///   <item>converts strongly typed ids (<see cref="StronglyTypedIdConvention"/>);</item>
+///   <item>protects every aggregate root with an optimistic concurrency token (ADR-029): <c>xmin</c> on PostgreSQL,
+///   a <c>Version</c> counter elsewhere. A change of any part of the aggregate (a child entity, an owned value) is
+///   checked against the root's token, so two parallel requests cannot both pass the aggregate's rules. Turn it
+///   off for one aggregate with <see cref="EntityTypeBuilderExtensions.HasNoConcurrencyCheck{TEntity}"/>;</item>
+///   <item>refuses a model in which <c>GetByIdAsync</c> would load an aggregate without its parts;</item>
+///   <item>never drops domain events: a save clears them only after a publisher took them
+///   (<see cref="EfCoreUnitOfWork{TContext}"/> through the outbox, Wolverine's scraping). Inside a transaction that
+///   Wolverine's transactional middleware commits, with its domain event scraping configured, they stay on the
+///   aggregates for that commit. Any other save with pending events throws instead of losing them.</item>
 /// </list>
-/// Domain event publishing is handled by Wolverine's built-in scraping. Configure it once in
-/// your <c>WolverineOptions</c>:
-/// <code>
-/// opts.PublishDomainEventsFromEntityFrameworkCore&lt;IHasDomainEvents, IDomainEvent&gt;(
-///     e => e.DomainEvents);
-/// </code>
 /// </summary>
 public abstract class KotoDbContext : DbContext
 {
+    private bool _domainEventsTaken;
+
     /// <summary>Initializes a new <see cref="KotoDbContext"/>.</summary>
     protected KotoDbContext(DbContextOptions options) : base(options) { }
 
+    /// <summary>
+    /// Called by whoever has just handed the pending domain events of the tracked aggregates to a publisher
+    /// (the unit of work, Wolverine's scraping): the next save may proceed and clears them after it succeeds.
+    /// </summary>
+    internal void DomainEventsTaken() => _domainEventsTaken = true;
+
     /// <inheritdoc/>
-    public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
-        var result = await base.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var holders = PrepareSave();
+            var result = base.SaveChanges(acceptAllChangesOnSuccess);
+            ClearEvents(holders);
+            return result;
+        }
+        finally
+        {
+            _domainEventsTaken = false;
+        }
+    }
 
-        // Wolverine has already scraped domain events into the outbox before this call.
-        // Clear them to avoid re-publishing on subsequent saves.
-        foreach (var entry in ChangeTracker.Entries<IHasDomainEvents>())
-            entry.Entity.ClearDomainEvents();
+    /// <inheritdoc/>
+    public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var holders = PrepareSave();
+            var result = await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken).ConfigureAwait(false);
+            ClearEvents(holders);
+            return result;
+        }
+        finally
+        {
+            _domainEventsTaken = false;
+        }
+    }
 
-        return result;
+    private List<IHasDomainEvents> PrepareSave()
+    {
+        ChangeTracker.DetectChanges();
+        var entries = ChangeTracker.Entries().ToList();
+
+        var holders = entries
+            .Select(e => e.Entity)
+            .OfType<IHasDomainEvents>()
+            .Where(h => h.DomainEvents.Count > 0)
+            .ToList();
+        if (holders.Count > 0 && !_domainEventsTaken)
+        {
+            // Inside a transaction someone else commits, with Wolverine scraping configured (its transactional
+            // middleware saves first and scrapes at its commit): the events stay on the aggregates for it.
+            if (Database.CurrentTransaction is null || !DomainEventsTakenByWolverine.AreScraped(ApplicationServices()))
+            {
+                var events = holders.SelectMany(h => h.DomainEvents).Select(e => e.GetType().Name).Distinct();
+                throw new InvalidOperationException(
+                    $"Koto: the tracked aggregates hold domain events ({string.Join(", ", events)}) that nobody has published, and " +
+                    "SaveChanges would lose them. Commit through IUnitOfWork.CommitAsync() (the command pipeline does it for you): " +
+                    "it saves and publishes them through the outbox in one transaction.");
+            }
+
+            holders = [];
+        }
+
+        AggregateVersions.Stamp(entries);
+        return holders;
+    }
+
+    private IServiceProvider? ApplicationServices() =>
+        this.GetService<IDbContextOptions>().FindExtension<CoreOptionsExtension>()?.ApplicationServiceProvider;
+
+    private static void ClearEvents(List<IHasDomainEvents> holders)
+    {
+        foreach (var holder in holders)
+            holder.ClearDomainEvents();
     }
 
     /// <inheritdoc/>
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {
+        ArgumentNullException.ThrowIfNull(configurationBuilder);
         base.ConfigureConventions(configurationBuilder);
         configurationBuilder.Conventions.Add(_ => new StronglyTypedIdConvention());
+        var postgres = string.Equals(Database.ProviderName, "Npgsql.EntityFrameworkCore.PostgreSQL", StringComparison.Ordinal);
+        configurationBuilder.Conventions.Add(_ => new AggregateConcurrencyConvention(postgres));
+        configurationBuilder.Conventions.Add(_ => new WholeAggregateConvention());
         RegisterStronglyTypedIdConversions(configurationBuilder);
     }
 
