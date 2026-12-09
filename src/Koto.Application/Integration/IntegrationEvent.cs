@@ -16,4 +16,13 @@ public abstract record IntegrationEvent : IIntegrationEvent
 
     /// <inheritdoc/>
     public string? CorrelationId { get; init; }
+
+    /// <inheritdoc/>
+    string? IIntegrationEvent.PartitionKey => PartitionKey;
+
+    /// <summary>
+    /// The key that keeps this aggregate's events in order (<see cref="IIntegrationEvent.PartitionKey"/>):
+    /// <c>protected override string? PartitionKey => OrderId.ToString();</c>. Protected, so it stays out of the JSON body.
+    /// </summary>
+    protected virtual string? PartitionKey => null;
 }

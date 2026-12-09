@@ -42,7 +42,7 @@ public sealed class GlobalExceptionHandler : IExceptionHandler
         Exception exception,
         CancellationToken cancellationToken)
     {
-        var correlationId = CorrelationContext.Current.Value;
+        var correlationId = CorrelationContext.Current;
         _logger.LogError(exception, "Unhandled exception (CorrelationId: {CorrelationId})", correlationId);
 
         var envelope = Envelope.Fail(

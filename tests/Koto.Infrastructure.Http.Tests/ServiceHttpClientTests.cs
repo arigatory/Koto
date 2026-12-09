@@ -219,7 +219,7 @@ public sealed class ServiceHttpClientTests
     public async Task CorrelationIdHandler_appends_header()
     {
         var accessor = Substitute.For<ICorrelationIdAccessor>();
-        accessor.GetCorrelationId().Returns("trace-abc");
+        accessor.CorrelationId.Returns("trace-abc");
 
         HttpRequestMessage? captured = null;
         var inner = new DelegateHandler(req =>
@@ -241,7 +241,7 @@ public sealed class ServiceHttpClientTests
     public async Task CorrelationIdHandler_skips_header_when_no_correlation_id()
     {
         var accessor = Substitute.For<ICorrelationIdAccessor>();
-        accessor.GetCorrelationId().Returns((string?)null);
+        accessor.CorrelationId.Returns((string?)null);
 
         HttpRequestMessage? captured = null;
         var inner = new DelegateHandler(req =>

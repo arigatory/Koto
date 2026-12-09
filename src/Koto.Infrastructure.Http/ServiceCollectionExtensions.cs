@@ -1,3 +1,4 @@
+using Koto.Application;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
@@ -39,8 +40,8 @@ public static class ServiceCollectionExtensions
         var options = new ServiceHttpClientOptions();
         configure?.Invoke(options);
 
-        // Default no-op accessor: the client works out of the box; the application can replace it.
-        services.TryAddSingleton<ICorrelationIdAccessor, NullCorrelationIdAccessor>();
+        // The library's one correlation context: X-Correlation-ID of the current request or message goes out as is.
+        services.TryAddSingleton<ICorrelationIdAccessor, CorrelationIdAccessor>();
         services.AddTransient<CorrelationIdHandler>();
 
         var httpClientBuilder = services.AddHttpClient<TImplementation>(name, client =>

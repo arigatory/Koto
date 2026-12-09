@@ -1,5 +1,6 @@
 using Koto.Api.AspNetCore;
 using Koto.Api.FastEndpoints.Middleware;
+using Koto.Application;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
@@ -27,7 +28,7 @@ public static class ServiceCollectionExtensions
     {
         services.AddKotoAspNetCore(configureErrors);
         services.AddSingleton<CorrelationIdMiddleware>();
-        services.AddSingleton<ICorrelationIdAccessor, CorrelationIdAccessor>();
+        services.TryAddSingleton<ICorrelationIdAccessor, CorrelationIdAccessor>();
         services.TryAddSingleton<GlobalExceptionHandler>();
         return services;
     }

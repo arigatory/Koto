@@ -129,7 +129,7 @@ public static partial class KotoFastEndpointsConfig
         ArgumentNullException.ThrowIfNull(failures);
         ArgumentNullException.ThrowIfNull(httpContext);
         var errors = failures.Select(ToError).ToArray();
-        return Envelope.Fail(errors, httpContext.GetKotoTimeProvider().GetUtcNow(), CorrelationContext.Current.Value);
+        return Envelope.Fail(errors, httpContext.GetKotoTimeProvider().GetUtcNow(), CorrelationContext.Current);
     }
 
     private static EnrichedError ToError(ValidationFailure failure)

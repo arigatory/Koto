@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Koto.Application;
@@ -28,7 +29,8 @@ public sealed class CqrsDispatcher : ICqrsDispatcher
         var invoker = _voidInvokers.GetOrAdd(command.GetType(), t =>
             (VoidCommandInvoker)Activator.CreateInstance(
                 typeof(VoidCommandInvokerImpl<>).MakeGenericType(t))!);
-        return await invoker.InvokeAsync(command, _services, ct).ConfigureAwait(false);
+        return await Observe(RequestTelemetry.Command, command.GetType(), () => invoker.InvokeAsync(command, _services, ct))
+            .ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
@@ -39,7 +41,8 @@ public sealed class CqrsDispatcher : ICqrsDispatcher
             (command.GetType(), typeof(TResult)),
             key => Activator.CreateInstance(
                 typeof(ResultCommandInvokerImpl<,>).MakeGenericType(key.Item1, key.Item2))!);
-        return await invoker.InvokeAsync(command, _services, ct).ConfigureAwait(false);
+        return await Observe(RequestTelemetry.Command, command.GetType(), () => invoker.InvokeAsync(command, _services, ct))
+            .ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
@@ -50,7 +53,30 @@ public sealed class CqrsDispatcher : ICqrsDispatcher
             (query.GetType(), typeof(TResult)),
             key => Activator.CreateInstance(
                 typeof(QueryInvokerImpl<,>).MakeGenericType(key.Item1, key.Item2))!);
-        return await invoker.InvokeAsync(query, _services, ct).ConfigureAwait(false);
+        return await Observe(RequestTelemetry.Query, query.GetType(), () => invoker.InvokeAsync(query, _services, ct))
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The span (<c>koto.command</c> / <c>koto.query</c>) and the metrics of one dispatch, see <see cref="KotoDiagnostics"/>.
+    /// The pipeline starts inside the span, so behaviors and handlers are its children.
+    /// </summary>
+    private static async Task<TResponse> Observe<TResponse>(string kind, Type requestType, Func<Task<TResponse>> run)
+        where TResponse : Koto.Domain.IResultBase
+    {
+        var startedAt = Stopwatch.GetTimestamp();
+        using var activity = RequestTelemetry.Start(kind, requestType);
+        try
+        {
+            var response = await run().ConfigureAwait(false);
+            RequestTelemetry.Complete(activity, kind, requestType, startedAt, response);
+            return response;
+        }
+        catch (Exception ex)
+        {
+            RequestTelemetry.Fail(activity, kind, requestType, startedAt, ex);
+            throw;
+        }
     }
 
     /// <summary>

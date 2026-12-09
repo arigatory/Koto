@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using Koto.Application;
 using Koto.Observability.Enrichers;
 using Serilog;
 using Serilog.Core;
@@ -14,51 +15,45 @@ public class CorrelationIdEnricherTests
         public void Emit(LogEvent logEvent) => Events.Add(logEvent);
     }
 
-    [Fact]
-    public void Adds_correlation_id_property_when_provider_returns_value()
+    private static (Serilog.Core.Logger Logger, CaptureSink Sink) Logger()
     {
         var sink = new CaptureSink();
         var logger = new LoggerConfiguration()
-            .Enrich.With(new CorrelationIdEnricher(() => "corr-abc"))
+            .Enrich.With(new CorrelationIdEnricher())
             .WriteTo.Sink(sink)
             .CreateLogger();
+        return (logger, sink);
+    }
 
-        logger.Information("test");
+    // runtime I12: the default provider was () => null, so no log line had a correlation id unless wired by hand.
+    [Fact]
+    public void Every_line_carries_the_correlation_id_of_the_one_library_context()
+    {
+        var (logger, sink) = Logger();
+        CorrelationContext.Current = "corr-abc";
+        try
+        {
+            logger.Information("first");
+            logger.Information("second");
+        }
+        finally
+        {
+            CorrelationContext.Current = null;
+        }
 
-        sink.Events.Should().ContainSingle();
-        sink.Events[0].Properties.Should().ContainKey("CorrelationId");
-        sink.Events[0].Properties["CorrelationId"].ToString().Should().Contain("corr-abc");
+        sink.Events.Should().HaveCount(2)
+            .And.OnlyContain(e => e.Properties["CorrelationId"].ToString().Contains("corr-abc"));
     }
 
     [Fact]
-    public void Does_not_add_property_when_provider_returns_null()
+    public void Without_a_correlation_id_there_is_no_property()
     {
-        var sink = new CaptureSink();
-        var logger = new LoggerConfiguration()
-            .Enrich.With(new CorrelationIdEnricher(() => null))
-            .WriteTo.Sink(sink)
-            .CreateLogger();
+        var (logger, sink) = Logger();
+        CorrelationContext.Current = null;
+        System.Diagnostics.Activity.Current = null;
 
         logger.Information("test");
 
-        sink.Events.Should().ContainSingle();
-        sink.Events[0].Properties.Should().NotContainKey("CorrelationId");
-    }
-
-    [Fact]
-    public void Adds_property_for_every_log_event()
-    {
-        var sink = new CaptureSink();
-        var logger = new LoggerConfiguration()
-            .Enrich.With(new CorrelationIdEnricher(() => "corr-xyz"))
-            .WriteTo.Sink(sink)
-            .CreateLogger();
-
-        logger.Information("first");
-        logger.Warning("second");
-
-        sink.Events.Should().HaveCount(2);
-        sink.Events.Should().AllSatisfy(e =>
-            e.Properties.Should().ContainKey("CorrelationId"));
+        sink.Events.Should().ContainSingle().Which.Properties.Should().NotContainKey("CorrelationId");
     }
 }

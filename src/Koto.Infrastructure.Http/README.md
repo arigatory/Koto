@@ -15,8 +15,7 @@ dotnet add package Koto.Infrastructure.Http
 | `ServiceHttpClient` | Abstract base for typed HTTP clients; reads Koto envelopes and maps other HTTP errors to `Result<T>` |
 | `RemoteError` | An error returned by another Koto service (code, message, field, details) |
 | `HttpErrors` | Catalog for non-envelope responses (`general.resource.not-found`, …) |
-| `ICorrelationIdAccessor` | Interface for providing the current correlation ID |
-| `CorrelationIdHandler` | Delegating handler that propagates `X-Correlation-ID` |
+| `CorrelationIdHandler` | Sends the current `CorrelationContext` id (Koto.Application) as `X-Correlation-ID` — no wiring needed |
 | `AddServiceHttpClient<TInterface, TImplementation>()` | Registers with standard resilience (retry + circuit breaker + timeout) |
 
 ## Usage
@@ -57,9 +56,7 @@ public class PaymentServiceHttpClient : ServiceHttpClient, IPaymentService
 ### 3 — Register
 
 ```csharp
-// Implement ICorrelationIdAccessor (typically wraps IHttpContextAccessor):
-services.AddScoped<ICorrelationIdAccessor, HttpContextCorrelationIdAccessor>();
-
+// X-Correlation-ID of the current request or message goes out by itself (Koto.Application CorrelationContext).
 services.AddServiceHttpClient<IPaymentService, PaymentServiceHttpClient>(
     name: "payment-service",
     baseUrl: config["Services:Payment:BaseUrl"]!);
