@@ -54,6 +54,12 @@ public class EfCoreUnitOfWork<TContext> : IUnitOfWork, IIntegrationEventOutbox
     public async Task BeginTransactionAsync(CancellationToken ct = default) =>
         _transaction = await _context.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
 
+    // An event nobody in the service reacts to is not published (ADR-030); the type check is cached.
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, bool> NotPublishedTypes = new();
+
+    private static bool NotPublished(Type eventType) =>
+        NotPublishedTypes.GetOrAdd(eventType, t => t.IsDefined(typeof(NotPublishedAttribute), inherit: false));
+
     /// <inheritdoc/>
     public void Enqueue(IIntegrationEvent integrationEvent)
     {
@@ -67,6 +73,7 @@ public class EfCoreUnitOfWork<TContext> : IUnitOfWork, IIntegrationEventOutbox
         var domainEvents = _context.ChangeTracker
             .Entries<IHasDomainEvents>()
             .SelectMany(e => e.Entity.DomainEvents)
+            .Where(e => !NotPublished(e.GetType()))
             .ToList();
 
         if (domainEvents.Count == 0 && _integrationEvents.Count == 0)

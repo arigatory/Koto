@@ -17,6 +17,10 @@ public sealed record ParcelId(Guid Value) : StronglyTypedId<Guid>(Value)
 
 public sealed record ParcelShipped(ParcelId ParcelId, string Label) : DomainEvent;
 
+/// <summary>Nobody in the service reacts to the weight yet: marked, so it needs no handler.</summary>
+[NotPublished]
+public sealed record ParcelWeighed(ParcelId ParcelId, int Grams) : DomainEvent;
+
 public sealed class Parcel : AggregateRoot<ParcelId>
 {
     private Parcel()
@@ -29,6 +33,7 @@ public sealed class Parcel : AggregateRoot<ParcelId>
     {
         var parcel = new Parcel { Id = ParcelId.New(), Label = label };
         parcel.AddDomainEvent(new ParcelShipped(parcel.Id, label));
+        parcel.AddDomainEvent(new ParcelWeighed(parcel.Id, 500));
         return parcel;
     }
 }
@@ -195,4 +200,10 @@ public static class FlakyParcelNoteHandler
             throw new InvalidOperationException("The prerequisite is not there yet.");
         Deliveries.Record("flaky:" + note.Label);
     }
+}
+
+/// <summary>A handler of the event marked [NotPublished]; not named by convention, so only a test includes it.</summary>
+public static class ParcelWeighedAuditor
+{
+    public static void Handle(ParcelWeighed weighed) => Deliveries.Record("weighed:" + weighed.ParcelId.Value);
 }
