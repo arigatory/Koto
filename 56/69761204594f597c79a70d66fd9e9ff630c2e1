@@ -1,0 +1,31 @@
+tests/Koto.Validation.Tests/ServiceCollectionExtensionsTests.cs
+  s_bace8a38726854::t_18085ebe0f9d25 27-38,67-79,81,86-87,111,119-120
+  s_bace8a38726854::t_e08891fee4cde1 100
+tests/Koto.Validation.Tests/ValidationStartupChecksTests.cs
+  s_bace8a38726854::t_18085ebe0f9d25 1-76
+tests/Koto.Validation.Tests/ValidationBehaviorTests.cs
+  s_bace8a38726854::t_18085ebe0f9d25 238,249
+  s_bace8a38726854::t_8ce07c53f3bb5c 272-307
+src/Koto.Validation/ValidationRuleFailed.cs
+  s_bace8a38726854::t_a16fb9d7ad376d 1,8-12,18,25-62
+src/Koto.Validation/ServiceCollectionExtensions.cs
+  s_bace8a38726854::t_a16fb9d7ad376d 13-21,29-34,39,41-43,45-51,55,62-150
+src/Koto.Validation/KotoApplicationOptionsExtensions.cs
+  s_bace8a38726854::t_a16fb9d7ad376d 5,9-11
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5669761204594f597c79a70d66fd9e9ff630c2e1",
+  "prompts": {},
+  "sessions": {
+    "s_bace8a38726854": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0ce32e94-6b22-4a37-ba91-81b486e04e1f",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
