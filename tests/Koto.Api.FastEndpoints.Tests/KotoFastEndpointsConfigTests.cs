@@ -22,7 +22,7 @@ public class KotoFastEndpointsConfigTests
     }
 
     [Fact]
-    public void BuildErrorEnvelope_maps_binding_failures_to_validation_rule_failed_with_field()
+    public void BuildErrorEnvelope_maps_rule_failures_to_their_own_codes_with_field()
     {
         var services = new ServiceCollection();
         services.AddSingleton<TimeProvider>(new FixedTimeProvider(FixedTimeProvider.Default));
@@ -39,7 +39,7 @@ public class KotoFastEndpointsConfigTests
         envelope.Success.Should().BeFalse();
         envelope.Result.Should().BeNull();
         envelope.Errors.Should().HaveCount(2);
-        envelope.Errors[0].Code.Should().Be("validation.rule.failed");
+        envelope.Errors[0].Code.Should().Be("validation.not-empty.failed");
         envelope.Errors[0].Field.Should().Be("name");   // the envelope camelCases wire fields
         envelope.Errors[0].Details["rule"].Should().Be("NotEmptyValidator");
         envelope.Errors[1].Code.Should().Be("general.value.is-required");

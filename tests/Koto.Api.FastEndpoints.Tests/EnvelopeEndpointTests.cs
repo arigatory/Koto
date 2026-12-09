@@ -183,7 +183,7 @@ public class EnvelopeEndpointTests
         var envelope = await response.Content.ReadFromJsonAsync<Envelope<object?>>(Web);
         envelope!.Success.Should().BeFalse();
         var error = envelope.Errors.Should().ContainSingle().Subject;
-        error.Code.Should().Be("validation.rule.failed");
+        error.Code.Should().Be("validation.not-empty.failed");
         error.Field.Should().Be("name");   // FastEndpoints camelCases property names; the envelope does too
         await dispatcher.DidNotReceive().SendAsync<string>(Arg.Any<App.ICommand<string>>(), Arg.Any<CancellationToken>());
     }
