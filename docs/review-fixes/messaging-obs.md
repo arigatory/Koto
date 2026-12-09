@@ -132,7 +132,9 @@ public sealed record OrderPlaced : IntegrationEvent
   теперь static) и `options.MetadataRules.Add(new WolverineCorrelation.OutgoingRule());` перенести в `UseKotoInProcessMessaging`,
   чтобы корреляция работала и без Kafka; `TopicPartitionsPolicy`, `partitions`, маппер и `CustomizeOutgoing(StampIntegrationEvent)`
   остаются в Kafka-части. README — объединить их разделы «Publishing integration events» / «In-process handlers» с моими
-  «What goes on the wire» / «Correlation» / «Upgrading».
+  «What goes on the wire» / «Correlation» / «Upgrading». Те же шаги со стороны outbox-es — в их отчёте `docs/review-fixes/outbox-es.md`,
+  раздел «Слияние с messaging-obs» (ветка `fix/rv-outbox-es`, `bc0b9a4`). Их публикатор `CorrelationId` не заполняет: маппер берёт
+  `CorrelationContext.Current`.
 - `src/Koto.Application/Integration/IIntegrationEvent.cs`, `IntegrationEvent.cs` (app-api-domain): добавлено `PartitionKey`
   (I10). Поток app-api-domain меняет в `IntegrationEvent.cs` инициализацию `EventId`/`OccurredAt` (Ф7) — конфликт возможен
   только текстовый, рядом.
