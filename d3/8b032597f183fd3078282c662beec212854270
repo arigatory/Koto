@@ -1,0 +1,89 @@
+src/Koto.Testing/Fakes/InMemoryUnitOfWork.cs
+  s_9ae39fcc5ce5a9::t_be02dd72a93d5c 43-45,59,62,66-69,73,83,89,91-92,94-96,125,127-139,266-268
+  s_9ae39fcc5ce5a9::t_69da5ff28e3512 93
+src/Koto.Application/ServiceCollectionExtensions.cs
+  s_9ae39fcc5ce5a9::t_e4d589cc37d439 47,52,56-57,59,62-64,87-88,108,119-120,131,133,136-137,176,180-181
+src/Koto.Application/Persistence/IEventSourcedRepository.cs
+  s_9ae39fcc5ce5a9::t_7d7943609cd581 21-23
+src/Koto.Testing/README.md
+  s_9ae39fcc5ce5a9::t_7b8880fd79d952 24,239
+src/Koto.Application/Pipeline/TransactionBehavior.cs
+  s_9ae39fcc5ce5a9::t_6c61ea3783723d 147
+  s_9ae39fcc5ce5a9::t_2756de471a8e1a 15-19,38-42,58,63-64,71-73,95-100,122-123,126,135-136,143-146,148-149,258-263,276-284
+src/Koto.Application/Pipeline/RetryTelemetry.cs
+  s_9ae39fcc5ce5a9::t_6c61ea3783723d 49-72
+tests/Fixtures/EventRules/Events.cs
+  s_9ae39fcc5ce5a9::t_9f999510d56e66 1-32
+tests/Fixtures/Meetups/Domain/Meetup.cs
+  s_9ae39fcc5ce5a9::t_9f999510d56e66 12-13,16
+src/Koto.Domain/README.md
+  s_9ae39fcc5ce5a9::t_f6af6c35914b4e 212
+tests/Koto.Application.Tests/Observability/TransactionDurationTests.cs
+  s_9ae39fcc5ce5a9::t_9f999510d56e66 1-108
+src/Koto.Application/Startup/BuiltInStartupChecks.cs
+  s_9ae39fcc5ce5a9::t_13491b971adabf 141
+  s_9ae39fcc5ce5a9::t_e4d589cc37d439 76,81-82
+  s_9ae39fcc5ce5a9::t_eb9babd1560bfa 148
+  s_9ae39fcc5ce5a9::t_a8fd9502c9c728 100,105-112,139-140,142-147
+src/Koto.Application/DomainEvents/IDomainEventHandler.cs
+  s_9ae39fcc5ce5a9::t_a58ef49e18cdf4 1-31
+tests/Koto.Application.Tests/Observability/RetryTelemetryTests.cs
+  s_9ae39fcc5ce5a9::t_9f999510d56e66 36-38
+tests/Koto.Application.Tests/KotoStartupChecksTests.cs
+  s_9ae39fcc5ce5a9::t_9f999510d56e66 87,265-294
+  s_9ae39fcc5ce5a9::t_9ad7ecadd6b391 295
+tests/Koto.Application.Tests/EventSourcedRepositoryPortTests.cs
+  s_9ae39fcc5ce5a9::t_9f999510d56e66 14
+src/Koto.Application/DomainEvents/DomainEventDispatcher.cs
+  s_9ae39fcc5ce5a9::t_13491b971adabf 130
+  s_9ae39fcc5ce5a9::t_9abdb4612d8930 1-129,131-148
+tests/Koto.Application.Tests/Koto.Application.Tests.csproj
+  s_9ae39fcc5ce5a9::t_9f999510d56e66 26
+src/Koto.Domain/Events/NoHandlerAttribute.cs
+  s_9ae39fcc5ce5a9::t_a8fd9502c9c728 1-13
+src/Koto.Application/CQRS/CqrsDispatcher.cs
+  s_9ae39fcc5ce5a9::t_ea632ddf35db3d 43,55,71-84
+  s_9ae39fcc5ce5a9::t_814ed1923c0c6d 85-86
+tests/Koto.Application.Tests/PipelineBehaviorTests.cs
+  s_9ae39fcc5ce5a9::t_9f999510d56e66 68-70
+src/Koto.Application/IUnitOfWork.cs
+  s_9ae39fcc5ce5a9::t_32eecc3a8da11a 40
+  s_9ae39fcc5ce5a9::t_aeabb4f0dab2d3 4-11,15,18-19,22,25-39
+tests/Koto.Application.Tests/HappyPathTests.cs
+  s_9ae39fcc5ce5a9::t_9f999510d56e66 29
+src/Koto.Application/README.md
+  s_9ae39fcc5ce5a9::t_f6af6c35914b4e 19-20,22,24,56,60-61,182,189-223,227-228,245,251-253
+src/Koto.Application/CQRS/ICqrsDispatcher.cs
+  s_9ae39fcc5ce5a9::t_821efb5a0647c4 10,14
+src/Koto.Application/CQRS/NestedCommandException.cs
+  s_9ae39fcc5ce5a9::t_40bfb227da5aea 1-52
+tests/Fixtures/EventRules/EventRules.csproj
+  s_9ae39fcc5ce5a9::t_9f999510d56e66 1-16
+tests/Koto.Application.Tests/TransactionConflictTests.cs
+  s_9ae39fcc5ce5a9::t_9f999510d56e66 35-37
+src/Koto.Application/DomainEvents/DomainEventHandlersCheck.cs
+  s_9ae39fcc5ce5a9::t_a8fd9502c9c728 1-14,17-46,48-49,52-75
+  s_9ae39fcc5ce5a9::t_137d03cda39fd6 15-16,47,50-51
+src/Koto.Application/Observability/KotoDiagnostics.cs
+  s_9ae39fcc5ce5a9::t_6c61ea3783723d 17-20
+tests/Koto.Application.Tests/DomainEventDispatcherTests.cs
+  s_9ae39fcc5ce5a9::t_9f999510d56e66 1-314
+tests/Koto.Testing.Tests/InMemoryPersistenceTests.cs
+  s_9ae39fcc5ce5a9::t_9f999510d56e66 19-22,43-61,304-363
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d38b032597f183fd3078282c662beec212854270",
+  "prompts": {},
+  "sessions": {
+    "s_9ae39fcc5ce5a9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fd2e0362-378e-4f8d-a0ea-48b287c29fc4",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
