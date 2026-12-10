@@ -8,12 +8,12 @@ namespace Koto.Api.FastEndpoints.Endpoints;
 /// command. Override <see cref="ToCommand"/> to build the command from the bound request <em>and</em>
 /// server-side endpoint context (<c>User</c>, <c>Route&lt;T&gt;()</c>, headers) so that server-derived
 /// fields (user id, tenant id, …) never appear in the request contract.
-/// Responds with <see cref="App.Envelope{T}"/> of <typeparamref name="TResult"/>.
+/// Success answers 200 with the <typeparamref name="TResult"/> itself; a failure the envelope.
 /// </summary>
 /// <typeparam name="TRequest">The HTTP request model (what the client sends).</typeparam>
 /// <typeparam name="TCommand">The dispatched command type.</typeparam>
-/// <typeparam name="TResult">The success result type inside the envelope.</typeparam>
-public abstract class MappedCommandEndpoint<TRequest, TCommand, TResult> : Endpoint<TRequest, App.Envelope<TResult>>
+/// <typeparam name="TResult">The result type, the body of a success.</typeparam>
+public abstract class MappedCommandEndpoint<TRequest, TCommand, TResult> : Endpoint<TRequest, TResult>
     where TRequest : notnull
     where TCommand : notnull, App.ICommand<TResult>
 {
@@ -29,11 +29,11 @@ public abstract class MappedCommandEndpoint<TRequest, TCommand, TResult> : Endpo
 /// Base endpoint for void commands where the HTTP request DTO differs from the dispatched command.
 /// Override <see cref="ToCommand"/> to build the command from the bound request <em>and</em> server-side
 /// endpoint context (<c>User</c>, <c>Route&lt;T&gt;()</c>, headers).
-/// Responds with <see cref="App.Envelope{T}"/> whose result is <c>null</c>.
+/// Success answers 204 without a body; a failure the envelope.
 /// </summary>
 /// <typeparam name="TRequest">The HTTP request model (what the client sends).</typeparam>
 /// <typeparam name="TCommand">The dispatched command type.</typeparam>
-public abstract class MappedCommandEndpoint<TRequest, TCommand> : Endpoint<TRequest, App.Envelope<object?>>
+public abstract class MappedCommandEndpoint<TRequest, TCommand> : Endpoint<TRequest>
     where TRequest : notnull
     where TCommand : notnull, App.ICommand
 {

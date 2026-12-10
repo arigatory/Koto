@@ -10,7 +10,8 @@ namespace Koto.Api.AspNetCore;
 /// <summary>
 /// Strict request binding: the type of a command is its rule of presence. A non-nullable value (<c>string Reason</c>,
 /// <c>int Quantity</c> as a constructor parameter without a default, a <c>required</c> property, a non-nullable
-/// <c>init</c> property that would stay <c>null</c>, an element of <c>List&lt;string&gt;</c>) must be in the request
+/// <c>init</c> property that would stay <c>null</c>, an element of <c>List&lt;string&gt;</c>, a value of
+/// <c>Dictionary&lt;string, string&gt;</c>) must be in the request
 /// and must not be <c>null</c>; a nullable one (<c>string? Note</c>, <c>int? Copies</c>, <c>List&lt;string?&gt;</c>) may be
 /// absent — with or without <c>= null</c>. A request that breaks this fails to bind and is answered with
 /// <see cref="Errors.General.ValueIsRequired"/> bound to the field (<c>note</c>, <c>tags[1]</c>, <c>lines[0].sku</c>) — the
@@ -93,7 +94,8 @@ public static partial class KotoJson
         };
     }
 
-    // List<string>, string[], IReadOnlyList<Line>: is null allowed as an element? Unknown for anything else.
+    // List<string>, string[], IReadOnlyList<Line>, Dictionary<string, string>: is null allowed as an element (a value)?
+    // Unknown for anything else.
     private static NullabilityState ElementNullability(Type type, NullabilityInfo state)
     {
         if (type == typeof(string))
@@ -102,6 +104,13 @@ public static partial class KotoJson
         {
             var element = type.GetElementType()!;
             return element.IsValueType ? NullabilityState.Unknown : state.ElementType?.ReadState ?? NullabilityState.Unknown;
+        }
+
+        // Dictionary<string, string>: the values.
+        if (type.IsGenericType && type.GetGenericArguments() is [_, var value] && !value.IsValueType
+            && typeof(System.Collections.IDictionary).IsAssignableFrom(type))
+        {
+            return state.GenericTypeArguments is [_, var values] ? values.ReadState : NullabilityState.Unknown;
         }
 
         if (type.IsGenericType && type.GetGenericArguments() is [var argument] && !argument.IsValueType
@@ -126,7 +135,20 @@ public static partial class KotoJson
                 continue;
             }
 
-            if (!elements || current is not System.Collections.IEnumerable items)
+            if (!elements)
+                continue;
+            if (current is System.Collections.IDictionary dictionary)
+            {
+                foreach (System.Collections.DictionaryEntry entry in dictionary)
+                {
+                    if (entry.Value is null)
+                        (nulls ??= []).Add($"{name}[{entry.Key}]");
+                }
+
+                continue;
+            }
+
+            if (current is not System.Collections.IEnumerable items)
                 continue;
             var index = 0;
             foreach (var item in items)

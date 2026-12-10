@@ -48,7 +48,7 @@ public static class KotoModelState
 
         var httpContext = context.HttpContext;
         var envelope = Envelope.Fail(errors.Count > 0 ? errors : [KotoJson.Malformed(field: null)],
-            httpContext.GetKotoTimeProvider().GetUtcNow(), correlationId: null);
+            httpContext.GetKotoTimeProvider().GetUtcNow(), CorrelationContext.Current);
         return new ObjectResult(envelope) { StatusCode = StatusCodes.Status400BadRequest };
     }
 }

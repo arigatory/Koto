@@ -1,6 +1,7 @@
 using FastEndpoints;
 using FluentValidation.Results;
 using Koto.Api.AspNetCore;
+using Koto.Api.FastEndpoints.Endpoints;
 using Koto.Api.FastEndpoints.Middleware;
 using Koto.Application;
 using Koto.Domain;
@@ -107,7 +108,7 @@ public static partial class KotoFastEndpointsConfig
         serializer.RequestDeserializer = (request, type, context, ct) =>
         {
             if (context is not null)
-                return request.ReadFromJsonAsync(type, context.Options, ct);
+                return NotNull(request.ReadFromJsonAsync(type, context.Options, ct));
             var options = serializer.Options;
             if (BoundOutsideTheBody(request, type) is { Count: > 0 } names)
             {
@@ -125,7 +126,7 @@ public static partial class KotoFastEndpointsConfig
                 });
             }
 
-            return request.ReadFromJsonAsync(type, options, ct);
+            return NotNull(request.ReadFromJsonAsync(type, options, ct));
         };
         config.Binding.JsonExceptionTransformer = exception =>
         {
@@ -135,13 +136,18 @@ public static partial class KotoFastEndpointsConfig
         return config;
     }
 
+    // The JSON literal null reads as no request at all; FastEndpoints would make an empty one and fill it from the
+    // route, past every check of the type. It is a body that cannot be read, as in Minimal APIs.
+    private static async ValueTask<object?> NotNull(ValueTask<object?> reading) =>
+        await reading.ConfigureAwait(false) ?? throw new JsonException("The request body is null.");
+
     private static readonly HashSet<string> BindingAttributes = new(StringComparer.Ordinal)
     {
         "RouteParamAttribute", "QueryParamAttribute", "FromClaimAttribute", "FromHeaderAttribute",
         "HasPermissionAttribute", "FormFieldAttribute", "FromFormAttribute",
     };
 
-    private static bool HasBindingAttribute(Type type, string property) =>
+    internal static bool HasBindingAttribute(Type type, string property) =>
         type.GetProperty(property)?.GetCustomAttributes(inherit: true)
             .Any(a => a.GetType().Namespace == "FastEndpoints" && BindingAttributes.Contains(a.GetType().Name)) == true;
 
@@ -194,11 +200,39 @@ public static partial class KotoFastEndpointsConfig
         };
     }
 
-    // The per-endpoint part of AllowParameterlessRequests.
+    // The per-endpoint part of AllowParameterlessRequests, and what a Koto endpoint declares it answers (ADR-041):
+    // the result itself with 200, or 204 without a value; a failure the envelope — binding (400) and the unexpected
+    // (500) can happen at every endpoint, the other classes depend on the use case.
     private static void ApplyKotoDefaults(EndpointDefinition definition)
     {
         if (HasNothingToReadFromBody(definition))
             definition.Description(builder => builder.ClearDefaultAccepts());
+        if (definition.ReqDtoType != typeof(EmptyRequest))
+            definition.PreProcessors(Order.Before, new RequiredWithoutBody());
+        if (!IsKotoEndpoint(definition.EndpointType))
+            return;
+        definition.Description(builder =>
+        {
+            builder.ClearDefaultProduces(StatusCodes.Status200OK, StatusCodes.Status204NoContent, StatusCodes.Status400BadRequest);
+            if (definition.ResDtoType == typeof(object))
+                builder.Produces(StatusCodes.Status204NoContent);
+            else
+                builder.Produces(StatusCodes.Status200OK, definition.ResDtoType, "application/json");
+            builder.Produces(StatusCodes.Status400BadRequest, typeof(Envelope<object?>), "application/json")
+                .Produces(StatusCodes.Status500InternalServerError, typeof(Envelope<object?>), "application/json");
+        });
+    }
+
+    // CommandEndpoint, QueryEndpoint and the mapped ones.
+    private static bool IsKotoEndpoint(Type? type)
+    {
+        for (; type is not null; type = type.BaseType)
+        {
+            if (type.IsGenericType && type.Namespace == typeof(QueryEndpoint<,>).Namespace)
+                return true;
+        }
+
+        return false;
     }
 
     // No body is expected when the request model has no bindable properties at all, or when every one of
@@ -235,7 +269,8 @@ public static partial class KotoFastEndpointsConfig
     /// <see cref="Error"/> (or, from strict binding, several) in <see cref="ValidationFailure.CustomState"/> keeps its
     /// code, any other rule becomes <see cref="ValidationRuleFailed"/> with a code of its own
     /// (<c>validation.not-empty.failed</c>); a body that cannot be read carries the errors of
-    /// <see cref="KotoJson.ErrorsFor(System.Text.Json.JsonException)"/>. Every error is bound to its property.
+    /// <see cref="KotoJson.ErrorsFor(System.Text.Json.JsonException)"/>, and a route or query value FastEndpoints could not
+    /// convert is <see cref="RequestIsMalformed"/>. Every error is bound to its property.
     /// </summary>
     public static Envelope<object?> BuildErrorEnvelope(List<ValidationFailure> failures, HttpContext httpContext, int statusCode)
     {
@@ -251,10 +286,10 @@ public static partial class KotoFastEndpointsConfig
     private static EnrichedError ToError(ValidationFailure failure)
     {
         var field = string.IsNullOrEmpty(failure.PropertyName) ? null : failure.PropertyName;
-        var error = EnrichedError.From(failure.CustomState as Error
-            ?? new ValidationRuleFailed(
-                string.IsNullOrEmpty(failure.ErrorCode) ? "binding" : failure.ErrorCode,
-                failure.ErrorMessage));
+        // Without a code it is FastEndpoints' own binding failure: a route or query value not of its type.
+        if (failure.CustomState is null && string.IsNullOrEmpty(failure.ErrorCode))
+            return EnrichedError.From(new RequestIsMalformed("The value is not of the expected type.")) with { Field = field };
+        var error = EnrichedError.From(failure.CustomState as Error ?? new ValidationRuleFailed(failure.ErrorCode, failure.ErrorMessage));
         return error.Field is null && field is not null ? error with { Field = field } : error;
     }
 }

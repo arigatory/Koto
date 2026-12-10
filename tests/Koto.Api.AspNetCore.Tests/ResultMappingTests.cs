@@ -28,28 +28,30 @@ public class ResultMappingTests
     // ── Minimal API: ToHttpResult ──────────────────────────────────────────────
 
     [Fact]
-    public void ToHttpResult_success_returns_200_with_envelope()
+    public void ToHttpResult_success_returns_200_with_the_result_itself()
     {
         var result = AppResult<string>.Success("hello").ToHttpResult(CreateHttpContext(), "corr-1");
 
-        var json = result.Should().BeOfType<JsonHttpResult<Envelope<string>>>().Which;
-        json.StatusCode.Should().Be(200);
-        json.Value!.Success.Should().BeTrue();
-        json.Value.Result.Should().Be("hello");
-        json.Value.Errors.Should().BeEmpty();
-        json.Value.CorrelationId.Should().Be("corr-1");
-        json.Value.Timestamp.Should().Be(FixedTimeProvider.Default);
+        result.Should().BeOfType<Ok<string>>().Which.Value.Should().Be("hello");
     }
 
     [Fact]
-    public void ToHttpResult_unit_success_returns_200_with_null_result()
+    public void ToHttpResult_success_without_a_value_returns_204()
     {
         var result = AppResult.Ok.ToHttpResult(CreateHttpContext());
 
+        result.Should().BeOfType<NoContent>();
+    }
+
+    [Fact]
+    public void ToHttpResult_failure_without_a_value_is_the_envelope()
+    {
+        var result = AppResult.Failure(NotFound).ToHttpResult(CreateHttpContext(), "corr-3");
+
         var json = result.Should().BeOfType<JsonHttpResult<Envelope<object?>>>().Which;
-        json.StatusCode.Should().Be(200);
-        json.Value!.Success.Should().BeTrue();
-        json.Value.Result.Should().BeNull();
+        json.StatusCode.Should().Be(404);
+        json.Value!.CorrelationId.Should().Be("corr-3");
+        json.Value.Timestamp.Should().Be(FixedTimeProvider.Default);
     }
 
     [Fact]
@@ -57,7 +59,7 @@ public class ResultMappingTests
     {
         var result = AppResult<string>.Failure(NotFound).ToHttpResult(CreateHttpContext());
 
-        // failures travel as Envelope<object?> (result: null for every T); Envelope<T> stays the declared 200 type
+        // failures travel as Envelope<object?> (result: null for every T)
         var json = result.Should().BeOfType<JsonHttpResult<Envelope<object?>>>().Which;
         json.StatusCode.Should().Be(404);
         json.Value!.Success.Should().BeFalse();
@@ -94,28 +96,24 @@ public class ResultMappingTests
 
         var result = await pending.ToHttpResultAsync(CreateHttpContext());
 
-        result.Should().BeOfType<JsonHttpResult<Envelope<int>>>().Which.Value!.Result.Should().Be(42);
+        result.Should().BeOfType<Ok<int>>().Which.Value.Should().Be(42);
     }
 
     // ── MVC: ToActionResult ────────────────────────────────────────────────────
 
     [Fact]
-    public void ToActionResult_success_returns_envelope_value()
+    public void ToActionResult_success_returns_200_with_the_result_itself()
     {
         var actionResult = AppResult<string>.Success("hello").ToActionResult(CreateController());
 
-        actionResult.Value.Should().NotBeNull();
-        actionResult.Value!.Success.Should().BeTrue();
-        actionResult.Value.Result.Should().Be("hello");
+        var ok = actionResult.Result.Should().BeOfType<OkObjectResult>().Which;
+        ok.Value.Should().Be("hello");
     }
 
     [Fact]
-    public void ToActionResult_unit_success_returns_envelope_with_null_result()
+    public void ToActionResult_success_without_a_value_returns_204()
     {
-        var actionResult = AppResult.Ok.ToActionResult(CreateController());
-
-        actionResult.Value!.Success.Should().BeTrue();
-        actionResult.Value.Result.Should().BeNull();
+        AppResult.Ok.ToActionResult(CreateController()).Should().BeOfType<NoContentResult>();
     }
 
     [Fact]
@@ -138,6 +136,6 @@ public class ResultMappingTests
 
         var actionResult = await pending.ToActionResultAsync(CreateController());
 
-        actionResult.Value!.Result.Should().Be(7);
+        actionResult.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().Be(7);
     }
 }
