@@ -1,0 +1,52 @@
+src/Koto.Testing/Fakes/InMemoryUnitOfWork.cs
+  s_b27edd84b01547::t_bc035d52484d4f 105-106
+  s_b27edd84b01547::t_2ecda68bac06b2 11,15-35,39-52,56-57,87-89,92,94-104,107-126,129,136-138,140,144-145,149-151,156-164,169-182,185-190,192-193,195-200
+samples/Shop/Shop.Api/Infrastructure/InMemoryStorage.cs
+  s_b27edd84b01547::t_25e4905e4ace07 1-3,11-15,17,19-20,22,24-69,71-75,80-82,85-88
+  s_b27edd84b01547::t_02fd3b2d05ee25 21,23,70,77,83
+  s_b27edd84b01547::t_ac6fd00aef3c2d 84
+tests/Koto.Testing.Tests/DomainMapBehaviourTests.cs
+  s_b27edd84b01547::t_cff6f79d41290c 159
+samples/Shop/docs/domain-map.md
+  s_b27edd84b01547::t_8ad3b1915ec952 5,78,91,106
+src/Koto.Testing/Fakes/ObjectGraph.cs
+  s_b27edd84b01547::t_e53fe55cadcf8d 1-106
+src/Koto.Testing/README.md
+  s_b27edd84b01547::t_1b1a96f3355b08 24,174-177,206
+  s_b27edd84b01547::t_22c2ca0f0650ee 227
+  s_b27edd84b01547::t_0da2dd6f9ed3bf 228-233
+tests/Koto.Testing.Tests/InMemoryPersistenceTests.cs
+  s_b27edd84b01547::t_b1d2614c8d5223 1,11-13,23-24,27-28,37-38,64-67,137-279
+tests/Fixtures/Meetups/Application/Answers.cs
+  s_b27edd84b01547::t_cff6f79d41290c 63
+samples/Shop/Shop.Application/Orders/PlaceOrder.cs
+  s_b27edd84b01547::t_775471ab52131f 16,22
+samples/Shop.Behaviour.Tests/ShipsWithoutTestPackages.cs
+  s_b27edd84b01547::t_775471ab52131f 1-13
+samples/Shop/Shop.Application/Customers/RegisterCustomer.cs
+  s_b27edd84b01547::t_775471ab52131f 17-18,20-21,23,26-27
+samples/Shop/Shop.Tests/ShopScenarioTests.cs
+  s_b27edd84b01547::t_820b24ffcd6277 72,75
+README.md
+  s_b27edd84b01547::t_85b1ce788d2b30 412-414,418,420-421
+samples/Shop/Shop.Api/Program.cs
+  s_b27edd84b01547::t_02fd3b2d05ee25 20,22-24
+src/Koto.Testing/Inspection/Behavior.cs
+  s_b27edd84b01547::t_820b24ffcd6277 317-318,328,330-331,366-367
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "7f1ac70fce7a0f9fac751a32441297b69d1ac72c",
+  "prompts": {},
+  "sessions": {
+    "s_b27edd84b01547": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3b5f51ec-b482-4fde-b502-81fb6d8e7fb1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
