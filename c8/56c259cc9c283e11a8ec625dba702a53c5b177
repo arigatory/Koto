@@ -1,0 +1,87 @@
+src/Koto.Scheduling/README.md
+  s_46a87581d06ae5::t_714d99f8eb5bee 96
+docs/review-fixes/r3-map-testing.md
+  s_46a87581d06ae5::t_714d99f8eb5bee 1-160
+samples/Shop/Shop.Api/Endpoints/FindOrdersEndpoint.cs
+  s_46a87581d06ae5::t_714d99f8eb5bee 1-15
+src/Koto.Testing/README.md
+  s_46a87581d06ae5::t_714d99f8eb5bee 141-144,150-153,216-226
+  s_46a87581d06ae5::t_42734b1da23e51 227-230
+samples/Shop/Shop.Api/Infrastructure/InMemoryStorage.cs
+  s_46a87581d06ae5::t_714d99f8eb5bee 133-139
+src/Koto.Testing/build/Koto.Testing.props
+  s_46a87581d06ae5::t_714d99f8eb5bee 1-7
+src/Koto.Testing/Catalog/DomainMap.cs
+  s_46a87581d06ae5::t_714d99f8eb5bee 8,52,55,187-204,216-234,237-239,242,254-256,312,339-346,348-368,370,510
+  s_46a87581d06ae5::t_72234d194dba47 511
+tests/Koto.Scheduling.Tests/RegistrationTests.cs
+  s_46a87581d06ae5::t_714d99f8eb5bee 88-106
+samples/Shop/Shop.Tests/FindOrdersTests.cs
+  s_46a87581d06ae5::t_714d99f8eb5bee 1-31
+tests/Koto.Testing.Tests/InMemoryPersistenceTests.cs
+  s_46a87581d06ae5::t_714d99f8eb5bee 71,124,142-172
+  s_46a87581d06ae5::t_2abfae52743f13 173-174
+samples/Shop/Shop.Application/Orders/FindOrders.cs
+  s_46a87581d06ae5::t_714d99f8eb5bee 1-38
+samples/Shop.Behaviour.Tests/ShopBehaviour.cs
+  s_46a87581d06ae5::t_714d99f8eb5bee 287-321
+tests/Koto.Testing.Tests/Koto.Testing.Tests.csproj
+  s_46a87581d06ae5::t_714d99f8eb5bee 30
+samples/Shop.WithoutKoto/Infrastructure/InMemoryStorage.cs
+  s_46a87581d06ae5::t_714d99f8eb5bee 26-28
+tests/Fixtures/Points/Application.cs
+  s_46a87581d06ae5::t_714d99f8eb5bee 1-65
+src/Koto.Testing/Koto.Testing.csproj
+  s_46a87581d06ae5::t_714d99f8eb5bee 13
+tests/Koto.Testing.Tests/DomainMapReactionsTests.cs
+  s_46a87581d06ae5::t_714d99f8eb5bee 1-101
+samples/Shop.WithoutKoto/Domain/ShopException.cs
+  s_46a87581d06ae5::t_714d99f8eb5bee 84-87
+src/Koto.Testing/Fakes/InMemoryUnitOfWork.cs
+  s_46a87581d06ae5::t_714d99f8eb5bee 182-184,186-187,190-191,194,218,220-224,240-248
+samples/Shop.WithoutKoto/Program.cs
+  s_46a87581d06ae5::t_714d99f8eb5bee 30-32
+samples/Shop/Shop.Tests/ShopScenarioTests.cs
+  s_46a87581d06ae5::t_f8acd3fe235f5a 97
+  s_46a87581d06ae5::t_714d99f8eb5bee 98-123,129,131,133-137,139,141,143
+samples/Shop/docs/domain-map.md
+  s_46a87581d06ae5::t_714d99f8eb5bee 121-129
+samples/Shop/Shop.Application/Orders/GetOrder.cs
+  s_46a87581d06ae5::t_714d99f8eb5bee 13-21,32
+tests/Fixtures/Points/Points.csproj
+  s_46a87581d06ae5::t_714d99f8eb5bee 1-16
+samples/Shop/Shop.Application/Orders/IOrderRepository.cs
+  s_46a87581d06ae5::t_714d99f8eb5bee 6-10
+samples/Shop/Shop.Api/Program.cs
+  s_46a87581d06ae5::t_714d99f8eb5bee 20-23
+README.md
+  s_46a87581d06ae5::t_714d99f8eb5bee 413-415,419,421-427
+src/Koto.Scheduling/ServiceCollectionExtensions.cs
+  s_46a87581d06ae5::t_714d99f8eb5bee 73,90-91
+samples/Shop/Shop.Tests/CancelOrderTests.cs
+  s_46a87581d06ae5::t_714d99f8eb5bee 2,16,18-19
+tests/Fixtures/Points/Domain.cs
+  s_46a87581d06ae5::t_714d99f8eb5bee 1-104
+samples/Shop.WithoutKoto/Application/ShopService.cs
+  s_46a87581d06ae5::t_714d99f8eb5bee 18-21,107-124,126-132
+src/Koto.Testing/Inspection/Behavior.cs
+  s_46a87581d06ae5::t_714d99f8eb5bee 21,29-38,51-52,62-69,74,78-80,103,123-126,130,133-139,222-224,242,244,246-277,365,464
+Koto.slnx
+  s_46a87581d06ae5::t_714d99f8eb5bee 33
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c856c259cc9c283e11a8ec625dba702a53c5b177",
+  "prompts": {},
+  "sessions": {
+    "s_46a87581d06ae5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3c657f20-bdf6-4c70-af6b-2a89ab58b204",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
