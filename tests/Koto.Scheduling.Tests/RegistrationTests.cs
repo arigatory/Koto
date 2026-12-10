@@ -85,3 +85,22 @@ internal static class TestHost
         })
         .Build();
 }
+
+public sealed class InstanceIdTests
+{
+    // Quartz's AUTO id is the host name plus the clock's ticks: two schedulers started together in one process
+    // (two hosts of one test) got the same id, and the cluster took them for one node.
+    [Fact]
+    public void Two_clustered_schedulers_of_one_process_get_their_own_instance_ids()
+    {
+        var ids = Enumerable.Range(0, 2).Select(_ =>
+        {
+            var services = new ServiceCollection();
+            services.AddKotoScheduling(s => s.UseJobStore("Host=localhost;Database=quartz"));
+            using var provider = services.BuildServiceProvider();
+            return provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<QuartzOptions>>().Value["quartz.scheduler.instanceId"];
+        }).ToArray();
+
+        ids.Should().OnlyHaveUniqueItems().And.NotContain("AUTO").And.AllSatisfy(id => id.Should().StartWith(Environment.MachineName));
+    }
+}

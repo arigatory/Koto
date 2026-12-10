@@ -93,7 +93,7 @@ Without a job store every replica runs every job. Call `.UseJobStore(connectionS
 Quartz to the clustered PostgreSQL job store: each firing runs on one replica only, no additional
 distributed lock needed.
 
-- Job data is serialized with System.Text.Json; each replica gets its own instance id (`AUTO`).
+- Job data is serialized with System.Text.Json; each scheduler gets its own instance id (host name plus a random part), even two in one process.
 - The Quartz tables (`qrtz_*`) are created on start if they do not exist (`IF NOT EXISTS`, under an
   advisory lock, so replicas starting together do not race). The script is Quartz.NET's
   [tables_postgres.sql](https://github.com/quartznet/quartznet/blob/v3.18.1/database/tables/tables_postgres.sql).

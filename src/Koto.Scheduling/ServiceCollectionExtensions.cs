@@ -70,7 +70,7 @@ public sealed class KotoSchedulingBuilder
     /// <summary>
     /// Switches Quartz to the clustered PostgreSQL job store, required when the service runs on several
     /// replicas: each firing runs on one replica only. Job data is serialized with System.Text.Json, each
-    /// replica gets its own scheduler instance id (<c>AUTO</c>), and the Quartz tables (<c>qrtz_*</c>) are
+    /// scheduler gets its own instance id (the host name and a random part), and the Quartz tables (<c>qrtz_*</c>) are
     /// created on start if they do not exist.
     /// </summary>
     /// <param name="connectionString">PostgreSQL connection string for the Quartz tables.</param>
@@ -87,7 +87,8 @@ public sealed class KotoSchedulingBuilder
 
         _services.AddQuartz(quartz =>
         {
-            quartz.SchedulerId = "AUTO";
+            // Not AUTO: that is the host name plus the clock's ticks, the same for two schedulers started together.
+            quartz.SchedulerId = $"{Environment.MachineName}-{Guid.NewGuid():N}";
             quartz.UsePersistentStore(store =>
             {
                 store.UsePostgres(connectionString);
