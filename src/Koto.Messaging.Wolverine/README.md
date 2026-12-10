@@ -9,7 +9,8 @@ Wolverine + Kafka implementation of Koto messaging abstractions.
 | `UseKotoKafka` / `PublishIntegrationEvents` / `ListenToIntegrationEvent<T>` | Convention bootstrap: transport, partitions, consumer group, routing by `Topic`, correlation, retry policy |
 | `WolverineIntegrationEventPublisher` | `IIntegrationEventPublisher` → the outbox of the current unit of work: sent with the commit, dropped by a rollback |
 | `DomainEventTranslator<TDomainEvent, TIntegrationEvent>` | Domain event → integration event, with an event id derived from the domain event (a rerun publishes an equal event) |
-| `UseKotoInProcessMessaging` | In-process handlers: discovery, durable local queues, correlation, the Koto retry policy |
+| `DomainEventHandler<TEvent>` | A rule over two aggregates: the event → a command through the dispatcher, handled once per `(handler, EventId)`, a refusal → a compensating command |
+| `UseKotoInProcessMessaging` | In-process handlers: discovery, durable local queues, correlation, the Koto retry policy, value objects in events, startup checks |
 | `WolverineIntegrationCommandDispatcher` | `IIntegrationCommandDispatcher` → fire-and-forget + request/reply |
 | `IntegrationEventConsumerBase<TEvent>` | Idempotent consumer base: claim per `(consumer, EventId)`, correlation from the envelope, DLQ via re-throw |
 | `IntegrationCommandConsumerBase<TCommand>` | Command consumer base: correlation from the envelope, logging |
@@ -84,6 +85,49 @@ builder.Host.UseWolverine(opts =>
     opts.UseKotoInProcessMessaging(typeof(PointsTransferredTranslator).Assembly);
 });
 ```
+
+Besides that, `UseKotoInProcessMessaging`:
+
+- lets a Wolverine handler take `ICqrsDispatcher` and `IIntegrationEventPublisher` (Wolverine 6 refuses service location
+  by default, and the handler failed on its first message);
+- configures Wolverine's JSON so that a domain event carrying a value object with a private constructor and a factory
+  comes back from the durable queue (after a restart, for a delayed retry) instead of going to the dead letter queue.
+  Check the whole domain with one test: `DomainEvents.ShouldSurviveTheQueue(typeof(Account).Assembly)` (`Koto.Testing`).
+  Replacing the serializer (`UseSystemTextJsonForSerialization` after this call) switches that off;
+- once the host has started, stops it when a handler of a domain event takes a repository, `IUnitOfWork` or a
+  `DbContext` and commits nothing (no `AutoApplyTransactions()`, no `[Transactional]`, no `CommitAsync`): such a handler
+  lost its change without a word.
+
+## A rule over two aggregates
+
+Aggregate A changes and raises an event; aggregate B changes in reaction, in its own transaction. Write the reaction as a
+`DomainEventHandler<TEvent>`: which command follows, and which command undoes A's change when B refuses.
+
+```csharp
+public sealed class CreditTheRecipient : DomainEventHandler<PointsSent>
+{
+    protected override ICommand Then(PointsSent sent) =>
+        new ReceivePoints(sent.TransferId, sent.To, sent.Points);
+
+    protected override ICommand? IfRefused(PointsSent sent, IReadOnlyList<EnrichedError> errors) =>
+        new ReturnPoints(sent.TransferId, sent.From, sent.Points);
+}
+```
+
+No constructor, no naming convention: Wolverine finds the class in the assemblies given to `UseKotoInProcessMessaging`.
+For each event the base class
+
+1. claims `(handler, EventId)` in `IProcessedMessageStore` — the store consumers use: a copy the handler has already
+   handled (a restart, a node that died before acknowledging) is skipped, a parallel copy is retried later;
+2. sends `Then(...)` through `ICqrsDispatcher`: validation, the unit of work, the commit, the repeat after a write conflict;
+3. when the command is refused, sends `IfRefused(...)` — the compensation — through the same pipeline;
+4. completes the claim. A refusal without a compensation, a refused compensation and a command that kept losing write
+   conflicts throw `DomainEventRefusedException`: Wolverine retries the event and moves it to the dead letter queue after
+   the last attempt.
+
+The commands are ordinary commands of the application layer; B's command needs no idempotency of its own. One window
+stays: a process that dies after the command's commit and before the claim is completed leaves a claim that expires
+(`IdempotencyClaimTimeout`), and the event is handled again — the same at-least-once window as consumers have.
 
 ## What goes on the wire
 
