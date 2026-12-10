@@ -1,0 +1,33 @@
+adr/ADR-040-domain-events-in-the-command-transaction.md
+  s_9ae39fcc5ce5a9::t_d018eab8c07f8f 1-304
+adr/ADR-042-one-road.md
+  s_9ae39fcc5ce5a9::t_f7b6508b03226d 1-150
+adr/ADR-011-domain-vs-integration-events.md
+  s_9ae39fcc5ce5a9::t_025100ec33f51a 3,6-10
+adr/ADR-022-domain-events-outside-handlers.md
+  s_9ae39fcc5ce5a9::t_451cb89b308090 3-7
+adr/ADR-030-outbox-and-event-sourcing-guarantees.md
+  s_9ae39fcc5ce5a9::t_e5d6642699a183 3,13-19
+adr/ADR-035-command-transaction-and-repeat-in-scope.md
+  s_9ae39fcc5ce5a9::t_88f525be96e052 8-11
+adr/ADR-036-domain-event-road.md
+  s_9ae39fcc5ce5a9::t_7990825d22bd7f 3,7-10
+adr/ADR-037-consumer-completion-in-the-work-transaction.md
+  s_9ae39fcc5ce5a9::t_34cc82b2cf1af7 3,7-11
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e89707ee3310b7baeb6429e14f4054fac2f7c191",
+  "prompts": {},
+  "sessions": {
+    "s_9ae39fcc5ce5a9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fd2e0362-378e-4f8d-a0ea-48b287c29fc4",
+        "model": "unknown"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
