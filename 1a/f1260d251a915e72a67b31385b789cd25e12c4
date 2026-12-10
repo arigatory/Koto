@@ -1,0 +1,32 @@
+tests/Koto.Application.Tests/Observability/RetryTelemetryTests.cs
+  s_8da02e34026409::t_34336b4b1cd1fd 1-132
+src/Koto.Application/Pipeline/RetryTelemetry.cs
+  s_8da02e34026409::t_1878cb25b3f865 1-48
+src/Koto.Application/Observability/KotoDiagnostics.cs
+  s_8da02e34026409::t_babad4027b80ca 15-17
+src/Koto.Application/Pipeline/TransactionBehavior.cs
+  s_8da02e34026409::t_422576a3c8dbc5 1,5-6,14-16,19-23,35-39,51,56-60,64,80-81,86-88,92-96,98,100,106-107,207,230,232-238
+src/Koto.Application/README.md
+  s_8da02e34026409::t_ff90ffebbf893a 167-168,172-177,179-184,206
+tests/Koto.Application.Tests/NonTransactionalCommandTests.cs
+  s_8da02e34026409::t_729cc90afa5c54 17,29,44
+tests/Koto.Application.Tests/TransactionConflictTests.cs
+  s_8da02e34026409::t_babad4027b80ca 11-12,132,141,153,182,245-247
+  s_8da02e34026409::t_34336b4b1cd1fd 6,95-96,108-109,119,248-327
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1af1260d251a915e72a67b31385b789cd25e12c4",
+  "prompts": {},
+  "sessions": {
+    "s_8da02e34026409": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "430b6f61-b231-4306-a537-3240fbc8539c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
