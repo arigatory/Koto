@@ -33,6 +33,13 @@ public abstract class KotoDbContext : DbContext
     /// </summary>
     internal void DomainEventsTaken() => _domainEventsTaken = true;
 
+    /// <summary>
+    /// Integration events handed over by <c>IIntegrationEventPublisher</c> during the current unit of work. They live on the
+    /// context (one per scope) so that whoever commits it — <see cref="EfCoreUnitOfWork{TContext}"/> or Wolverine's
+    /// transaction through <see cref="Consistency.KotoDomainEventScraper"/> — sends them with the commit.
+    /// </summary>
+    internal List<Koto.Application.IIntegrationEvent> PendingIntegrationEvents { get; } = [];
+
     /// <summary>Whether the unit of work has taken the pending events for the save in progress.</summary>
     internal bool DomainEventsAreTaken => _domainEventsTaken;
 
@@ -87,7 +94,8 @@ public abstract class KotoDbContext : DbContext
                 throw new InvalidOperationException(
                     $"Koto: the tracked aggregates hold domain events ({string.Join(", ", events)}) that nobody has published, and " +
                     "SaveChanges would lose them. Commit through IUnitOfWork.CommitAsync() (the command pipeline does it for you): " +
-                    "it saves and publishes them through the outbox in one transaction.");
+                    "it saves and publishes them through the outbox in one transaction. A hand-written unit of work publishes " +
+                    "the events itself and calls ClearDomainEvents() on each aggregate before saving.");
             }
 
             holders = [];

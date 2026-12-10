@@ -145,6 +145,26 @@ public static class ShipParcelInTransactionMessageHandler
     }
 }
 
+/// <summary>
+/// A Wolverine handler whose transaction Wolverine commits: it announces an integration event through the port and never
+/// calls <see cref="IUnitOfWork.CommitAsync"/> (the review's docs-integrator found such an event was lost silently).
+/// </summary>
+public sealed record AnnounceParcelInTransactionMessage(string Label);
+
+public static class AnnounceParcelInTransactionMessageHandler
+{
+    [global::Wolverine.Attributes.Transactional(typeof(ParcelDb))]
+    public static async Task Handle(
+        AnnounceParcelInTransactionMessage message,
+        IRepository<Parcel, ParcelId> parcels,
+        IIntegrationEventPublisher publisher,
+        CancellationToken ct)
+    {
+        parcels.Add(Parcel.Ship(message.Label));
+        await publisher.PublishAsync(new ParcelAnnounced { Label = message.Label, OccurredAt = DateTimeOffset.UnixEpoch }, ct);
+    }
+}
+
 /// <summary>A Wolverine handler that announces an integration event through the port and commits.</summary>
 public sealed record AnnounceParcelMessage(string Label);
 

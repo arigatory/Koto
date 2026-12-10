@@ -36,7 +36,7 @@
 
 ## Расхождения
 
-1. **Интеграционное событие из хендлера под `AutoApplyTransactions()` пропадает молча.** `WolverineIntegrationEventPublisher`
+1. **[Исправлено интегратором: очередь на `KotoDbContext`, её забирает и скрейпер Koto; тест в `ExactlyOnceDeliveryTests`.]** **Интеграционное событие из хендлера под `AutoApplyTransactions()` пропадает молча.** `WolverineIntegrationEventPublisher`
    кладёт событие в `EfCoreUnitOfWork` scope (`IIntegrationEventOutbox.Enqueue`), а Wolverine коммитит транзакцию сам и
    `IUnitOfWork.CommitAsync` не вызывает; `KotoDomainEventScraper` забирает только доменные события. Исключения нет,
    стартовой проверки нет. Документация (ADR-030 §6, README EFCore, скилл) велит возвращать событие каскадом. Предложение

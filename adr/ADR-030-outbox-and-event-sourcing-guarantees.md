@@ -227,9 +227,9 @@ Wolverine собран) проверяет:
 **Чем доказано.** `WolverineHostTests.A_wolverine_handler_under_AutoApplyTransactions_saves_the_aggregate_and_publishes_its_event`
 (хост с `AutoApplyTransactions()` без строки скрейпинга), `ExactlyOnceDeliveryTests` (одна доставка на каждом пути).
 
-**Ограничение.** Интеграционное событие, отданное `IIntegrationEventPublisher` в таком хендлере, ждёт
-`IUnitOfWork.CommitAsync` (§3.2), а Wolverine его не вызывает: событие пропадает вместе со scope. Хендлер под транзакцией
-Wolverine возвращает интеграционное событие каскадным сообщением (оно идёт через тот же outbox) или коммитит через
-`IUnitOfWork`. Стартовой или рантайм-проверки этого случая нет — кандидат на следующий релиз
-(`docs/review-fixes/docs-integrator.md`, «Расхождения»).
+**Интеграционные события в таком хендлере.** Очередь `IIntegrationEventPublisher` живёт на `KotoDbContext` scope (одна на
+единицу работы), поэтому её отправляет тот, кто коммитит: `EfCoreUnitOfWork.CommitAsync` или скрейпер Koto при коммите
+Wolverine. Событие уходит вместе с коммитом и отбрасывается откатом на обоих путях. Доказано
+`ExactlyOnceDeliveryTests.An_integration_event_published_in_a_handler_that_wolverine_commits_leaves_once_with_the_commit`
+(этот случай нашёл docs-integrator: до исправления событие пропадало молча).
 

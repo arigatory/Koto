@@ -42,7 +42,6 @@ public class EfCoreUnitOfWork<TContext> : IUnitOfWork, IIntegrationEventOutbox
 {
     private readonly TContext _context;
     private readonly IDbContextOutbox? _outbox;
-    private readonly List<IIntegrationEvent> _integrationEvents = [];
     private bool _open;
 
     /// <summary>Initializes the unit of work.</summary>
@@ -75,7 +74,7 @@ public class EfCoreUnitOfWork<TContext> : IUnitOfWork, IIntegrationEventOutbox
     public void Enqueue(IIntegrationEvent integrationEvent)
     {
         ArgumentNullException.ThrowIfNull(integrationEvent);
-        _integrationEvents.Add(integrationEvent);
+        _context.PendingIntegrationEvents.Add(integrationEvent);
     }
 
     /// <inheritdoc/>
@@ -117,7 +116,7 @@ public class EfCoreUnitOfWork<TContext> : IUnitOfWork, IIntegrationEventOutbox
             .Where(e => !NotPublished(e.GetType()))
             .ToList();
 
-        if (domainEvents.Count == 0 && _integrationEvents.Count == 0)
+        if (domainEvents.Count == 0 && _context.PendingIntegrationEvents.Count == 0)
         {
             // Whatever events remain are [NotPublished]: nobody reacts to them, so the save may clear them.
             _context.DomainEventsTaken();
@@ -127,8 +126,8 @@ public class EfCoreUnitOfWork<TContext> : IUnitOfWork, IIntegrationEventOutbox
 
         var outbox = _outbox
             ?? throw new InvalidOperationException(
-                $"{domainEvents.Count + _integrationEvents.Count} event(s) " +
-                $"({string.Join(", ", domainEvents.Cast<object>().Concat(_integrationEvents).Select(e => e.GetType().Name).Distinct())}) " +
+                $"{domainEvents.Count + _context.PendingIntegrationEvents.Count} event(s) " +
+                $"({string.Join(", ", domainEvents.Cast<object>().Concat(_context.PendingIntegrationEvents).Select(e => e.GetType().Name).Distinct())}) " +
                 "are waiting for this commit, but no Wolverine outbox (IDbContextOutbox) is registered, so they would be lost. " +
                 "Configure Wolverine with the EF Core outbox (UseWolverine + UseKotoDurableOutbox / AddKotoEFCore) " +
                 "or register your own IUnitOfWork that dispatches domain events.");
@@ -136,9 +135,9 @@ public class EfCoreUnitOfWork<TContext> : IUnitOfWork, IIntegrationEventOutbox
         outbox.Enroll(_context);
         foreach (var domainEvent in domainEvents)
             await outbox.PublishAsync(domainEvent).ConfigureAwait(false);
-        foreach (var integrationEvent in _integrationEvents)
+        foreach (var integrationEvent in _context.PendingIntegrationEvents)
             await outbox.PublishAsync(integrationEvent).ConfigureAwait(false);
-        _integrationEvents.Clear();
+        _context.PendingIntegrationEvents.Clear();
 
         // Message envelopes and entity changes are saved in one transaction, then the messages are sent.
         _context.DomainEventsTaken();
@@ -150,7 +149,7 @@ public class EfCoreUnitOfWork<TContext> : IUnitOfWork, IIntegrationEventOutbox
     {
         // Nothing reached the database: forgetting the tracked changes and the queued integration events is the
         // rollback. Without it a later commit in the same scope would save what the failed command left behind.
-        _integrationEvents.Clear();
+        _context.PendingIntegrationEvents.Clear();
         _context.ChangeTracker.Clear();
         _open = false;
         return Task.CompletedTask;
