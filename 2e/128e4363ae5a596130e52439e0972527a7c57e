@@ -1,0 +1,86 @@
+tests/Koto.Api.FastEndpoints.Tests/StrictBindingEndpointTests.cs
+  s_5805063040dce2::t_f2a99b07fc0b6c 91-101,107-116,319-402,404-406,409
+  s_5805063040dce2::t_b7843cf6f47dfa 102-106,403,407-408
+  s_5805063040dce2::t_c8c57ec67ca3c7 188,215,236,263,276,293-294
+tests/Koto.Testing.Tests/ResultShapesTests.cs
+  s_5805063040dce2::t_1694cd89d52445 1-31
+src/Koto.Api.FastEndpoints/Endpoints/CommandEndpoint.cs
+  s_5805063040dce2::t_066248e9938cc8 7-8,13,22-23,28-29
+tests/Koto.Api.FastEndpoints.Tests/VerticalSliceTests.cs
+  s_5805063040dce2::t_74f844cb95df64 63
+src/Koto.Api.FastEndpoints/Endpoints/MappedQueryEndpoint.cs
+  s_5805063040dce2::t_066248e9938cc8 11,15-16
+src/Koto.Api.FastEndpoints/RequiredWithoutBody.cs
+  s_5805063040dce2::t_0d779f7317718c 1-59,62-64,66-68,70-72,74-81
+  s_5805063040dce2::t_b7843cf6f47dfa 60-61,65,69,73
+tests/Koto.Api.AspNetCore.Tests/HttpAnswersTests.cs
+  s_5805063040dce2::t_2c57e36a9bec61 1-125
+src/Koto.Application/Envelope/Envelope.cs
+  s_5805063040dce2::t_fe95289f6515f4 6-10,34,43
+docs/review-fixes/r3-api-answers.md
+  s_5805063040dce2::t_ee109a96540af1 1-199,203-242
+  s_5805063040dce2::t_9d9667d1f68e6c 200-202
+tests/Koto.Api.AspNetCore.Tests/ResultMappingTests.cs
+  s_5805063040dce2::t_4a2b8282a8ea0d 31,35,39,43-50,52-54,62,99,105,109-110,114,116,139
+tests/Koto.Infrastructure.Http.Tests/KotoServerAnswersTests.cs
+  s_5805063040dce2::t_5297fe7dbe530b 1-118
+src/Koto.Api.AspNetCore/KotoJson.cs
+  s_5805063040dce2::t_0d779f7317718c 13-14,97-98,109-115,138-151
+tests/Koto.Api.AspNetCore.Tests/StrictBindingTests.cs
+  s_5805063040dce2::t_2c57e36a9bec61 232-243
+src/Koto.Api.AspNetCore/Results/ResultActionResultExtensions.cs
+  s_5805063040dce2::t_f7cf35508c69ea 8-10,14-15,20-21,24-25,30-31,35,44,51-53
+tests/Koto.Api.FastEndpoints.Tests/HttpAnswersTests.cs
+  s_5805063040dce2::t_39233a2fab36f1 398
+  s_5805063040dce2::t_1c3470cf9fa38d 1-9,11-90,92-99,102-123,126-397,399-413
+  s_5805063040dce2::t_095cd44b2fb160 10,91,100-101,124-125
+src/Koto.Api.AspNetCore/KotoModelState.cs
+  s_5805063040dce2::t_1c17652b2a6e52 51
+tests/Koto.Api.FastEndpoints.Tests/EnvelopeEndpointTests.cs
+  s_5805063040dce2::t_74f844cb95df64 157,168,172,182,196
+src/Koto.Api.AspNetCore/KotoStatusCodeResponse.cs
+  s_5805063040dce2::t_002d7ab4f37e41 1-58
+samples/Shop/Shop.Api/Endpoints/Endpoints.cs
+  s_5805063040dce2::t_fe95289f6515f4 7-8
+src/Koto.Testing/Architecture/ResultShapes.cs
+  s_5805063040dce2::t_1694cd89d52445 1-70
+adr/ADR-041-http-success-without-envelope.md
+  s_5805063040dce2::t_ad332df232cd8f 1-208,211-217,226-237,244-246
+  s_5805063040dce2::t_46d0775f47d5c8 209-210,218-225,238-243
+src/Koto.Api.FastEndpoints/Endpoints/QueryEndpoint.cs
+  s_5805063040dce2::t_066248e9938cc8 7-8,13-14
+src/Koto.Api.FastEndpoints/Endpoints/MappedCommandEndpoint.cs
+  s_5805063040dce2::t_066248e9938cc8 11,15-16,32,36
+src/Koto.Api.AspNetCore/KotoExceptionResponse.cs
+  s_5805063040dce2::t_483357a5a2427d 85-94,100
+src/Koto.Api.FastEndpoints/Endpoints/EndpointResultExtensions.cs
+  s_5805063040dce2::t_066248e9938cc8 9-11,15,19-23,26,31,33-40
+src/Koto.Api.FastEndpoints/KotoFastEndpointsConfig.cs
+  s_5805063040dce2::t_0d779f7317718c 111,129,139-143,150,210-211,272-273,289-290,292
+  s_5805063040dce2::t_e3b571519dc3fb 291
+  s_5805063040dce2::t_2efec2cf63c733 212,217,220,226-227,229,231
+  s_5805063040dce2::t_d25f29abe79f0c 4,203-205,213-216,218-219,221-225,228,230,232-235
+adr/ADR-026-error-model-and-envelope.md
+  s_5805063040dce2::t_46d0775f47d5c8 5-6,78-79
+  s_5805063040dce2::t_e1b32c3607f302 80
+src/Koto.Api.AspNetCore/Results/ResultHttpResultExtensions.cs
+  s_5805063040dce2::t_f7cf35508c69ea 8-11,15,21-22,25,30-32,35-37,71,79
+tests/Koto.Infrastructure.Http.Tests/Koto.Infrastructure.Http.Tests.csproj
+  s_5805063040dce2::t_5297fe7dbe530b 13
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "2e128e4363ae5a596130e52439e0972527a7c57e",
+  "prompts": {},
+  "sessions": {
+    "s_5805063040dce2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "53946992-7654-45c6-860e-393cde79ee37",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
