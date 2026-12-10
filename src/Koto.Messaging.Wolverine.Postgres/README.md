@@ -4,7 +4,7 @@ Durable PostgreSQL-backed `IProcessedMessageStore` for [Koto.Messaging.Wolverine
 
 ## Why
 
-`IntegrationEventConsumerBase<TEvent>` deduplicates events via `IProcessedMessageStore`. The default in-memory store loses its state on restart — with Kafka's at-least-once delivery that means real duplicate processing in production. This package stores the claims of `(consumer, message id)` in PostgreSQL instead, and joins the consumer's own transaction when Wolverine holds one; outside the `Development` environment a service with consumers does not start without a durable store.
+`IntegrationEventConsumerBase<TEvent>` deduplicates events via `IProcessedMessageStore`. The default in-memory store loses its state on restart — with Kafka's at-least-once delivery that means real duplicate processing in production. This package stores the claims of `(consumer, message id)` in PostgreSQL instead, and marks an event consumed in the transaction of the consumer's command; outside the `Development` environment a service with consumers does not start without a durable store.
 
 ## Usage
 
@@ -51,18 +51,15 @@ CREATE INDEX IF NOT EXISTS ix_consumed_messages_claimed_at
 ## Semantics
 
 The key is `(consumer, message_id)`: two consumers of one event in one service are independent. A claim is one
-`INSERT … ON CONFLICT … RETURNING`: of parallel copies on any number of replicas exactly one runs `ConsumeAsync`, the
-others wait for it and are skipped. A failed `ConsumeAsync` releases the claim, so the retry runs again.
+`INSERT … ON CONFLICT … RETURNING`: of parallel copies on any number of replicas exactly one sends its command, the
+others wait for it and are skipped. An exception releases the claim, so the retry runs again.
 
-**Exactly once with the work** when Wolverine holds an EF Core transaction around the consumer
-(`opts.Policies.AutoApplyTransactions()` or `[Transactional]`) on the database of this store: the mark "processed" is an
-`UPDATE` in that transaction. The work and the mark commit together; if the commit fails, both roll back and Wolverine's
-retry processes the event again.
-
-**At least once** otherwise (the consumer commits through `ICqrsDispatcher`, works with Marten, calls another service,
-or its database is another one): the mark is written after `ConsumeAsync`. A crash in between leaves a claim that
-expires after `IdempotencyClaimTimeout`, and the event is processed again. For strict business-level deduplication use
-a deterministic operation id with a unique constraint in the consumer's own storage (see the Koto ledger patterns).
+**Exactly once with the work.** The mark "consumed" is an `UPDATE` in the transaction of the consumer's command (EF Core
+or Marten), right before it commits (ADR-042): the work and the mark commit together; if the commit fails, both roll back
+and Wolverine's retry processes the event again. The claim is written through this store's connection and the mark
+through the command's, so the table must be in the command's database (the connection strings may be spelled
+differently). A mark that finds no claim of its copy there — another copy took it over, or the store points at another
+database — stops the commit. Work outside the database (a call to another service) is still at least once.
 
 ## Upgrading from 0.5.0-preview.9
 
@@ -73,8 +70,8 @@ redelivered to a new one within the `IdempotencyWindow` is processed once more; 
 Drop `koto.processed_messages` once no old replica runs. A table with the old shape under the configured name stops the
 store with an explanation; it is never dropped. With `AutoCreateSchema = false` create the table above in your migration.
 
-`UseKotoDurableOutbox` no longer switches on Wolverine's domain event scraping and refuses it; every domain event of an
-EF Core aggregate needs a handler or `[NotPublished]`. Guide with before/after code: [From 0.5.0-preview.9 to preview.10](https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md#from-050-preview9-to-preview10).
+`UseKotoDurableOutbox` carries only integration events: domain events are handled inside the commit (ADR-040), and the
+domain event routes check is gone. Guide with before/after code: [From 0.5.0-preview.9 to preview.10](https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md#from-050-preview9-to-preview10).
 
 ## Durable outbox (EF Core services)
 
@@ -94,21 +91,10 @@ builder.Services.AddKotoWolverine();
 
 What it guarantees:
 
-- **Domain events** reach in-process handlers exactly once, with the commit. They take one road:
-  `IUnitOfWork.CommitAsync` (`EfCoreUnitOfWork`) writes them into the outbox in the commit's transaction, whether the
-  commit runs in `TransactionBehavior` or in a Wolverine handler. When Wolverine commits instead
-  (`AutoApplyTransactions()`, `[Transactional]`), Koto's own scraper (registered by `AddKotoEFCore`) puts them into
-  the same outbox, and does nothing for events the unit of work already took. Do not switch on Wolverine's
-  `PublishDomainEventsFromEntityFrameworkCore`: on top of the unit of work it delivers every event twice, and the
-  startup check refuses it.
-- **Integration events** published through `IIntegrationEventPublisher` travel with the same commit and are dropped by
-  a rollback: other services never hear about a command that failed.
-- **Every domain event has somewhere to go.** Once the host has started, a check goes through the domain events in the
-  assemblies of the service's aggregates. An event without a handler (or a `DomainEventTranslator`) stops the start
-  with its name: Wolverine would otherwise drop it with an informational "No routes" line. Mark an event nobody reacts
-  to with `[NotPublished]` (Koto.Domain); the unit of work does not publish it, and a marked event that gains a
-  handler stops the start too. Events that only event-sourced aggregates (Marten) create stay in their stream and are
-  not checked.
+- **Integration events** published through `IIntegrationEventPublisher` (from a command handler or a domain event
+  handler) are written into the outbox in the transaction of `IUnitOfWork.CommitAsync` and sent after the commit;
+  a rollback drops them: other services never hear about a command that failed.
+- **Domain events** do not go through the outbox: their handlers run inside the commit (ADR-040).
 
 ### Where Wolverine keeps its tables
 
@@ -124,8 +110,7 @@ Messages a dead node had taken (`owner_id` of that node in `wolverine_incoming_e
 `wolverine_outgoing_envelopes`) stay in the database. Another node — or the same service after a restart — takes
 them over once it has decided the old node is gone: the node's health-check record must be older than
 `opts.Durability.StaleNodeTimeout` for `opts.Durability.StaleNodeEjectionThreshold` consecutive checks
-(`HealthCheckPollingTime` apart). Nothing is lost and, with translators that derive the event id, nothing is
-duplicated at the receiver, but it is not instant: in the 2026-12 `kill -9` test the backlog started to move
+(`HealthCheckPollingTime` apart). Nothing is lost, and the receiver's deduplication drops a copy, but it is not instant: in the 2026-12 `kill -9` test the backlog started to move
 **about 80 seconds** after the restart (log line `Ejected stale node … after 2 consecutive missed health checks`).
 Lower those settings if that is too long for you; a test that waits for delivery after a crash must wait at least
 that long. Rows that stay owned by a dead node for minutes, or a growing `wolverine_dead_letters`, are the things to

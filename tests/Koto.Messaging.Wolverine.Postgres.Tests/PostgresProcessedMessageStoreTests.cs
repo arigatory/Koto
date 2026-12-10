@@ -323,23 +323,49 @@ public sealed class PostgresProcessedMessageStoreTests
         await using var transaction = await connection.BeginTransactionAsync();
         var act = () => store.TryCompleteInTransactionAsync("mail", messageId, Holder, transaction);
 
-        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*taken over*");
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*took the claim over*");
     }
 
+    // A commit Marten retries runs the participants again in a new transaction; a second mark of the same copy holds.
     [Fact]
-    public async Task A_transaction_on_another_database_is_not_joined()
+    public async Task A_completion_in_a_transaction_can_be_repeated()
+    {
+        await using var dataSource = DataSource();
+        var store = CreateStore(dataSource);
+        var messageId = Guid.NewGuid();
+        await store.TryClaimAsync("mail", messageId, Holder);
+
+        await using (var connection = await dataSource.OpenConnectionAsync())
+        await using (var transaction = await connection.BeginTransactionAsync())
+        {
+            (await store.TryCompleteInTransactionAsync("mail", messageId, Holder, transaction)).Should().BeTrue();
+            (await store.TryCompleteInTransactionAsync("mail", messageId, Holder, transaction)).Should().BeTrue();
+            await transaction.CommitAsync();
+        }
+
+        (await store.TryClaimAsync("mail", messageId, Guid.NewGuid())).Should().Be(MessageClaim.AlreadyProcessed);
+    }
+
+    // review3-runtime 3: the store and the command must share the database; a command in another database finds no
+    // claim there and refuses to commit instead of marking nothing.
+    [Fact]
+    public async Task A_transaction_on_another_database_refuses_to_commit()
     {
         await using var dataSource = DataSource();
         await using (var create = dataSource.CreateCommand("CREATE DATABASE other_db"))
             await create.ExecuteNonQueryAsync();
         var store = CreateStore(dataSource);
+        var messageId = Guid.NewGuid();
+        await store.TryClaimAsync("mail", messageId, Holder);
         var other = new NpgsqlConnectionStringBuilder(_fixture.Container.GetConnectionString()) { Database = "other_db" };
         await using var otherSource = NpgsqlDataSource.Create(other.ConnectionString);
+        await CreateStore(otherSource).TryClaimAsync("schema", Guid.NewGuid(), Holder); // the table exists there too
 
         await using var connection = await otherSource.OpenConnectionAsync();
         await using var transaction = await connection.BeginTransactionAsync();
+        var act = () => store.TryCompleteInTransactionAsync("mail", messageId, Holder, transaction);
 
-        (await store.TryCompleteInTransactionAsync("mail", Guid.NewGuid(), Holder, transaction)).Should().BeFalse();
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*another database*");
     }
 
     [Fact]

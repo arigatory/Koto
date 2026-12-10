@@ -2,9 +2,8 @@ namespace Koto.Infrastructure.EFCore;
 
 /// <summary>
 /// The service's <see cref="KotoDbContext"/> as the generic <see cref="Repository{TAgg,TId}"/> receives it.
-/// <c>AddKotoEFCore</c> registers <see cref="RepositoryContext{TContext}"/> for the scope's context. It exists so that
-/// the container holds no second DbContext registration (Wolverine's <c>AutoApplyTransactions()</c> refuses to start
-/// when it finds two), while Wolverine still sees that a handler taking a repository depends on the context.
+/// <c>AddKotoEFCore</c> registers <see cref="RepositoryContext{TContext}"/> for the scope's context, so the generic
+/// repository (open over the aggregate, not the context) finds it.
 /// </summary>
 public abstract class RepositoryContext
 {

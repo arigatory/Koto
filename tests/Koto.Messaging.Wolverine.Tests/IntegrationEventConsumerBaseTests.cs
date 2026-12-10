@@ -15,32 +15,70 @@ public class IntegrationEventConsumerBaseTests
 
     public sealed record UserRegistered(string Name) : IntegrationEvent;
 
-    private sealed class WelcomeMailConsumer(IProcessedMessageStore store, ILogger<IntegrationEventConsumerBase<UserRegistered>>? logger = null)
-        : IntegrationEventConsumerBase<UserRegistered>(store, logger ?? NullLogger<IntegrationEventConsumerBase<UserRegistered>>.Instance)
+    public sealed record Welcome(string Name) : ICommand;
+
+    /// <summary>Stands in for the command pipeline: records the commands, can be slow, fail or refuse.</summary>
+    private sealed class FakeDispatcher : ICqrsDispatcher
     {
-        public List<UserRegistered> Handled { get; } = [];
-        public bool ThrowOnConsume { get; set; }
+        public List<ICommandBase> Sent { get; } = [];
+        public bool Throw { get; set; }
+        public bool Refuse { get; set; }
+        public bool GiveUpOnConflict { get; set; }
         public TimeSpan Delay { get; set; }
         public string? SeenCorrelationId { get; private set; }
 
-        protected override async Task ConsumeAsync(UserRegistered @event, CancellationToken ct)
+        public async Task<AppResult> SendAsync(ICommand command, CancellationToken ct = default)
         {
             SeenCorrelationId = CorrelationContext.Current;
             if (Delay > TimeSpan.Zero) await Task.Delay(Delay, ct);
-            if (ThrowOnConsume) throw new InvalidOperationException("consumer failure");
-            lock (Handled) Handled.Add(@event);
+            if (Throw) throw new InvalidOperationException("consumer failure");
+            lock (Sent) Sent.Add(command);
+            if (GiveUpOnConflict) return new AggregateConflict(3);
+            return Refuse ? new TestError() : AppResult.Ok;
         }
+
+        public Task<AppResult<TResult>> SendAsync<TResult>(ICommand<TResult> command, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public Task<AppResult<TResult>> QueryAsync<TResult>(IQuery<TResult> query, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+    }
+
+    private sealed record TestError() : Koto.Domain.Error("tests.welcome.refused", "Refused.");
+
+    private sealed class WelcomeMailConsumer : IntegrationEventConsumerBase<UserRegistered>
+    {
+        public WelcomeMailConsumer(IProcessedMessageStore store, ILogger<IntegrationEventConsumerBase<UserRegistered>>? logger = null)
+            : this(new FakeDispatcher(), store, logger)
+        {
+        }
+
+        private WelcomeMailConsumer(
+            FakeDispatcher dispatcher, IProcessedMessageStore store, ILogger<IntegrationEventConsumerBase<UserRegistered>>? logger)
+            : base(dispatcher, store, logger ?? NullLogger<IntegrationEventConsumerBase<UserRegistered>>.Instance) =>
+            Dispatcher = dispatcher;
+
+        private FakeDispatcher Dispatcher { get; }
+
+        public List<ICommandBase> Handled => Dispatcher.Sent;
+        public bool ThrowOnConsume { get => Dispatcher.Throw; set => Dispatcher.Throw = value; }
+        public bool Refuse { get => Dispatcher.Refuse; set => Dispatcher.Refuse = value; }
+        public bool GiveUpOnConflict { get => Dispatcher.GiveUpOnConflict; set => Dispatcher.GiveUpOnConflict = value; }
+        public TimeSpan Delay { get => Dispatcher.Delay; set => Dispatcher.Delay = value; }
+        public string? SeenCorrelationId => Dispatcher.SeenCorrelationId;
+
+        protected override ICommandBase ToCommand(UserRegistered @event) => new Welcome(@event.Name);
     }
 
     private sealed class WalletConsumer(IProcessedMessageStore store)
-        : IntegrationEventConsumerBase<UserRegistered>(store, NullLogger<IntegrationEventConsumerBase<UserRegistered>>.Instance)
+        : IntegrationEventConsumerBase<UserRegistered>(new FakeDispatcher(), store, NullLogger<IntegrationEventConsumerBase<UserRegistered>>.Instance)
     {
-        public List<UserRegistered> Handled { get; } = [];
+        public int Handled { get; private set; }
 
-        protected override Task ConsumeAsync(UserRegistered @event, CancellationToken ct)
+        protected override ICommandBase ToCommand(UserRegistered @event)
         {
-            Handled.Add(@event);
-            return Task.CompletedTask;
+            Handled++;
+            return new Welcome(@event.Name);
         }
     }
 
@@ -77,7 +115,22 @@ public class IntegrationEventConsumerBaseTests
         await consumer.HandleAsync(@event, EnvelopeFor(@event), CancellationToken.None);
         await consumer.HandleAsync(@event, EnvelopeFor(@event), CancellationToken.None);
 
-        consumer.Handled.Should().ContainSingle().Which.Should().Be(@event);
+        consumer.Handled.Should().ContainSingle().Which.Should().Be(new Welcome("ann"));
+    }
+
+    // A command that gave up on write conflicts did not answer: the event must come back, not be marked consumed.
+    [Fact]
+    public async Task A_command_that_gave_up_on_conflicts_is_retried_not_marked_consumed()
+    {
+        var consumer = new WelcomeMailConsumer(Store()) { GiveUpOnConflict = true };
+        var @event = new UserRegistered("ann") { OccurredAt = DateTimeOffset.UnixEpoch };
+
+        var failure = await Capture(consumer.HandleAsync(@event, EnvelopeFor(@event), CancellationToken.None));
+        failure.Should().BeOfType<InvalidOperationException>();
+
+        consumer.GiveUpOnConflict = false;
+        await consumer.HandleAsync(@event, EnvelopeFor(@event), CancellationToken.None);
+        consumer.Handled.Should().HaveCount(2, "the retry runs the command again: the claim was released, nothing was marked");
     }
 
     // runtime B4: the key was only EventId, so the second reaction to the same event in one service was skipped.
@@ -93,7 +146,7 @@ public class IntegrationEventConsumerBaseTests
         await wallet.HandleAsync(@event, EnvelopeFor(@event), CancellationToken.None);
 
         mail.Handled.Should().ContainSingle();
-        wallet.Handled.Should().ContainSingle();
+        wallet.Handled.Should().Be(1);
     }
 
     // runtime I8, probe-b I6: "check → consume → mark" let two parallel copies both through.
@@ -115,21 +168,43 @@ public class IntegrationEventConsumerBaseTests
         logger.Entries.Should().NotContain(e => e.Level >= LogLevel.Warning);
     }
 
-    // A copy that keeps meeting the other one at work gives up after its wait and goes back to Wolverine's retry.
+    // probe3-b: the copy that kept meeting the other one at work was a `fail:` with a stack trace (MessageInProgressException).
+    // Now it is put back for later without an exception and with an Information line.
     [Fact]
-    public async Task A_copy_that_waits_longer_than_the_claim_timeout_is_handed_back_for_a_retry()
+    public async Task A_copy_that_waits_longer_than_the_claim_timeout_comes_back_later_without_an_error()
     {
+        var logger = new RecordingLogger<IntegrationEventConsumerBase<UserRegistered>>();
         var store = Store(claimTimeout: TimeSpan.FromMilliseconds(300));
-        var slow = new WelcomeMailConsumer(store) { Delay = TimeSpan.FromSeconds(1) };
+        var slow = new WelcomeMailConsumer(store, logger) { Delay = TimeSpan.FromSeconds(1) };
         var @event = new UserRegistered("ann") { OccurredAt = DateTimeOffset.UnixEpoch };
 
         var first = slow.HandleAsync(@event, EnvelopeFor(@event), CancellationToken.None);
         await Task.Delay(50);
-        var second = await Capture(slow.HandleAsync(@event, EnvelopeFor(@event), CancellationToken.None));
+        var copy = EnvelopeFor(@event);
+        var second = await Capture(slow.HandleAsync(@event, copy, CancellationToken.None));
         await first;
 
-        second.Should().BeOfType<MessageInProgressException>();
+        second.Should().BeNull();
+        await copy.Received(1).ReScheduleCurrentAsync(Arg.Any<DateTimeOffset>());
         slow.Handled.Should().ContainSingle();
+        logger.Entries.Should().NotContain(e => e.Level >= LogLevel.Warning);
+    }
+
+    // ADR-042: a refusal is the command's answer, not a failure: the event is consumed (no retry) and the refusal is a Warning.
+    [Fact]
+    public async Task A_refused_command_consumes_the_event_and_is_logged_as_a_warning()
+    {
+        var logger = new RecordingLogger<IntegrationEventConsumerBase<UserRegistered>>();
+        var store = Store();
+        var consumer = new WelcomeMailConsumer(store, logger) { Refuse = true };
+        var @event = new UserRegistered("ann") { OccurredAt = DateTimeOffset.UnixEpoch };
+
+        await consumer.HandleAsync(@event, EnvelopeFor(@event), CancellationToken.None);
+
+        (await store.TryClaimAsync(consumer.GetType().FullName!, @event.EventId, Guid.NewGuid()))
+            .Should().Be(MessageClaim.AlreadyProcessed);
+        logger.Entries.Should().ContainSingle(e => e.Level == LogLevel.Warning)
+            .Which.Message.Should().Contain("tests.welcome.refused");
     }
 
     [Fact]
@@ -198,7 +273,6 @@ public class IntegrationEventConsumerBaseTests
             Interlocked.Increment(ref Renewals);
             return inner.RenewAsync(consumer, messageId, holder, ct);
         }
-        public System.Data.Common.DbTransaction? TransactionOf(IMessageContext context) => null;
         public Task<bool> TryCompleteInTransactionAsync(string consumer, Guid messageId, Guid holder,
             System.Data.Common.DbTransaction transaction, CancellationToken ct = default) => Task.FromResult(false);
         public Task CompleteAsync(string consumer, Guid messageId, Guid holder, CancellationToken ct = default)

@@ -1,12 +1,12 @@
 using System.Data.Common;
 using Microsoft.Extensions.Options;
-using Wolverine;
 
 namespace Koto.Messaging.Wolverine.Consuming;
 
 /// <summary>
 /// In-memory <see cref="IProcessedMessageStore"/> for development and tests: the state lives in one process and is
-/// lost on restart, and there is no database transaction to complete in, so the completion is written after the work.
+/// lost on restart, and there is no database transaction to complete in, so the completion is written after the work
+/// commits (at-least-once).
 /// Outside the <c>Development</c> environment a service with consumers does not start with it unless
 /// <see cref="KotoWolverineOptions.AllowInMemoryProcessedMessageStore"/> is set. Holds at most
 /// <see cref="KotoWolverineOptions.InMemoryStoreCapacity"/> entries, dropping the oldest.
@@ -92,10 +92,6 @@ public sealed class InMemoryProcessedMessageStore : IProcessedMessageStore
 
         return Task.CompletedTask;
     }
-
-    /// <inheritdoc/>
-    /// <remarks>Always <c>null</c>: the in-memory state is not in a database.</remarks>
-    public DbTransaction? TransactionOf(IMessageContext context) => null;
 
     /// <inheritdoc/>
     /// <remarks>Always <c>false</c>: the in-memory state cannot take part in a database transaction.</remarks>

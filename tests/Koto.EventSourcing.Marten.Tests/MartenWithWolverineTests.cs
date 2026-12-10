@@ -1,29 +1,98 @@
 using AwesomeAssertions;
 using Koto.Application;
 using Koto.Messaging.Wolverine;
+using Koto.Messaging.Wolverine.Consuming;
+using Koto.Messaging.Wolverine.Postgres;
+using Marten;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Npgsql;
 using Testcontainers.PostgreSql;
 using Wolverine;
 
 namespace Koto.EventSourcing.Marten.Tests;
 
-public sealed record CreditAccount(int Coins);
-
-/// <summary>A Wolverine handler of a Marten service, written the way a Koto service writes it.</summary>
-public static class CreditAccountHandler
+public sealed record DepositRequested : IntegrationEvent
 {
-    public static readonly TaskCompletionSource<AccountId> Credited = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    public const string Topic = "wallet.deposit-requested";
 
-    public static async Task Handle(
-        CreditAccount command, IEventSourcedRepository<Account, AccountId> accounts, IUnitOfWork unitOfWork, CancellationToken ct)
+    public Guid AccountId { get; init; }
+
+    public int Coins { get; init; }
+}
+
+public sealed record Deposit(AccountId Account, int Coins) : ICommand;
+
+/// <summary>What the consumer tests observe and the faults they inject.</summary>
+public static class DepositProbe
+{
+    public static readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, int> Runs = new();
+
+    /// <summary>Accounts whose first deposit loses a version race: another request appends to the stream meanwhile.</summary>
+    public static readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, bool> RivalOnce = new();
+
+    /// <summary>Accounts whose first deposit commit fails after the mark was written in its transaction.</summary>
+    public static readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, bool> FailCommitOnce = new();
+
+    public static IServiceProvider Services = null!;
+    public static int FailTheNextCommit;
+}
+
+public sealed class DepositHandler(IEventSourcedRepository<Account, AccountId> accounts) : ICommandHandler<Deposit>
+{
+    public async Task<AppResult> HandleAsync(Deposit command, CancellationToken ct = default)
     {
-        var account = Account.Open();
+        DepositProbe.Runs.AddOrUpdate(command.Account.Value, 1, (_, n) => n + 1);
+        var account = (await accounts.GetByIdAsync(command.Account, ct))!;
         account.Move(command.Coins);
         accounts.Append(account);
-        await unitOfWork.CommitAsync(ct);
-        Credited.TrySetResult(account.Id);
+
+        if (DepositProbe.RivalOnce.TryRemove(command.Account.Value, out _))
+        {
+            await using var rivalScope = DepositProbe.Services.CreateAsyncScope();
+            var rivals = rivalScope.ServiceProvider.GetRequiredService<IEventSourcedRepository<Account, AccountId>>();
+            var rival = (await rivals.GetByIdAsync(command.Account, ct))!;
+            rival.Move(0);
+            rivals.Append(rival);
+            await rivalScope.ServiceProvider.GetRequiredService<IUnitOfWork>().CommitAsync(ct);
+        }
+
+        if (DepositProbe.FailCommitOnce.TryRemove(command.Account.Value, out _))
+            Interlocked.Exchange(ref DepositProbe.FailTheNextCommit, 1);
+        return AppResult.Ok;
     }
+}
+
+/// <summary>Breaks one commit after the mark "consumed" was written into its transaction.</summary>
+public sealed class FailOnceAtCommit : ICommitParticipant
+{
+    public Task BeforeCommitAsync(object transaction, CancellationToken ct) =>
+        Interlocked.Exchange(ref DepositProbe.FailTheNextCommit, 0) == 1
+            ? Task.FromException(new InvalidOperationException("The commit failed."))
+            : Task.CompletedTask;
+}
+
+/// <summary>A consumer the Koto way (ADR-042): the event becomes one command.</summary>
+public sealed class DepositRequestedConsumer(
+    ICqrsDispatcher dispatcher, IProcessedMessageStore store, ILogger<IntegrationEventConsumerBase<DepositRequested>> logger)
+    : IntegrationEventConsumerBase<DepositRequested>(dispatcher, store, logger)
+{
+    protected override ICommandBase ToCommand(DepositRequested requested) =>
+        new Deposit(new AccountId(requested.AccountId), requested.Coins);
+}
+
+public sealed record NoteDeposit(Guid AccountId);
+
+/// <summary>Wolverine handlers that touch storage themselves: not discovered by name, included only where a test wants them.</summary>
+public static class NotesWithTheSession
+{
+    public static void Handle(NoteDeposit note, IDocumentSession session) => session.Store(new ProcessedOperation(note.AccountId.ToString()));
+}
+
+public static class NotesWithTheUnitOfWork
+{
+    public static Task Handle(NoteDeposit note, IUnitOfWork unitOfWork) => unitOfWork.CommitAsync();
 }
 
 public sealed record AccountAnnounced : IntegrationEvent
@@ -62,9 +131,10 @@ public sealed class OpenAndAnnounceCommandHandler(
 }
 
 /// <summary>
-/// Marten and the Wolverine outbox share Weasel, their database library. Koto 0.5.0-preview.4 shipped Marten on
-/// Weasel 9 next to WolverineFx on Weasel 8, and a service with both failed at start (TypeLoadException on
-/// Weasel.Core.IAdvisoryLock). This host loads both packages, as such a service does.
+/// A Marten service with Wolverine. Marten and the Wolverine outbox share Weasel, their database library (Koto
+/// 0.5.0-preview.4 failed at start with Weasel 9 next to Weasel 8). One road (ADR-042, review3-runtime blockers 1 and
+/// 2): a consumer sends a command, the mark "consumed" commits in the command's transaction, and a Wolverine handler
+/// that touches storage stops the start.
 /// </summary>
 public sealed class MartenWithWolverineTests : IAsyncLifetime
 {
@@ -72,20 +142,31 @@ public sealed class MartenWithWolverineTests : IAsyncLifetime
 
     private IHost _host = null!;
 
-    public async Task InitializeAsync()
+    private Task<IHost> StartAsync(Action<WolverineOptions>? extra = null)
     {
-        await _postgres.StartAsync();
         var connection = _postgres.GetConnectionString();
-
-        _host = await Host.CreateDefaultBuilder()
-            .UseWolverine(opts => opts.Discovery.IncludeAssembly(typeof(CreditAccountHandler).Assembly))
+        return Host.CreateDefaultBuilder()
+            .UseWolverine(opts =>
+            {
+                opts.UseKotoInProcessMessaging(typeof(DepositRequestedConsumer).Assembly);
+                extra?.Invoke(opts);
+            })
             .ConfigureServices(services =>
             {
                 services.AddKotoMarten(connection);
-                services.AddKotoWolverine(o => o.AllowInMemoryProcessedMessageStore = true); // a test host: no consumers to deduplicate
-                services.AddKotoApplication(o => o.AddTransactionBehavior(), typeof(CreditAccountHandler).Assembly);
+                services.AddKotoWolverine();
+                services.AddPostgresProcessedMessageStore(connection);
+                services.AddSingleton<ICommitParticipant, FailOnceAtCommit>();
+                services.AddKotoApplication(o => o.AddTransactionBehavior(), typeof(DepositRequestedConsumer).Assembly);
             })
             .StartAsync();
+    }
+
+    public async Task InitializeAsync()
+    {
+        await _postgres.StartAsync();
+        _host = await StartAsync();
+        DepositProbe.Services = _host.Services;
     }
 
     public async Task DisposeAsync()
@@ -95,17 +176,118 @@ public sealed class MartenWithWolverineTests : IAsyncLifetime
         await _postgres.DisposeAsync();
     }
 
-    // Wolverine 6 refuses a handler whose dependencies need service location; Marten registers its session with
-    // a factory. The repository and the unit of work must also share one session, or the events are not saved.
-    [Fact]
-    public async Task A_wolverine_handler_can_take_the_event_sourced_repository_and_the_unit_of_work()
+    private async Task<AccountId> OpenAccountAsync()
     {
-        await _host.Services.GetRequiredService<IMessageBus>().InvokeAsync(new CreditAccount(7));
+        var account = Account.Open();
+        await using var scope = _host.Services.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<IEventSourcedRepository<Account, AccountId>>().Append(account);
+        await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().CommitAsync();
+        return account.Id;
+    }
 
-        var id = await CreditAccountHandler.Credited.Task.WaitAsync(TimeSpan.FromSeconds(20));
-        await using var read = _host.Services.CreateAsyncScope();
-        (await read.ServiceProvider.GetRequiredService<IEventSourcedRepository<Account, AccountId>>().GetByIdAsync(id))!
-            .Balance.Should().Be(7);
+    private async Task<int> BalanceAsync(AccountId id)
+    {
+        await using var scope = _host.Services.CreateAsyncScope();
+        return (await scope.ServiceProvider.GetRequiredService<IEventSourcedRepository<Account, AccountId>>().GetByIdAsync(id))!.Balance;
+    }
+
+    private async Task<bool> ConsumedAsync(Guid eventId)
+    {
+        await using var connection = new NpgsqlConnection(_postgres.GetConnectionString());
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand(
+            "SELECT count(*) FROM koto.consumed_messages WHERE consumer = $1 AND message_id = $2 AND completed_at IS NOT NULL",
+            connection);
+        command.Parameters.AddWithValue(typeof(DepositRequestedConsumer).FullName!);
+        command.Parameters.AddWithValue(eventId);
+        return (long)(await command.ExecuteScalarAsync())! == 1;
+    }
+
+    private async Task<DepositRequested> RequestDepositAsync(AccountId account, int coins)
+    {
+        var requested = new DepositRequested { AccountId = account.Value, Coins = coins, OccurredAt = DateTimeOffset.UnixEpoch };
+        await _host.Services.GetRequiredService<IMessageBus>().PublishAsync(requested);
+        return requested;
+    }
+
+    private async Task SettleAsync(AccountId account, int balance)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(30);
+        while (DateTime.UtcNow < deadline && await BalanceAsync(account) != balance)
+            await Task.Delay(100);
+        await Task.Delay(TimeSpan.FromSeconds(1));
+    }
+
+    // review3-runtime blocker 1: the mark used to be written before Marten committed, so a commit that lost a race left
+    // the event "processed" and the deposit lost. Now the command repeats and the mark commits with its work.
+    [Fact]
+    public async Task A_consumer_whose_command_loses_a_version_race_once_deposits_exactly_once()
+    {
+        var account = await OpenAccountAsync();
+        DepositProbe.RivalOnce[account.Value] = true;
+
+        var requested = await RequestDepositAsync(account, 10);
+        await SettleAsync(account, 10);
+
+        (await BalanceAsync(account)).Should().Be(10);
+        DepositProbe.Runs[account.Value].Should().Be(2, "the command lost the race and ran again");
+        (await ConsumedAsync(requested.EventId)).Should().BeTrue();
+    }
+
+    // The mark goes into the command's transaction: a commit that fails after the mark was written rolls the mark back
+    // too, and Wolverine's retry does the work.
+    [Fact]
+    public async Task A_consumer_whose_commit_fails_after_the_mark_is_processed_again_and_deposits_once()
+    {
+        var account = await OpenAccountAsync();
+        DepositProbe.FailCommitOnce[account.Value] = true;
+
+        var requested = await RequestDepositAsync(account, 10);
+        await SettleAsync(account, 10);
+
+        (await BalanceAsync(account)).Should().Be(10);
+        DepositProbe.Runs[account.Value].Should().Be(2, "Wolverine retried the message after the failed commit");
+        (await ConsumedAsync(requested.EventId)).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task The_same_event_delivered_twice_deposits_once()
+    {
+        var account = await OpenAccountAsync();
+
+        var requested = await RequestDepositAsync(account, 10);
+        await SettleAsync(account, 10);
+        await _host.Services.GetRequiredService<IMessageBus>().PublishAsync(requested);
+        await Task.Delay(TimeSpan.FromSeconds(2));
+
+        (await BalanceAsync(account)).Should().Be(10);
+        DepositProbe.Runs[account.Value].Should().Be(1);
+    }
+
+    // review3-runtime blocker 2: a Wolverine handler with IDocumentSession and a command had its message dropped. Such a
+    // handler no longer starts.
+    [Fact]
+    public async Task A_wolverine_handler_that_takes_the_session_or_the_unit_of_work_stops_the_start()
+    {
+        var start = () => StartAsync(opts =>
+        {
+            opts.Discovery.IncludeType(typeof(NotesWithTheSession));
+            opts.Discovery.IncludeType(typeof(NotesWithTheUnitOfWork));
+        });
+
+        var thrown = (await start.Should().ThrowAsync<InvalidOperationException>()).Which;
+        thrown.Message.Should().Contain("only the Koto unit of work commits")
+            .And.Contain(nameof(NotesWithTheSession)).And.Contain("IDocumentSession")
+            .And.Contain(nameof(NotesWithTheUnitOfWork)).And.Contain("IUnitOfWork");
+    }
+
+    [Fact]
+    public void Koto_command_handlers_are_not_wolverine_handlers()
+    {
+        var graph = _host.Services.GetRequiredService<Wolverine.Runtime.Handlers.HandlerGraph>();
+
+        graph.Chains.Should().NotContain(chain => chain.MessageType == typeof(Deposit));
+        graph.Chains.Should().Contain(chain => chain.MessageType == typeof(DepositRequested));
     }
 
     // Runtime B2 of the 2026-12 review: an integration event leaves with the commit of the Marten session, never

@@ -16,7 +16,6 @@ public sealed class ProcessedMessageStoreStartupCheckTests
         public Task<MessageClaim> TryClaimAsync(string consumer, Guid messageId, Guid holder, CancellationToken ct = default) =>
             Task.FromResult(MessageClaim.Claimed);
         public Task RenewAsync(string consumer, Guid messageId, Guid holder, CancellationToken ct = default) => Task.CompletedTask;
-        public System.Data.Common.DbTransaction? TransactionOf(IMessageContext context) => null;
         public Task<bool> TryCompleteInTransactionAsync(string consumer, Guid messageId, Guid holder,
             System.Data.Common.DbTransaction transaction, CancellationToken ct = default) => Task.FromResult(false);
         public Task CompleteAsync(string consumer, Guid messageId, Guid holder, CancellationToken ct = default) => Task.CompletedTask;
@@ -42,26 +41,13 @@ public sealed class ProcessedMessageStoreStartupCheckTests
 
     public sealed record StockReserved : Koto.Application.IntegrationEvent;
 
-    public sealed class StockReservedConsumer(IProcessedMessageStore store, ILogger<IntegrationEventConsumerBase<StockReserved>> log)
-        : IntegrationEventConsumerBase<StockReserved>(store, log)
+    public sealed record ReserveStock : Koto.Application.ICommand;
+
+    public sealed class StockReservedConsumer(
+        Koto.Application.ICqrsDispatcher dispatcher, IProcessedMessageStore store, ILogger<IntegrationEventConsumerBase<StockReserved>> log)
+        : IntegrationEventConsumerBase<StockReserved>(dispatcher, store, log)
     {
-        protected override Task ConsumeAsync(StockReserved @event, CancellationToken ct) => Task.CompletedTask;
-    }
-
-    public sealed record ParcelShipped(Guid ParcelId) : Koto.Domain.DomainEvent;
-
-    public sealed record NoteTheShipment(Guid ParcelId) : Koto.Application.ICommand;
-
-    public sealed class NoteTheShipmentHandler : Koto.Application.ICommandHandler<NoteTheShipment>
-    {
-        public Task<Koto.Application.AppResult> HandleAsync(NoteTheShipment command, CancellationToken ct = default) =>
-            Task.FromResult<Koto.Application.AppResult>(Koto.Application.AppResult.Ok);
-    }
-
-    // A domain event handler takes the store as a parameter of HandleAsync, not in a constructor.
-    public sealed class NoteEveryShipment : DomainEventHandler<ParcelShipped>
-    {
-        protected override Koto.Application.ICommand Then(ParcelShipped shipped) => new NoteTheShipment(shipped.ParcelId);
+        protected override Koto.Application.ICommandBase ToCommand(StockReserved @event) => new ReserveStock();
     }
 
     public sealed record PingSent(string Text);
@@ -90,17 +76,6 @@ public sealed class ProcessedMessageStoreStartupCheckTests
         error.Should().BeOfType<InvalidOperationException>()
             .Which.Message.Should().Contain("StockReservedConsumer").And.Contain("AddPostgresProcessedMessageStore")
             .And.Contain("Production");
-    }
-
-    // docs-integrator r2: a service whose only deduplicating handlers are DomainEventHandlers started in production on
-    // the in-memory store: the check looked for the store in constructors only.
-    [Fact]
-    public async Task The_in_memory_store_outside_development_stops_a_host_with_domain_event_handlers()
-    {
-        var error = await StartWolverine(Environments.Production, typeof(NoteEveryShipment), s => s.AddKotoWolverine());
-
-        error.Should().BeOfType<InvalidOperationException>()
-            .Which.Message.Should().Contain("NoteEveryShipment").And.Contain("AddPostgresProcessedMessageStore");
     }
 
     // rereview-runtime N9: a publisher without a single consumer had to create the table or set the flag.

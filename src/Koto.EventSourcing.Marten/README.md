@@ -98,7 +98,7 @@ public sealed class PlaceOrderHandler(IEventSourcedRepository<Order, OrderId> or
     public async Task<AppResult<Guid>> HandleAsync(PlaceOrderCommand cmd, CancellationToken ct = default)
     {
         var order = Order.Place(OrderId.New(), cmd.Total, clock.GetUtcNow());
-        await orders.SaveAsync(order, ct);
+        orders.Append(order);    // staged: TransactionBehavior commits it
         return order.Id.Value;   // the raw id goes to the wire
     }
 }
@@ -139,11 +139,12 @@ await publisher.PublishAsync(new AccountOpenedV1(account.Id.Value), ct); // wait
 return Result.Ok;                                                       // TransactionBehavior commits
 ```
 
-The domain events of an event-sourced aggregate are its stored stream, not messages: the unit of work does not
-publish them. To react to them, publish the integration event from the command (above), or use a Marten
-subscription (Wolverine's `PublishEventsToWolverine`, async daemon required; Koto does not wire it yet). A
-subscription redelivers after a crash: a `DomainEventTranslator` behind it derives the integration event's id from
-the domain event, so the receiver drops the copy.
+## Domain events
+
+The commit hands the new events of the staged aggregates to their `IDomainEventHandler<TEvent>`s before it writes the
+streams, in the same transaction (ADR-040), as `EfCoreUnitOfWork` does: a handler may load and `Append` another
+aggregate (its events are handled in the next round) and publish integration events; a refusal rolls everything back.
+Until the commit the repository returns a staged aggregate as it is now, so a handler sees the command's change.
 
 ## Long streams
 
@@ -167,7 +168,7 @@ session.Store(new ProcessedOperation($"transfer:{operationId}"));
 await unitOfWork.CommitAsync(ct);   // MartenUnitOfWork, registered by AddKotoMarten (TryAddScoped)
 ```
 
-`SaveAsync` stays as the shortcut for one aggregate (`Append` + commit). The uncommitted events of the
+`Append` is the only way to save: the unit of work writes the streams at commit. The uncommitted events of the
 aggregates are cleared only after the commit succeeds; `RollbackAsync` discards everything that was staged.
 
 ## Upgrading from 0.5.0-preview.9
@@ -178,6 +179,8 @@ aggregates are cleared only after the commit succeeds; `RollbackAsync` discards 
   both being stored.
 - The schema default is `AutoCreate.CreateOrUpdate` (was `All`, which may drop and recreate objects).
 - `EventSourcedAggregateRoot` has a `Version`: an aggregate that declared its own renames it.
+- `IEventSourcedRepository.SaveAsync` is gone: `Append` and let the unit of work commit. The commit runs the domain
+  event handlers of the aggregates' events (ADR-040); a Wolverine handler does not take `IDocumentSession` (ADR-042).
 
 Guide with before/after code: [From 0.5.0-preview.9 to preview.10](https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md#from-050-preview9-to-preview10).
 

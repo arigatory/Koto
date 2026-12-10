@@ -81,25 +81,6 @@ public sealed class OptimisticConcurrencyTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task SaveAsync_of_a_stale_copy_is_a_conflict_too()
-    {
-        var account = await SavedAccountAsync(10);
-        await using var first = _provider.CreateAsyncScope();
-        await using var second = _provider.CreateAsyncScope();
-        var firstRepository = first.ServiceProvider.GetRequiredService<IEventSourcedRepository<Account, AccountId>>();
-        var secondRepository = second.ServiceProvider.GetRequiredService<IEventSourcedRepository<Account, AccountId>>();
-        var firstCopy = (await firstRepository.GetByIdAsync(account.Id))!;
-        var secondCopy = (await secondRepository.GetByIdAsync(account.Id))!;
-        firstCopy.Move(1);
-        secondCopy.Move(1);
-
-        await firstRepository.SaveAsync(firstCopy);
-        var conflict = () => secondRepository.SaveAsync(secondCopy);
-
-        await conflict.Should().ThrowAsync<DBConcurrencyException>();
-    }
-
-    [Fact]
     public async Task Two_aggregates_started_with_the_same_id_conflict()
     {
         // The same identity twice: e.g. a command retried with the id chosen by the client.
@@ -136,7 +117,8 @@ public sealed class OptimisticConcurrencyTests : IAsyncLifetime
         var loaded = (await repository.GetByIdAsync(account.Id))!;
         loaded.Version.Should().Be(2);
         loaded.Move(1);
-        await repository.SaveAsync(loaded);
+        repository.Append(loaded);
+        await read.ServiceProvider.GetRequiredService<IUnitOfWork>().CommitAsync();
         loaded.Version.Should().Be(3);
     }
 

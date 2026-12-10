@@ -1,11 +1,7 @@
 using System.Data.Common;
 using Koto.Messaging.Wolverine.Consuming;
-using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Options;
 using Npgsql;
-using Wolverine;
-using Wolverine.EntityFrameworkCore.Internals;
-using Wolverine.Runtime;
 
 namespace Koto.Messaging.Wolverine.Postgres;
 
@@ -17,10 +13,10 @@ namespace Koto.Messaging.Wolverine.Postgres;
 /// </summary>
 /// <remarks>
 /// <para>
-/// The mark "processed" goes into the consumer's own transaction when Wolverine holds one around the handler over EF Core
-/// (<c>AutoApplyTransactions()</c>, <c>[Transactional]</c>) and it is a connection to this store's database
-/// (<see cref="TransactionOf"/>): the work and the mark commit together (ADR-037). A Marten session, another database
-/// or no transaction at all: the mark is written after the work, at least once.
+/// The mark "processed" goes into the transaction of the consumer's command (EF Core or Marten), right before it
+/// commits: the work and the mark commit together (ADR-042). The claims are written through this store's own
+/// connection, the mark through the command's, so the table must be in the command's database: a mark that finds no
+/// claim of its copy there stops the commit.
 /// </para>
 /// <para>
 /// The table (created on first use unless <see cref="PostgresProcessedMessageStoreOptions.AutoCreateSchema"/> is off):
@@ -123,28 +119,17 @@ public sealed class PostgresProcessedMessageStore : IProcessedMessageStore
     }
 
     /// <inheritdoc/>
-    /// <remarks>
-    /// The transaction Wolverine's EF Core middleware holds around the handler, when it is open on this store's
-    /// database. A Marten session is not joined: its transaction opens only when Wolverine saves it.
-    /// </remarks>
-    public DbTransaction? TransactionOf(IMessageContext context) =>
-        (context as MessageContext)?.Transaction is EfCoreEnvelopeTransaction { DbContext: var dbContext }
-        && dbContext.Database.CurrentTransaction?.GetDbTransaction() is NpgsqlTransaction { Connection: { } connection } transaction
-        && IsThisDatabase(connection)
-            ? transaction
-            : null;
-
-    /// <inheritdoc/>
+    /// <remarks>Writes through the connection of <paramref name="transaction"/>; <c>false</c> for a transaction that is not Npgsql's.</remarks>
     public async Task<bool> TryCompleteInTransactionAsync(
         string consumer, Guid messageId, Guid holder, DbTransaction transaction, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(transaction);
-        if (transaction is not NpgsqlTransaction { Connection: { } connection } npgsqlTransaction || !IsThisDatabase(connection))
+        if (transaction is not NpgsqlTransaction { Connection: { } connection } npgsqlTransaction)
             return false;
 
-        await EnsureSchemaAsync(ct).ConfigureAwait(false);
+        // Repeatable: a commit Marten retries runs it again in a new transaction.
         var cmd = new NpgsqlCommand(
-            $"UPDATE {QualifiedTable} SET completed_at = now() WHERE consumer = $1 AND message_id = $2 AND holder = $3 AND completed_at IS NULL",
+            $"UPDATE {QualifiedTable} SET completed_at = coalesce(completed_at, now()) WHERE consumer = $1 AND message_id = $2 AND holder = $3",
             connection,
             npgsqlTransaction);
         await using (cmd.ConfigureAwait(false))
@@ -152,14 +137,22 @@ public sealed class PostgresProcessedMessageStore : IProcessedMessageStore
             cmd.Parameters.AddWithValue(consumer);
             cmd.Parameters.AddWithValue(messageId);
             cmd.Parameters.AddWithValue(holder);
-            if (await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false) == 1)
-                return true;
+            try
+            {
+                if (await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false) == 1)
+                    return true;
+            }
+            catch (PostgresException missing) when (missing.SqlState == PostgresErrorCodes.UndefinedTable)
+            {
+                // The command's database has no table of claims: the store looks at another database.
+            }
         }
 
         throw new InvalidOperationException(
-            $"Koto: the claim of {consumer} on message {messageId} was taken over by another copy while this one worked " +
-            "(it outlived IdempotencyClaimTimeout without a renewal). This copy's transaction must not commit; Wolverine " +
-            "retries the message and finds it processed or claims it again.");
+            $"Koto: {consumer} cannot mark message {messageId} consumed in the transaction of its command: its claim is not " +
+            "there. Either another copy took the claim over while this one worked (it outlived IdempotencyClaimTimeout " +
+            "without a renewal), or AddPostgresProcessedMessageStore points at another database than the command's unit of " +
+            "work. The command does not commit; Wolverine retries the message.");
     }
 
     /// <inheritdoc/>
@@ -188,15 +181,6 @@ public sealed class PostgresProcessedMessageStore : IProcessedMessageStore
         cmd.Parameters.AddWithValue(messageId);
         cmd.Parameters.AddWithValue(holder);
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-    }
-
-    // The consumer's connection reaches the same database as the store: same host, port and database name.
-    private bool IsThisDatabase(NpgsqlConnection connection)
-    {
-        var store = new NpgsqlConnectionStringBuilder(_dataSource.ConnectionString);
-        return string.Equals(store.Host, connection.Host, StringComparison.OrdinalIgnoreCase)
-            && store.Port == connection.Port
-            && string.Equals(store.Database ?? store.Username, connection.Database, StringComparison.Ordinal);
     }
 
     /// <summary>

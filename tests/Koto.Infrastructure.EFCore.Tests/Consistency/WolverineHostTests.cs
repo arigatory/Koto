@@ -47,32 +47,28 @@ public sealed class CrateDb(DbContextOptions<CrateDb> options) : KotoDbContext(o
         });
 }
 
-public static class CrateSealedHandler
+public sealed record CrateAnnounced : IntegrationEvent
 {
-    public static readonly ConcurrentDictionary<CrateId, int> Deliveries = new();
+    public const string Topic = "crates.crate-announced";
 
-    public static void Handle(CrateSealedDomainEvent @event) => Deliveries.AddOrUpdate(@event.CrateId, 1, (_, n) => n + 1);
+    public Guid CrateId { get; init; }
 }
 
-/// <summary>A Wolverine handler in its own style: it changes the aggregate and lets Wolverine save.</summary>
-public sealed record SealCrateMessage(CrateId Id);
-
-public static class SealCrateMessageHandler
+public static class CrateAnnouncedHandler
 {
-    public static void Handle(SealCrateMessage message, IRepository<Crate, CrateId> crates) =>
-        crates.Add(Crate.Seal(message.Id, "by wolverine"));
+    public static readonly ConcurrentDictionary<Guid, int> Deliveries = new();
+
+    public static void Handle(CrateAnnounced announced) => Deliveries.AddOrUpdate(announced.CrateId, 1, (_, n) => n + 1);
 }
 
-/// <summary>A Wolverine handler under AutoApplyTransactions that runs a Koto command (ADR-035: the command joins).</summary>
-public sealed record SealCrateThroughTheDispatcher(CrateId Id, string Label);
-
-public static class SealCrateThroughTheDispatcherHandler
+/// <summary>The domain event handler of the crate: tells other services, with the commit of the command.</summary>
+public sealed class AnnounceTheCrate(IUnitOfWork unitOfWork) : IDomainEventHandler<CrateSealedDomainEvent>
 {
-    public static async Task Handle(SealCrateThroughTheDispatcher message, ICqrsDispatcher dispatcher, CancellationToken ct)
+    public Task<AppResult> HandleAsync(CrateSealedDomainEvent sealedCrate, CancellationToken ct)
     {
-        var result = await dispatcher.SendAsync(new SealCrate(message.Id, message.Label), ct);
-        if (result.IsFailure)
-            throw new InvalidOperationException(result.FirstError.Code);
+        ((IIntegrationEventOutbox)unitOfWork).Enqueue(
+            new CrateAnnounced { CrateId = sealedCrate.CrateId.Value, OccurredAt = DateTimeOffset.UnixEpoch });
+        return Task.FromResult(AppResult.Ok);
     }
 }
 
@@ -87,7 +83,10 @@ public sealed class SealCrateHandler(IRepository<Crate, CrateId> crates) : IComm
     }
 }
 
-/// <summary>A service that runs Wolverine with its standard EF Core policies next to Koto.</summary>
+/// <summary>
+/// A service that runs Wolverine with its EF Core outbox next to Koto: the unit of work is the only thing that commits
+/// (ADR-042), and the integration events of a command leave with its commit.
+/// </summary>
 public sealed class WolverineHostTests : IAsyncLifetime
 {
     private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:17-alpine").Build();
@@ -101,19 +100,17 @@ public sealed class WolverineHostTests : IAsyncLifetime
         _host = await Host.CreateDefaultBuilder()
             .UseWolverine(opts =>
             {
-                opts.Discovery.IncludeAssembly(typeof(SealCrateMessageHandler).Assembly);
+                opts.Discovery.IncludeAssembly(typeof(CrateAnnouncedHandler).Assembly);
                 opts.PersistMessagesWithPostgresql(_postgres.GetConnectionString());
                 opts.Policies.UseDurableOutboxOnAllSendingEndpoints();
                 opts.UseEntityFrameworkCoreTransactions();
-                // runtime I4: Wolverine's standard policy refused to start next to AddKotoEFCore.
-                opts.Policies.AutoApplyTransactions();
-                opts.CodeGeneration.AlwaysUseServiceLocationFor<ICqrsDispatcher>();
             })
             .ConfigureServices(services =>
             {
                 services.AddKotoEFCore<CrateDb>(o => o.UseNpgsql(_postgres.GetConnectionString()));
                 services.AddKotoApplication(o => { o.AddTransactionBehavior(); o.ValidateHandlers = false; });
                 services.AddTransient<ICommandHandler<SealCrate>, SealCrateHandler>();
+                services.AddTransient<IDomainEventHandler<CrateSealedDomainEvent>, AnnounceTheCrate>();
             })
             .StartAsync();
 
@@ -161,32 +158,6 @@ public sealed class WolverineHostTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_wolverine_handler_under_AutoApplyTransactions_saves_the_aggregate_and_publishes_its_event()
-    {
-        var id = CrateId.New();
-
-        await _host.InvokeAsync(new SealCrateMessage(id));
-
-        (await CrateExists(id)).Should().BeTrue();
-        await Testing.Integration.Eventually.AssertAsync(
-            () => Task.FromResult(CrateSealedHandler.Deliveries.ContainsKey(id)), TimeSpan.FromSeconds(20), "CrateSealed delivered");
-    }
-
-    [Fact]
-    public async Task A_command_dispatched_inside_a_wolverine_transaction_joins_it_and_its_event_leaves_once()
-    {
-        var id = CrateId.New();
-
-        await _host.InvokeAsync(new SealCrateThroughTheDispatcher(id, "joined"));
-
-        (await CrateExists(id)).Should().BeTrue();
-        await Testing.Integration.Eventually.AssertAsync(
-            () => Task.FromResult(CrateSealedHandler.Deliveries.ContainsKey(id)), TimeSpan.FromSeconds(20), "CrateSealed delivered");
-        await Task.Delay(TimeSpan.FromSeconds(2));
-        CrateSealedHandler.Deliveries[id].Should().Be(1);
-    }
-
-    [Fact]
     public async Task A_command_through_the_pipeline_saves_and_publishes()
     {
         var id = CrateId.New();
@@ -197,7 +168,9 @@ public sealed class WolverineHostTests : IAsyncLifetime
         result.IsSuccess.Should().BeTrue();
         (await CrateExists(id)).Should().BeTrue();
         await Testing.Integration.Eventually.AssertAsync(
-            () => Task.FromResult(CrateSealedHandler.Deliveries.ContainsKey(id)), TimeSpan.FromSeconds(20), "CrateSealed delivered");
+            () => Task.FromResult(CrateAnnouncedHandler.Deliveries.ContainsKey(id.Value)), TimeSpan.FromSeconds(20), "CrateAnnounced delivered");
+        await Task.Delay(TimeSpan.FromSeconds(1));
+        CrateAnnouncedHandler.Deliveries[id.Value].Should().Be(1);
     }
 
     [Fact]
@@ -215,6 +188,6 @@ public sealed class WolverineHostTests : IAsyncLifetime
             .Which.MessageText.Should().Be("crate refused at commit");
         (await CrateExists(id)).Should().BeFalse();
         await Task.Delay(500);
-        CrateSealedHandler.Deliveries.Should().NotContainKey(id);
+        CrateAnnouncedHandler.Deliveries.Should().NotContainKey(id.Value);
     }
 }

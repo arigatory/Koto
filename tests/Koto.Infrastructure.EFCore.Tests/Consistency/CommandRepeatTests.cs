@@ -59,20 +59,39 @@ public sealed record TallyAnnounced : IntegrationEvent
     public string Tag { get; init; } = "";
 }
 
-/// <summary>What left the service, by tag.</summary>
+public sealed record TallyBumpedOutside : IntegrationEvent
+{
+    public const string Topic = "tallies.bumped";
+
+    public string Tag { get; init; } = "";
+}
+
+/// <summary>What left the service, by tag, and how often the domain event handler ran.</summary>
 public static class TallyOutside
 {
     public static readonly ConcurrentQueue<string> Bumped = new();
     public static readonly ConcurrentQueue<string> Announced = new();
+    public static readonly ConcurrentDictionary<string, int> HandlerRuns = new();
 
     public static int BumpedCount(string tag) => Bumped.Count(t => t == tag);
 
     public static int AnnouncedCount(string tag) => Announced.Count(t => t == tag);
 }
 
-public static class TallyBumpedHandler
+/// <summary>The domain event handler of the tally (ADR-040): it runs in the commit and tells other services.</summary>
+public sealed class TellAboutTheBump(IIntegrationEventPublisher publisher) : IDomainEventHandler<TallyBumped>
 {
-    public static void Handle(TallyBumped bumped) => TallyOutside.Bumped.Enqueue(bumped.Tag);
+    public async Task<AppResult> HandleAsync(TallyBumped bumped, CancellationToken ct)
+    {
+        TallyOutside.HandlerRuns.AddOrUpdate(bumped.Tag, 1, (_, n) => n + 1);
+        await publisher.PublishAsync(new TallyBumpedOutside { Tag = bumped.Tag, OccurredAt = DateTimeOffset.UnixEpoch }, ct);
+        return AppResult.Ok;
+    }
+}
+
+public static class TallyBumpedOutsideHandler
+{
+    public static void Handle(TallyBumpedOutside bumped) => TallyOutside.Bumped.Enqueue(bumped.Tag);
 }
 
 public static class TallyAnnouncedHandler
@@ -140,7 +159,8 @@ public sealed class BumpTallyHandler(
 
 /// <summary>
 /// The command is repeated in its own scope after a full rollback (ADR-035, review 2026-12 round 2: N1, N4, N5, N6):
-/// nothing of a losing attempt survives — not its rows, not its raw SQL, not the events waiting for the commit.
+/// nothing of a losing attempt survives — not its rows, not its raw SQL, not the events waiting for the commit. The
+/// domain event handler runs again with the repeat, and one set of integration events leaves (ADR-040).
 /// </summary>
 public sealed class CommandRepeatTests : IAsyncLifetime
 {
@@ -159,7 +179,7 @@ public sealed class CommandRepeatTests : IAsyncLifetime
         _host = await Host.CreateDefaultBuilder()
             .UseWolverine(opts =>
             {
-                opts.Discovery.IncludeAssembly(typeof(TallyBumpedHandler).Assembly);
+                opts.Discovery.IncludeAssembly(typeof(TallyBumpedOutsideHandler).Assembly);
                 opts.PersistMessagesWithPostgresql(connection);
                 opts.Policies.UseDurableOutboxOnAllSendingEndpoints();
                 opts.UseEntityFrameworkCoreTransactions();
@@ -170,6 +190,7 @@ public sealed class CommandRepeatTests : IAsyncLifetime
                 services.AddScoped<TallyUser>();
                 services.AddKotoApplication(o => { o.AddTransactionBehavior(); o.ValidateHandlers = false; });
                 services.AddTransient<ICommandHandler<BumpTally>, BumpTallyHandler>();
+                services.AddTransient<IDomainEventHandler<TallyBumped>, TellAboutTheBump>();
                 services.AddScoped<IIntegrationEventPublisher, OutboxPublisher>();
             })
             .StartAsync();
@@ -257,6 +278,8 @@ public sealed class CommandRepeatTests : IAsyncLifetime
         }
 
         Rival.RunsOf("n1-lost").Should().Be(2);
+        // The losing attempt fails when the commit saves the tally, before its handlers run; the repeat runs them.
+        TallyOutside.HandlerRuns["n1-lost"].Should().Be(1);
         await Delivered(() => TallyOutside.BumpedCount("n1-second") == 1, "the second command's event");
         await Task.Delay(Settle);
         TallyOutside.BumpedCount("n1-lost").Should().Be(1);
@@ -329,9 +352,9 @@ public sealed class CommandRepeatTests : IAsyncLifetime
         TallyOutside.AnnouncedCount(tag).Should().Be(succeeded);
     }
 
-    // N5: an explicit transaction around SaveChanges is not Wolverine's; the event must not vanish without a word.
+    // N5: an explicit transaction around SaveChanges does not handle domain events; the save refuses at once (ADR-040).
     [Fact]
-    public async Task SaveChanges_inside_an_explicit_transaction_refuses_to_commit_events_nobody_published()
+    public async Task SaveChanges_inside_an_explicit_transaction_refuses_events_nobody_handled()
     {
         var tally = Tally.Create(max: 5);
         _ = tally.Bump("n5-explicit");
@@ -341,11 +364,10 @@ public sealed class CommandRepeatTests : IAsyncLifetime
             var db = scope.ServiceProvider.GetRequiredService<TallyDb>();
             await using var transaction = await db.Database.BeginTransactionAsync();
             db.Tallies.Add(tally);
-            await db.SaveChangesAsync();
 
-            var commit = () => transaction.CommitAsync();
+            var save = () => db.SaveChangesAsync();
 
-            (await commit.Should().ThrowAsync<InvalidOperationException>()).Which.Message.Should().Contain("TallyBumped");
+            (await save.Should().ThrowAsync<InvalidOperationException>()).Which.Message.Should().Contain("TallyBumped");
         }
 
         (await Scalar($"SELECT count(*) FROM tallies WHERE \"Id\" = '{tally.Id.Value}'")).Should().Be(0);

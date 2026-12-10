@@ -1,12 +1,14 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.Hosting;
+using Parcels;
 using Wolverine;
 
 namespace Koto.Messaging.Wolverine.Postgres.Tests.Outbox;
 
 /// <summary>
-/// Runtime B1 and B2 of the 2026-12 review: a domain event reaches its in-process handler exactly once on every
-/// road a Koto service commits by, and an integration event leaves the service with the commit, never without it.
+/// Runtime B1 and B2 of the 2026-12 review, after ADR-040: a domain event is handled in the transaction of its command
+/// (here by publishing an integration event), and an integration event leaves the service with the commit, once, never
+/// without it.
 /// </summary>
 public sealed class ExactlyOnceDeliveryTests(OutboxPostgres postgres) : IClassFixture<OutboxPostgres>, IAsyncLifetime
 {
@@ -28,33 +30,13 @@ public sealed class ExactlyOnceDeliveryTests(OutboxPostgres postgres) : IClassFi
     private static string NewLabel() => Guid.NewGuid().ToString("N");
 
     [Fact]
-    public async Task A_command_through_the_dispatcher_delivers_its_domain_event_once()
+    public async Task The_integration_event_a_domain_event_handler_publishes_leaves_once_with_the_commit()
     {
         var label = NewLabel();
 
         (await OutboxHost.SendAsync(_plain, new ShipParcelCommand(label))).IsSuccess.Should().BeTrue();
 
-        (await Deliveries.SettleAsync("domain:" + label)).Should().Be(1);
-    }
-
-    [Fact]
-    public async Task A_wolverine_handler_that_commits_delivers_its_domain_event_once()
-    {
-        var label = NewLabel();
-
-        await _plain.MessageBus().InvokeAsync(new ShipParcelMessage(label));
-
-        (await Deliveries.SettleAsync("domain:" + label)).Should().Be(1);
-    }
-
-    [Fact]
-    public async Task A_wolverine_handler_under_the_transactional_middleware_delivers_its_domain_event_once()
-    {
-        var label = NewLabel();
-
-        await _plain.MessageBus().InvokeAsync(new ShipParcelInTransactionMessage(label));
-
-        (await Deliveries.SettleAsync("domain:" + label)).Should().Be(1);
+        (await Deliveries.SettleAsync("shipped:" + label)).Should().Be(1);
     }
 
     [Fact]
@@ -65,6 +47,7 @@ public sealed class ExactlyOnceDeliveryTests(OutboxPostgres postgres) : IClassFi
         (await OutboxHost.SendAsync(_plain, new AnnounceParcelCommand(label, Fail: true))).IsFailure.Should().BeTrue();
 
         (await Deliveries.SettleAsync("integration:" + label, expectAny: false)).Should().Be(0);
+        Deliveries.Of("shipped:" + label).Should().Be(0, "the domain event handler's integration event rolled back with the command");
         (await OutboxHost.CountParcelsAsync(_plainDb, label)).Should().Be(0);
     }
 
@@ -77,41 +60,6 @@ public sealed class ExactlyOnceDeliveryTests(OutboxPostgres postgres) : IClassFi
 
         (await Deliveries.SettleAsync("integration:" + label)).Should().Be(1);
         (await OutboxHost.CountParcelsAsync(_plainDb, label)).Should().Be(1);
-    }
-
-    [Fact]
-    public async Task An_integration_event_published_in_a_wolverine_handler_leaves_once_with_the_commit()
-    {
-        var label = NewLabel();
-
-        await _plain.MessageBus().InvokeAsync(new AnnounceParcelMessage(label));
-
-        (await Deliveries.SettleAsync("integration:" + label)).Should().Be(1);
-        (await Deliveries.SettleAsync("domain:" + label)).Should().Be(1);
-    }
-
-    [Fact]
-    public async Task An_integration_event_published_in_a_handler_that_wolverine_commits_leaves_once_with_the_commit()
-    {
-        var label = NewLabel();
-
-        await _plain.MessageBus().InvokeAsync(new AnnounceParcelInTransactionMessage(label));
-
-        (await Deliveries.SettleAsync("integration:" + label)).Should().Be(1);
-        (await Deliveries.SettleAsync("domain:" + label)).Should().Be(1);
-        (await OutboxHost.CountParcelsAsync(_plainDb, label)).Should().Be(1);
-    }
-
-    // Runtime I9, probe-b I4/I5: a translator is found whatever its name and its event id is derived from the domain event.
-    [Fact]
-    public async Task A_translator_turns_the_domain_event_into_an_integration_event_with_a_derived_id()
-    {
-        var label = NewLabel();
-
-        (await OutboxHost.SendAsync(_plain, new ShipParcelCommand(label))).IsSuccess.Should().BeTrue();
-
-        (await Deliveries.SettleAsync("translated:" + label)).Should().Be(1);
-        ParcelShippedIntegrationEventHandler.EventIds[label].Version.Should().Be(5);
     }
 
     // Probe-b I3: an in-process subscriber gets the same retries as a Kafka consumer instead of dead letter at once.

@@ -4,8 +4,7 @@ namespace Koto.Messaging.Wolverine.Consuming;
 
 /// <summary>
 /// Renews a claim while the work runs, so a long consumer keeps it (N15): three times per
-/// <see cref="IProcessedMessageStore.ClaimTimeout"/>. Used by <see cref="IntegrationEventConsumerBase{TEvent}"/> and
-/// <c>DomainEventHandler&lt;TEvent&gt;</c>.
+/// <see cref="IProcessedMessageStore.ClaimTimeout"/>. Used by <see cref="IntegrationEventConsumerBase{TEvent}"/>.
 /// </summary>
 internal sealed class ClaimRenewal : IAsyncDisposable
 {

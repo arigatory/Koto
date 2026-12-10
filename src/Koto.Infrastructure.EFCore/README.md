@@ -78,7 +78,7 @@ A navigation to another aggregate root is not a part and is not checked: keep th
 builder.Services.AddKotoEFCore<AppDbContext>(opts =>
     opts.UseNpgsql(builder.Configuration.GetConnectionString("Db")));
 
-// Wolverine setup — durable outbox (required for events to be delivered), Koto.Messaging.Wolverine.Postgres
+// Wolverine setup — durable outbox (required for integration events), Koto.Messaging.Wolverine.Postgres
 builder.Host.UseWolverine(opts =>
 {
     opts.UseKotoDurableOutbox(connectionString);                       // envelopes in Postgres + EF Core transactions
@@ -86,14 +86,19 @@ builder.Host.UseWolverine(opts =>
 });
 ```
 
-### Domain events: one road
+### The unit of work: the only thing that commits
 
 `AddKotoEFCore` registers `EfCoreUnitOfWork<TContext>` as the default `IUnitOfWork` (`TryAddScoped` — your own
-registration wins). On `CommitAsync` it collects the uncommitted domain events of tracked aggregates and writes them
-into Wolverine's EF Core outbox in the same transaction as your entity changes; Wolverine delivers them after the
-commit. This is the only road, whether the commit runs in `TransactionBehavior` (HTTP endpoints) or in a Wolverine
-handler: every event is delivered once. Do not add Wolverine's `PublishDomainEventsFromEntityFrameworkCore` — on
-top of the unit of work it delivers every event twice, and `UseKotoDurableOutbox` refuses to start with it.
+registration wins). It is a database transaction held while the handler runs (ADR-035): raw SQL a handler runs itself
+(`ExecuteUpdateAsync`, `ExecuteSqlAsync`) commits with the command, rolls back with it and is not repeated by a lost race.
+`CommitAsync`, in that transaction:
+
+1. saves the changes and hands the domain events the aggregates raised to their `IDomainEventHandler<TEvent>`s
+   (ADR-040), round after round while the handlers raise new ones; a handler sees the command's changes in its own
+   queries too;
+2. lets every `ICommitParticipant` write (the mark of a consumed integration event, Koto.Messaging.Wolverine);
+3. writes the integration events published through `IIntegrationEventPublisher` into Wolverine's EF Core outbox and
+   commits; Wolverine sends them after the commit.
 
 ```csharp
 public async Task<AppResult<Guid>> HandleAsync(PlaceOrderCommand command, CancellationToken ct = default)
@@ -102,48 +107,28 @@ public async Task<AppResult<Guid>> HandleAsync(PlaceOrderCommand command, Cancel
     if (placed.IsFailure) return placed.Errors;
 
     _orders.Add(placed.Value);
-    await _publisher.PublishAsync(new OrderPlacedV1(placed.Value.Id.Value), ct); // integration event: waits for the commit
-    return placed.Value.Id.Value;          // TransactionBehavior commits: entities + both events, one transaction
-}
+    return placed.Value.Id.Value;          // TransactionBehavior commits: the order, what its event handlers changed,
+}                                          // the integration events they published — one transaction
 ```
 
-Integration events published through `IIntegrationEventPublisher` ride the same commit and are dropped by a
-rollback. A domain event nobody reacts to is marked `[NotPublished]`; any other domain event without a handler stops
-the start (see Koto.Messaging.Wolverine.Postgres).
+A refusal of a domain event handler or any failure rolls everything back. A rollback also forgets the tracked changes
+and the queued integration events, and every commit takes a fresh outbox, so a failed attempt never sends anything
+with a later commit of the scope.
 
-If there are events and no Wolverine outbox (`IDbContextOutbox`) is registered, `CommitAsync` **throws** instead of
-saving and dropping them silently — configure Wolverine or register your own `IUnitOfWork` that dispatches them.
-
-A direct `dbContext.SaveChangesAsync()` with pending domain events throws for the same reason: commit through
-`IUnitOfWork`. A Wolverine handler under `AutoApplyTransactions()` / `[Transactional]` needs nothing extra: before
-Wolverine saves, Koto puts the aggregates' events into the handler's outbox (`AddKotoEFCore` registers its own
-scraper). Events already committed through `IUnitOfWork` are gone from the aggregates, so each is delivered once
-(ADR-030 §6). Wolverine's `PublishDomainEventsFromEntityFrameworkCore` stays refused. Such a handler returns an
-integration event as a cascading message (it rides the same outbox): `IIntegrationEventPublisher` hands the event to
-`IUnitOfWork`, and nobody commits that one here.
-
-The unit of work is a database transaction held while the handler runs: raw SQL a handler runs itself
-(`ExecuteUpdateAsync`, `ExecuteSqlAsync`) commits with the command, rolls back with it and is not repeated by a lost race.
-A rollback also forgets the tracked changes, the queued integration events and the outbox envelopes, and every commit
-takes a fresh outbox, so a failed attempt never sends anything with a later commit of the scope.
-
-`SaveChangesAsync` inside a transaction you opened yourself (`Database.BeginTransactionAsync`) keeps the events on the
-aggregates, and committing that transaction **throws** while they are unpublished: only a Wolverine handler's commit
-takes them there. A command dispatched inside a Wolverine handler under `AutoApplyTransactions()` joins Wolverine's
-transaction (`HasActiveTransaction` is `true`), and Wolverine commits it.
+Only the unit of work commits (ADR-042): a direct `dbContext.SaveChangesAsync()` with pending domain events throws,
+also inside a transaction you opened yourself, and a Wolverine handler does not take the context (it sends a command).
 
 ### Without Wolverine
 
-A service whose aggregates raise no domain events does not need Wolverine. One call replaces the
-hand-written `AddDbContext` + repository + `IUnitOfWork` registrations:
+Domain events need no Wolverine. One call replaces the hand-written `AddDbContext` + repository + `IUnitOfWork`
+registrations:
 
 ```csharp
 builder.Services.AddKotoEFCoreWithoutOutbox<AppDbContext>(opts =>
     opts.UseNpgsql(builder.Configuration.GetConnectionString("Db")));
 ```
 
-It registers `EfCoreUnitOfWork<TContext>` as the default `IUnitOfWork` (TryAdd — your own wins). There is
-no outbox, so the first domain event an aggregate raises makes `CommitAsync` throw rather than be lost:
+There is no outbox, so an integration event published by a command makes `CommitAsync` throw rather than be lost:
 that is the signal to move to `AddKotoEFCore` with Wolverine.
 
 ### 3 — Use a repository
@@ -154,8 +139,7 @@ Rely on the registered `IRepository<Order, OrderId>`, or derive a repository for
 public class OrderRepository(RepositoryContext context) : Repository<Order, OrderId>(context);
 ```
 
-`AddKotoEFCore` registers `RepositoryContext` for the scope's context (and no second `DbContext` service, so Wolverine's
-`AutoApplyTransactions()` works). In a test without a container: `new Repository<Order, OrderId>(new RepositoryContext<AppDbContext>(db))`.
+`AddKotoEFCore` registers `RepositoryContext` for the scope's context. In a test without a container: `new Repository<Order, OrderId>(new RepositoryContext<AppDbContext>(db))`.
 
 ## Pagination
 
@@ -178,8 +162,10 @@ The query must be ordered (`OrderBy`), otherwise page boundaries are undefined.
   `ClearDomainEvents()` before it saves. Delete `PublishDomainEventsFromEntityFrameworkCore`.
 - The unit of work holds a database transaction while the handler runs; the repeat of a command after a lost race
   runs in the same scope after a full rollback (ADR-035). Raw SQL in a handler is part of the command.
-- `SaveChanges` inside an explicit `BeginTransaction` with pending domain events throws at commit: commit through the
-  unit of work.
+- `SaveChanges` with pending domain events throws, inside an explicit transaction too: commit through the unit of work.
+- Domain events are handled inside the commit (ADR-040), not through the outbox; Koto's scraper is gone and a
+  Wolverine handler does not take the context (ADR-042). `EfCoreUnitOfWork` takes `DomainEventDispatcher` and
+  `ICommitParticipant`s; `HasActiveTransaction` / `CurrentTransaction` are gone.
 
 Guide with before/after code: [From 0.5.0-preview.9 to preview.10](https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md#from-050-preview9-to-preview10).
 

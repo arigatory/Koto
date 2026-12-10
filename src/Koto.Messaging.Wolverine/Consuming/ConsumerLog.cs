@@ -21,7 +21,7 @@ internal static partial class ConsumerLog
     public static partial void Duplicate(ILogger logger, string eventType, Guid eventId, string consumer);
 
     [LoggerMessage(EventId = 2004, Level = LogLevel.Information,
-        Message = "{EventType} {EventId} is still being processed by another copy of {Consumer}; this copy will be retried")]
+        Message = "{EventType} {EventId} is still being processed by another copy of {Consumer}; this copy comes back later")]
     public static partial void InProgress(ILogger logger, string eventType, Guid eventId, string consumer);
 
     [LoggerMessage(EventId = 2006, Level = LogLevel.Debug,
@@ -43,6 +43,10 @@ internal static partial class ConsumerLog
     [LoggerMessage(EventId = 2010, Level = LogLevel.Warning,
         Message = "{Consumer} could not renew its claim on {EventType} {EventId}; another copy may take the event over when the claim expires")]
     public static partial void RenewalFailed(ILogger logger, Exception exception, string eventType, Guid eventId, string consumer);
+
+    [LoggerMessage(EventId = 2012, Level = LogLevel.Warning,
+        Message = "{Consumer} consumed {EventType} {EventId}, and its command refused with {Codes}")]
+    public static partial void Refused(ILogger logger, string eventType, Guid eventId, string consumer, string codes);
 
     [LoggerMessage(EventId = 2011, Level = LogLevel.Debug, Message = "Handling command {CommandType}")]
     public static partial void HandlingCommand(ILogger logger, string commandType);

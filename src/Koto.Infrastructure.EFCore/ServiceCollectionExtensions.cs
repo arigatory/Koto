@@ -1,5 +1,4 @@
 using Koto.Application;
-using Koto.Domain;
 using Koto.Infrastructure.EFCore.Consistency;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -17,8 +16,9 @@ public static class ServiceCollectionExtensions
     /// (outbox in the same transaction) and the generic <see cref="Repository{TAgg,TId}"/>.
     /// </summary>
     /// <remarks>
-    /// Domain events are published by <see cref="EfCoreUnitOfWork{TContext}"/> on commit; do not also switch on
-    /// Wolverine's <c>PublishDomainEventsFromEntityFrameworkCore</c> (every event would be delivered twice, ADR-030).
+    /// <see cref="EfCoreUnitOfWork{TContext}"/> is the only thing that commits (ADR-042): domain events go to their
+    /// handlers inside its transaction, integration events through Wolverine's outbox with its commit. Wolverine handlers
+    /// do not take the context (a startup check of <c>Koto.Messaging.Wolverine</c> refuses them): they send a command.
     /// </remarks>
     public static IServiceCollection AddKotoEFCore<TContext>(
         this IServiceCollection services,
@@ -30,12 +30,7 @@ public static class ServiceCollectionExtensions
         // The repositories and the unit of work of one handler must share one context instance: Wolverine resolves
         // it from the handler's scope instead of building its own in generated code.
         services.ConfigureWolverine(opts => opts.CodeGeneration.AlwaysUseServiceLocationFor<TContext>());
-        // A Wolverine handler whose transaction Wolverine commits (AutoApplyTransactions) publishes the aggregates'
-        // domain events through its outbox before the save; KotoDbContext refuses to drop events nobody took.
-        services.TryAddEnumerable(ServiceDescriptor.Singleton<IDomainEventScraper, KotoDomainEventScraper>());
-        // Default unit of work: commits publish domain events through the Wolverine outbox.
-        // TryAdd — a hand-written IUnitOfWork registered by the consumer wins.
-        services.TryAddScoped<IUnitOfWork, EfCoreUnitOfWork<TContext>>();
+        AddUnitOfWork<TContext>(services);
         return services;
     }
 
@@ -45,10 +40,9 @@ public static class ServiceCollectionExtensions
     /// as the default <see cref="IUnitOfWork"/> — the registrations such a service would otherwise write by hand.
     /// </summary>
     /// <remarks>
-    /// There is no outbox, so domain events have nowhere to go: <see cref="EfCoreUnitOfWork{TContext}.CommitAsync"/>
-    /// throws when a tracked aggregate raised one, instead of saving and dropping it. Use this for services whose
-    /// aggregates raise no domain events; once they do, switch to <see cref="AddKotoEFCore{TContext}"/> with Wolverine
-    /// or register your own <see cref="IUnitOfWork"/> before this call (TryAdd — yours wins).
+    /// Domain events work as with Wolverine: their handlers run inside the commit (ADR-040). There is no outbox, so
+    /// integration events have nowhere to go: <see cref="EfCoreUnitOfWork{TContext}.CommitAsync"/> throws when one was
+    /// published, instead of saving and dropping it; switch to <see cref="AddKotoEFCore{TContext}"/> with Wolverine then.
     /// </remarks>
     public static IServiceCollection AddKotoEFCoreWithoutOutbox<TContext>(
         this IServiceCollection services,
@@ -57,14 +51,20 @@ public static class ServiceCollectionExtensions
     {
         services.AddDbContext<TContext>(configure);
         AddRepositories<TContext>(services);
-        services.TryAddScoped<IUnitOfWork, EfCoreUnitOfWork<TContext>>();
+        AddUnitOfWork<TContext>(services);
         return services;
     }
 
-    // The generic repository works on the concrete context through a holder that is not itself a DbContext
-    // registration (Wolverine's AutoApplyTransactions() refuses a second DbContext type) but depends on TContext by
-    // its constructor, so Wolverine sees which context a handler that takes a repository uses. TryAdd — with several
-    // contexts in one service the first registered one backs the generic repository.
+    // TryAdd — a hand-written IUnitOfWork registered by the application wins.
+    private static void AddUnitOfWork<TContext>(IServiceCollection services)
+        where TContext : KotoDbContext
+    {
+        services.TryAddScoped<DomainEventDispatcher>();
+        services.TryAddScoped<IUnitOfWork, EfCoreUnitOfWork<TContext>>();
+    }
+
+    // The generic repository works on the concrete context through a holder; TryAdd — with several contexts in one
+    // service the first registered one backs the generic repository.
     private static void AddRepositories<TContext>(IServiceCollection services)
         where TContext : KotoDbContext
     {

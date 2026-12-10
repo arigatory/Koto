@@ -14,8 +14,10 @@ public sealed record AccountId(Guid Value) : StronglyTypedId<Guid>(Value)
     public static AccountId New() => new(Guid.NewGuid());
 }
 
+[NoHandler]
 public sealed record AccountOpened(Guid AccountId) : DomainEvent;
 
+[NoHandler]
 public sealed record CoinsMoved(Guid AccountId, int Delta) : DomainEvent;
 
 public sealed class Account : EventSourcedAggregateRoot<AccountId>
@@ -141,19 +143,30 @@ public sealed class MartenUnitOfWorkTests : IAsyncLifetime
         (await query.LoadAsync<ProcessedOperation>("doomed:1")).Should().BeNull();
     }
 
+    // ADR-040: until the commit, the unit of work's own copy is what the repository returns (a domain event handler
+    // sees the change the command made); the stream is written only by the commit.
     [Fact]
-    public async Task Single_aggregate_SaveAsync_still_works()
+    public async Task The_repository_returns_the_staged_aggregate_until_the_commit()
     {
         var account = Account.Open();
         account.Move(10);
 
         await using var scope = _provider.CreateAsyncScope();
-        var repo = scope.ServiceProvider
-            .GetRequiredService<IEventSourcedRepository<Account, AccountId>>();
+        var repo = scope.ServiceProvider.GetRequiredService<IEventSourcedRepository<Account, AccountId>>();
+        repo.Append(account);
 
-        await repo.SaveAsync(account);
+        (await repo.GetByIdAsync(account.Id)).Should().BeSameAs(account);
+        await using (var other = _provider.CreateAsyncScope())
+        {
+            (await other.ServiceProvider.GetRequiredService<IEventSourcedRepository<Account, AccountId>>().GetByIdAsync(account.Id))
+                .Should().BeNull("nothing is written before the commit");
+        }
+
+        await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().CommitAsync();
 
         account.UncommittedEvents.Should().BeEmpty();
-        (await repo.GetByIdAsync(account.Id))!.Balance.Should().Be(10);
+        await using var read = _provider.CreateAsyncScope();
+        (await read.ServiceProvider.GetRequiredService<IEventSourcedRepository<Account, AccountId>>().GetByIdAsync(account.Id))!
+            .Balance.Should().Be(10);
     }
 }

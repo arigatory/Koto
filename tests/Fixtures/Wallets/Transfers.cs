@@ -1,7 +1,7 @@
 using System.Collections.Concurrent;
 using Koto.Application;
 using Koto.Domain;
-using Koto.Messaging.Wolverine;
+using Microsoft.EntityFrameworkCore;
 
 namespace Wallets;
 
@@ -30,41 +30,8 @@ public sealed class SendCoinsHandler(IRepository<Wallet, WalletId> wallets, Time
         if (coins.IsFailure)
             return coins.Errors;
 
-        var sent = sender.Send(command.Transfer, command.To, coins.Value, time.GetUtcNow());
-        if (sent.IsSuccess)
-            Probe.Raised[command.Transfer] = sender.DomainEvents.OfType<CoinsSent>().Last();
-        return sent;
-    }
-}
-
-public sealed record ReceiveCoins(TransferId Transfer, WalletId To, Coins Coins) : ICommand;
-
-public sealed class ReceiveCoinsHandler(IRepository<Wallet, WalletId> wallets) : ICommandHandler<ReceiveCoins>
-{
-    public async Task<AppResult> HandleAsync(ReceiveCoins command, CancellationToken ct = default)
-    {
-        if (await wallets.GetByIdAsync(command.To, ct) is not { } recipient)
-            return new WalletNotFound(command.To);
-
-        var received = recipient.Receive(command.Coins);
-        if (received.IsSuccess && Probe.CrashOnce.TryRemove(command.Transfer, out _))
-            throw new InvalidOperationException("The process died before the commit.");
-        return received;
-    }
-}
-
-public sealed record ReturnCoins(TransferId Transfer, WalletId To, Coins Coins) : ICommand;
-
-public sealed class ReturnCoinsHandler(IRepository<Wallet, WalletId> wallets) : ICommandHandler<ReturnCoins>
-{
-    public async Task<AppResult> HandleAsync(ReturnCoins command, CancellationToken ct = default)
-    {
-        if (await wallets.GetByIdAsync(command.To, ct) is not { } sender)
-            return new WalletNotFound(command.To);
-
-        sender.TakeBack(command.Coins);
-        Probe.Returned[command.Transfer] = true;
-        return Result.Ok;
+        Probe.Attempts.AddOrUpdate(command.Transfer, 1, (_, n) => n + 1);
+        return sender.Send(command.Transfer, command.To, coins.Value, time.GetUtcNow());
     }
 }
 
@@ -81,24 +48,59 @@ public sealed class FreezeWalletHandler(IRepository<Wallet, WalletId> wallets) :
     }
 }
 
-/// <summary>When coins are sent, the recipient receives them; when the recipient refuses, the sender takes them back.</summary>
-public sealed class CreditTheRecipient : DomainEventHandler<CoinsSent>
+/// <summary>When coins are sent, the recipient receives them; a refusal of the recipient refuses the transfer.</summary>
+public sealed class CreditTheRecipient(IRepository<Wallet, WalletId> wallets, WalletDb db) : IDomainEventHandler<CoinsSent>
 {
-    protected override ICommand Then(CoinsSent sent) => new ReceiveCoins(sent.TransferId, sent.To, sent.Coins);
+    public async Task<AppResult> HandleAsync(CoinsSent sent, CancellationToken ct)
+    {
+        // What a handler sees in a query of its own: the sender's debit, saved in the transaction before the handlers ran.
+        Probe.SenderBalanceSeen[sent.TransferId] = await db.Wallets.AsNoTracking()
+            .Where(w => w.Id == sent.From).Select(w => w.Balance).SingleAsync(ct);
+        if (Probe.Throw.TryRemove(sent.TransferId, out _))
+            throw new InvalidOperationException("The handler broke.");
 
-    protected override ICommand? IfRefused(CoinsSent sent, IReadOnlyList<EnrichedError> errors) =>
-        new ReturnCoins(sent.TransferId, sent.From, sent.Coins);
+        if (await wallets.GetByIdAsync(sent.To, ct) is not { } recipient)
+            return new WalletNotFound(sent.To);
+        return recipient.Receive(sent.TransferId, sent.Coins);
+    }
+}
+
+/// <summary>An integration event from a domain event: it leaves with the commit of the transfer, or not at all.</summary>
+public sealed class AnnounceTheTransfer(IIntegrationEventPublisher publisher) : IDomainEventHandler<CoinsReceived>
+{
+    public async Task<AppResult> HandleAsync(CoinsReceived received, CancellationToken ct)
+    {
+        await publisher.PublishAsync(new CoinsTransferred
+        {
+            TransferId = received.TransferId.Value,
+            To = received.To.Value,
+            Coins = received.Coins.Amount,
+            OccurredAt = DateTimeOffset.UnixEpoch,
+        }, ct);
+        return Result.Ok;
+    }
+}
+
+public sealed record CoinsTransferred : IntegrationEvent
+{
+    public const string Topic = "wallets.coins-transferred";
+
+    public Guid TransferId { get; init; }
+
+    public Guid To { get; init; }
+
+    public int Coins { get; init; }
 }
 
 /// <summary>What the tests observe and the faults they inject.</summary>
 public static class Probe
 {
-    /// <summary>The CoinsSent each committed transfer raised (the last attempt wins: it is the one that committed).</summary>
-    public static readonly ConcurrentDictionary<TransferId, CoinsSent> Raised = new();
+    /// <summary>How many times the handler of each transfer ran (a repeat after a conflict runs it again).</summary>
+    public static readonly ConcurrentDictionary<TransferId, int> Attempts = new();
 
-    /// <summary>Transfers whose coins came back.</summary>
-    public static readonly ConcurrentDictionary<TransferId, bool> Returned = new();
+    /// <summary>The sender's balance the recipient's handler read from the database.</summary>
+    public static readonly ConcurrentDictionary<TransferId, int> SenderBalanceSeen = new();
 
-    /// <summary>Transfers whose first receive dies before its commit.</summary>
-    public static readonly ConcurrentDictionary<TransferId, bool> CrashOnce = new();
+    /// <summary>Transfers whose recipient handler throws once.</summary>
+    public static readonly ConcurrentDictionary<TransferId, bool> Throw = new();
 }
