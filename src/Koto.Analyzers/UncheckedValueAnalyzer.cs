@@ -13,8 +13,8 @@ namespace Koto.Analyzers;
 /// The check is local: it looks at the code around the read. The value is safe when the read is
 /// <list type="bullet">
 /// <item><description>after a guard in an enclosing block that leaves on failure:
-/// <c>if (x.IsFailure) return x.Errors;</c> (or <c>throw</c>, <c>continue</c>, <c>break</c>);</description></item>
-/// <item><description>in the branch of an <c>if</c>, a <c>?:</c> or a <c>switch</c> arm that knows it:
+/// <c>if (x.IsFailure) return x.Errors;</c> (or <c>throw</c>, <c>continue</c>, <c>break</c>), whatever its <c>else</c> does;</description></item>
+/// <item><description>in the branch of an <c>if</c>, a <c>?:</c>, a <c>switch</c> arm or <c>case</c> that knows it:
 /// <c>if (x.IsSuccess) …</c>, <c>x.IsFailure ? … : x.Value</c>, <c>x.IsSuccess switch { true =&gt; x.Value, … }</c>;</description></item>
 /// <item><description>on the right of <c>x.IsSuccess &amp;&amp; …</c> or <c>x.IsFailure || …</c>;</description></item>
 /// <item><description>in a property pattern after the check: <c>x is { IsSuccess: true, Value: var v }</c>;</description></item>
@@ -22,7 +22,9 @@ namespace Koto.Analyzers;
 /// </list>
 /// Conditions may combine several results with <c>!</c>, <c>&amp;&amp;</c>, <c>||</c> and patterns (<c>is { IsFailure: true }</c>,
 /// <c>is not { IsSuccess: true }</c>). A check of <c>Result.Combine(a, b, …)</c> — directly or through a variable
-/// it was stored in and never written over — is a check of every part. Anything else is reported. Test projects
+/// it was stored in and never written over — is a check of every part; so is a check kept in a <c>bool</c>. A result is a
+/// variable, a parameter, a member, or a property read off one of those (<c>parsed.Email</c>, <c>x?.Value</c>); a result
+/// written over between its check and the read is unchecked again. Anything else is reported. Test projects
 /// (xUnit, NUnit, MSTest, TUnit) are not checked: a test reads the value it has just arranged.
 /// </para>
 /// </summary>
@@ -110,13 +112,13 @@ public sealed class UncheckedValueAnalyzer : DiagnosticAnalyzer
         // The result types themselves know when they have a value.
         if (results.IsResult(context.ContainingSymbol.ContainingType)) return;
 
-        var root = Root(value);
-        var checker = new Checker(results, root);
-        if (checker.IsChecked(value)) return;
+        var checker = new Checker(results, Root(value), value);
+        if (checker.IsChecked()) return;
 
         var answersResult = AnswersResult(context.ContainingSymbol, results);
-        var shown = value.Syntax is MemberAccessExpressionSyntax access ? access.Expression : value.Instance.Syntax;
-        if (Checker.Checkable(value.Instance) is null)
+        var shown = value.Syntax is MemberAccessExpressionSyntax access ? access.Expression
+            : Checker.Receiver(value.Instance)?.Syntax ?? value.Instance.Syntax;
+        if (Checker.Checkable(value.Instance).IsDefaultOrEmpty)
         {
             var expression = shown is ParenthesizedExpressionSyntax parenthesized ? parenthesized.Expression : shown;
             var leave = answersResult ? "if (result.IsFailure) return result.Errors;" : "if (result.IsFailure) …";
@@ -152,34 +154,43 @@ public sealed class UncheckedValueAnalyzer : DiagnosticAnalyzer
         return results.IsResult(returned);
     }
 
-    private sealed class Checker(Results results, IOperation root)
+    // A result is named by a path: a variable, a parameter, a member of this object or a static member, then the
+    // fields and properties read off it (`parsed.Email`).
+    private sealed class Checker(Results results, IOperation root, IPropertyReferenceOperation read)
     {
+        // Where the check being tried ends: a write to the result between it and the read makes it worthless.
+        private int _since;
+
         // Walks out from the read and looks for what makes it safe.
-        public bool IsChecked(IPropertyReferenceOperation read)
+        public bool IsChecked()
         {
             // `x is { IsSuccess: true, Value: var v }`: the value is read by the pattern, after the check before it.
             if (read.Instance is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.PatternInput })
                 return CheckedEarlierInPattern(read);
 
             var result = Checkable(read.Instance);
-            if (result is null) return false;
+            if (result.IsDefaultOrEmpty) return false;
 
             for (IOperation child = read, parent = read.Parent!; parent is not null; child = parent, parent = parent.Parent!)
             {
                 switch (parent)
                 {
-                    case IConditionalOperation branch when child == branch.WhenTrue && Implies(branch.Condition, result, true):
-                    case IConditionalOperation otherBranch when child == otherBranch.WhenFalse && Implies(otherBranch.Condition, result, false):
+                    case IConditionalOperation branch when child == branch.WhenTrue && Proven(branch.Condition, result, true):
+                    case IConditionalOperation otherBranch when child == otherBranch.WhenFalse && Proven(otherBranch.Condition, result, false):
                     case IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalAnd } both
-                        when child == both.RightOperand && Implies(both.LeftOperand, result, true):
+                        when child == both.RightOperand && Proven(both.LeftOperand, result, true):
                     case IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalOr } either
-                        when child == either.RightOperand && Implies(either.LeftOperand, result, false):
+                        when child == either.RightOperand && Proven(either.LeftOperand, result, false):
                     case ISwitchExpressionArmOperation arm
-                        when child == arm.Value && arm.Parent is ISwitchExpressionOperation choice && Matches(choice.Value, arm.Pattern, result, true):
+                        when child == arm.Value && arm.Parent is ISwitchExpressionOperation choice
+                                                && Proven(choice.Value, result, () => Matches(choice.Value, arm.Pattern, result, true)):
+                    case ISwitchCaseOperation section when section.Parent is ISwitchOperation statement
+                                                           && Proven(statement.Value, result, () => Knows(statement.Value, section, result)):
                         return true;
-                    case IBlockOperation block when GuardedEarlier(block, child, result):
+                    case IBlockOperation block when GuardedEarlier(block.Operations, child, result):
+                    case ISwitchCaseOperation section when GuardedEarlier(section.Body, child, result):
                         return true;
-                    case IAnonymousFunctionOperation lambda when result is IParameterSymbol parameter
+                    case IAnonymousFunctionOperation lambda when result.Length == 1 && result[0] is IParameterSymbol parameter
                                                                  && SymbolEqualityComparer.Default.Equals(parameter.ContainingSymbol, lambda.Symbol):
                         return FilteredOnSuccess(lambda);
                 }
@@ -188,7 +199,7 @@ public sealed class UncheckedValueAnalyzer : DiagnosticAnalyzer
             return false;
         }
 
-        private bool CheckedEarlierInPattern(IPropertyReferenceOperation read)
+        private static bool CheckedEarlierInPattern(IPropertyReferenceOperation read)
         {
             if (read.Parent is not IPropertySubpatternOperation subpattern || subpattern.Parent is not IRecursivePatternOperation pattern)
                 return false;
@@ -202,18 +213,31 @@ public sealed class UncheckedValueAnalyzer : DiagnosticAnalyzer
             return false;
         }
 
-        // An earlier statement of the block: `if (<failure>) <leave>;` with no else.
-        private bool GuardedEarlier(IBlockOperation block, IOperation statement, ISymbol result)
+        // An earlier statement of the block: `if (<failure>) <leave>;` — whatever its `else` does, past it the result succeeded.
+        private bool GuardedEarlier(ImmutableArray<IOperation> statements, IOperation statement, ImmutableArray<ISymbol> result)
         {
-            foreach (var earlier in block.Operations)
+            foreach (var earlier in statements)
             {
                 if (earlier == statement) return false;
-                if (earlier is IConditionalOperation { WhenFalse: null } guard && Leaves(guard.WhenTrue) && Implies(guard.Condition, result, false))
+                if (earlier is IConditionalOperation guard
+                    && ((Leaves(guard.WhenTrue) && Proven(guard.Condition, result, false))
+                        || (guard.WhenFalse is { } otherwise && Leaves(otherwise) && Proven(guard.Condition, result, true))))
+                {
                     return true;
+                }
             }
 
             return false;
         }
+
+        // A `case` of a `switch` statement whose every label means success: `case true:` on `x.IsSuccess`, `case { IsSuccess: true }:`.
+        private bool Knows(IOperation value, ISwitchCaseOperation section, ImmutableArray<ISymbol> result) =>
+            section.Clauses.All(clause => clause switch
+            {
+                ISingleValueCaseClauseOperation { Value.ConstantValue: { HasValue: true, Value: bool constant } } => Implies(value, result, constant),
+                IPatternCaseClauseOperation labelled => Matches(value, labelled.Pattern, result, true),
+                _ => false,
+            });
 
         private static bool Leaves(IOperation operation) => operation switch
         {
@@ -223,8 +247,52 @@ public sealed class UncheckedValueAnalyzer : DiagnosticAnalyzer
             _ => false,
         };
 
+        private bool Proven(IOperation condition, ImmutableArray<ISymbol> result, bool outcome) =>
+            Proven(condition, result, () => Implies(condition, result, outcome));
+
+        // The check holds, and nothing writes a new result over the checked one between the check and the read.
+        private bool Proven(IOperation check, ImmutableArray<ISymbol> result, Func<bool> holds)
+        {
+            _since = check.Syntax.Span.End;
+            return holds() && !WrittenOver(result);
+        }
+
+        private bool WrittenOver(ImmutableArray<ISymbol> result)
+        {
+            foreach (var operation in root.Descendants())
+            {
+                IEnumerable<IOperation> targets = operation switch
+                {
+                    IDeconstructionAssignmentOperation deconstruction => deconstruction.Target.DescendantsAndSelf(),
+                    IAssignmentOperation assignment => [assignment.Target],
+                    IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } argument => [argument.Value],
+                    _ => [],
+                };
+                if (!targets.Any(target => Starts(result, Checkable(target)))) continue;
+
+                var at = operation.Syntax.SpanStart;
+                if (at >= _since && at < read.Syntax.SpanStart) return true;
+                // A loop that writes after the read comes back to the read with the new result.
+                if (read.Syntax.Ancestors().Any(node => node is StatementSyntax && Loops(read, node)
+                                                        && node.Span.Contains(operation.Syntax.Span) && !node.Span.Contains(_since)))
+                    return true;
+            }
+
+            return false;
+        }
+
+        private static bool Loops(IOperation read, Microsoft.CodeAnalysis.SyntaxNode node)
+        {
+            for (var up = read.Parent; up is not null; up = up.Parent)
+            {
+                if (up is ILoopOperation loop && loop.Syntax == node) return true;
+            }
+
+            return false;
+        }
+
         // Does `condition` having the value `outcome` mean that `result` succeeded?
-        private bool Implies(IOperation condition, ISymbol result, bool outcome)
+        private bool Implies(IOperation condition, ImmutableArray<ISymbol> result, bool outcome)
         {
             condition = Unwrapped(condition)!;
 
@@ -238,12 +306,15 @@ public sealed class UncheckedValueAnalyzer : DiagnosticAnalyzer
                 IPropertyReferenceOperation { Property.Name: "IsSuccess" } success => outcome && Covers(success.Instance, result),
                 IPropertyReferenceOperation { Property.Name: "IsFailure" } failure => !outcome && Covers(failure.Instance, result),
                 IIsPatternOperation test => Matches(test.Value, test.Pattern, result, outcome),
+                // `var failed = x.IsFailure; if (failed) …`
+                ILocalReferenceOperation { Local.Type.SpecialType: SpecialType.System_Boolean } flag =>
+                    StoredOnce(flag.Local) is { } stored && Implies(stored, result, outcome),
                 _ => false,
             };
         }
 
         // Does `value` matching `pattern` (or not, by `outcome`) mean that `result` succeeded?
-        private bool Matches(IOperation value, IPatternOperation pattern, ISymbol result, bool outcome)
+        private bool Matches(IOperation value, IPatternOperation pattern, ImmutableArray<ISymbol> result, bool outcome)
         {
             switch (pattern)
             {
@@ -277,16 +348,16 @@ public sealed class UncheckedValueAnalyzer : DiagnosticAnalyzer
         }
 
         // Does `instance` succeeding mean that `result` succeeded? It is the result itself, or Result.Combine(…) of it.
-        private bool Covers(IOperation? instance, ISymbol result, int depth = 0)
+        private bool Covers(IOperation? instance, ImmutableArray<ISymbol> result, int depth = 0)
         {
             instance = Unwrapped(instance);
-            if (SymbolEqualityComparer.Default.Equals(Checkable(instance), result)) return true;
+            if (Same(Checkable(instance), result)) return true;
             if (depth > 2) return false;
 
             if (instance is IInvocationOperation { TargetMethod.Name: "Combine" } combine
                 && SymbolEqualityComparer.Default.Equals(combine.TargetMethod.ContainingType, results.Result))
             {
-                return Parts(combine).Any(part => SymbolEqualityComparer.Default.Equals(Checkable(part), result));
+                return Parts(combine).Any(part => Same(Checkable(part), result));
             }
 
             return instance is ILocalReferenceOperation local && StoredOnce(local.Local) is { } stored && Covers(stored, result, depth + 1);
@@ -309,7 +380,7 @@ public sealed class UncheckedValueAnalyzer : DiagnosticAnalyzer
             }
         }
 
-        // What a local is initialized with, if nothing writes over it afterwards.
+        // What a local is initialized with, if nothing writes over it afterwards. The check then begins there.
         private IOperation? StoredOnce(ILocalSymbol local)
         {
             IOperation? initializer = null;
@@ -327,6 +398,7 @@ public sealed class UncheckedValueAnalyzer : DiagnosticAnalyzer
                 }
             }
 
+            if (initializer is not null) _since = Math.Min(_since, initializer.Syntax.Span.End);
             return initializer;
         }
 
@@ -341,7 +413,7 @@ public sealed class UncheckedValueAnalyzer : DiagnosticAnalyzer
             {
                 if (earlier.TargetMethod.Name == "Where" && Predicate(earlier) is { } predicate
                     && predicate.Symbol.Parameters.Length == 1 && Returned(predicate) is { } test
-                    && Implies(test, predicate.Symbol.Parameters[0], true))
+                    && Implies(test, ImmutableArray.Create<ISymbol>(predicate.Symbol.Parameters[0]), true))
                 {
                     return true;
                 }
@@ -366,16 +438,61 @@ public sealed class UncheckedValueAnalyzer : DiagnosticAnalyzer
         private static IOperation? Returned(IAnonymousFunctionOperation lambda) =>
             lambda.Body.Operations.Length == 1 && lambda.Body.Operations[0] is IReturnOperation { ReturnedValue: { } returned } ? returned : null;
 
-        // A result that can be checked before it is read: a variable, a parameter, a field or a property of this object.
-        // A value read straight off a call cannot have been checked.
-        public static ISymbol? Checkable(IOperation? instance) => Unwrapped(instance) switch
+        // The path of a result that can be checked before it is read; empty for a value read straight off a call.
+        public static ImmutableArray<ISymbol> Checkable(IOperation? instance)
         {
-            ILocalReferenceOperation local => local.Local,
-            IParameterReferenceOperation parameter => parameter.Parameter,
-            IFieldReferenceOperation { Instance: null or IInstanceReferenceOperation } field => field.Field,
-            IPropertyReferenceOperation { Instance: null or IInstanceReferenceOperation } property => property.Property,
-            _ => null,
-        };
+            var path = ImmutableArray.CreateBuilder<ISymbol>();
+            for (var operation = Unwrapped(instance); ; operation = Unwrapped(operation))
+            {
+                switch (operation)
+                {
+                    case ILocalReferenceOperation local:
+                        path.Add(local.Local);
+                        break;
+                    case IParameterReferenceOperation parameter:
+                        path.Add(parameter.Parameter);
+                        break;
+                    case IConditionalAccessInstanceOperation:
+                        operation = Receiver(operation);
+                        continue;
+                    case IFieldReferenceOperation field:
+                        path.Add(field.Field);
+                        if (field.Instance is null or IInstanceReferenceOperation) break;
+                        operation = field.Instance;
+                        continue;
+                    case IPropertyReferenceOperation { Arguments.IsEmpty: true } property:
+                        path.Add(property.Property);
+                        if (property.Instance is null or IInstanceReferenceOperation) break;
+                        operation = property.Instance;
+                        continue;
+                    default:
+                        return [];
+                }
+
+                path.Reverse();
+                return path.ToImmutable();
+            }
+        }
+
+        // `x?.Value`: the receiver the `?.` tested for null.
+        public static IOperation? Receiver(IOperation? instance)
+        {
+            if (instance is not IConditionalAccessInstanceOperation) return null;
+            for (IOperation child = instance, up = instance.Parent!; up is not null; child = up, up = up.Parent!)
+            {
+                if (up is IConditionalAccessOperation access && child == access.WhenNotNull) return access.Operation;
+            }
+
+            return null;
+        }
+
+        private static bool Same(ImmutableArray<ISymbol> path, ImmutableArray<ISymbol> result) =>
+            path.Length == result.Length && Starts(result, path);
+
+        // Writing `parsed` or `parsed.Email` writes a new `parsed.Email`.
+        private static bool Starts(ImmutableArray<ISymbol> result, ImmutableArray<ISymbol> written) =>
+            !written.IsDefaultOrEmpty && written.Length <= result.Length
+            && written.Select((symbol, index) => SymbolEqualityComparer.Default.Equals(symbol, result[index])).All(same => same);
 
         private static IOperation? Unwrapped(IOperation? operation)
         {

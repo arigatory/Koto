@@ -387,4 +387,173 @@ public class UncheckedValueTests
 
         found.Should().BeEmpty();
     }
+
+    [Fact]
+    public async Task Forms_of_a_check_from_the_third_review_are_understood()
+    {
+        // review3-core Н-2: A2 else-if after the guard, A3 switch statement, A4 a result held by a record, A5 the check in a bool.
+        var found = await Analyzed.Members("""
+            public sealed record Parsed(Result<int> Count);
+
+            public Result<int> ElseIf(Order order, bool flag)
+            {
+                var counted = order.Count();
+                if (counted.IsFailure) return counted.Errors;
+                else if (flag) Console.WriteLine("flag");
+                return counted.Value;
+            }
+
+            public Result<int> ElseLeaves(Order order)
+            {
+                var counted = order.Count();
+                if (counted.IsSuccess) Console.WriteLine("ok");
+                else return counted.Errors;
+                return counted.Value;
+            }
+
+            public int SwitchStatement(Result<int> counted)
+            {
+                switch (counted.IsSuccess)
+                {
+                    case true: return counted.Value;
+                    default: return 0;
+                }
+            }
+
+            public int SwitchOnPattern(Result<int> counted)
+            {
+                switch (counted)
+                {
+                    case { IsFailure: true }: return 0;
+                    case { IsSuccess: true }:
+                        var value = counted.Value;
+                        return value;
+                    default: return 0;
+                }
+            }
+
+            public Result<int> HeldByRecord(Parsed parsed)
+            {
+                if (parsed.Count.IsFailure) return parsed.Count.Errors;
+                return parsed.Count.Value;
+            }
+
+            public Result<int> CheckInABool(Order order)
+            {
+                var counted = order.Count();
+                var failed = counted.IsFailure;
+                if (failed) return counted.Errors;
+                return counted.Value;
+            }
+            """);
+
+        found.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task The_optional_value_of_the_skill_passes()
+    {
+        // review3-core Н-2: skill domain-as-spec.md, a value that may be absent, read with `?.` after the pattern guard.
+        var found = await Analyzed.Members("""
+            public Result<int?> Optional(Order? order)
+            {
+                var counted = order is null ? null : order.Count();
+                if (counted is { IsFailure: true }) return counted.Errors;
+                int? value = counted?.Value;
+                return value;
+            }
+            """);
+
+        found.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_conditional_read_without_a_check_is_still_reported()
+    {
+        var found = await Analyzed.Members("""
+            public int? Optional(Order? order)
+            {
+                var counted = order?.Count();
+                return counted?.Value;
+            }
+            """);
+
+        found.Should().ContainSingle().Which.Message.Should().StartWith("'counted.Value' is read without checking that 'counted' succeeded");
+    }
+
+    [Fact]
+    public async Task A_result_written_over_after_its_check_is_reported()
+    {
+        // review3-core Н-2, A1: guard, then a new result in the same variable, then `.Value`.
+        var found = await Analyzed.Members("""
+            public sealed record Parsed(Result<int> Count);
+
+            public Result<int> Reassigned(Order a, Order b)
+            {
+                var counted = a.Count();
+                if (counted.IsFailure) return counted.Errors;
+                counted = b.Count();
+                return counted.Value;
+            }
+
+            public Result<int> InABool(Order a, Order b)
+            {
+                var counted = a.Count();
+                var failed = counted.IsFailure;
+                counted = b.Count();
+                if (failed) return counted.Errors;
+                return counted.Value;
+            }
+
+            public Result<int> RecordReplaced(Parsed parsed, Order b)
+            {
+                if (parsed.Count.IsFailure) return parsed.Count.Errors;
+                parsed = new Parsed(b.Count());
+                return parsed.Count.Value;
+            }
+
+            public int InALoop(Order a, List<Order> orders)
+            {
+                var counted = a.Count();
+                if (counted.IsFailure) return 0;
+                var total = 0;
+                foreach (var order in orders)
+                {
+                    total += counted.Value;
+                    counted = order.Count();
+                }
+
+                return total;
+            }
+
+            public Result<int> PartOfCombine(Order a, Order b)
+            {
+                var first = a.Count();
+                var second = b.Count();
+                var both = Result.Combine(first, second);
+                first = b.Count();
+                if (both.IsFailure) return both.Errors;
+                return first.Value;
+            }
+            """);
+
+        found.Select(f => f.Code).Should().Equal("counted.Value", "counted.Value", "parsed.Count.Value", "counted.Value", "first.Value");
+    }
+
+    [Fact]
+    public async Task A_result_checked_again_after_it_is_written_over_is_safe()
+    {
+        var found = await Analyzed.Members("""
+            public Result<int> Again(Order a, Order b)
+            {
+                var counted = a.Count();
+                if (counted.IsFailure) return counted.Errors;
+                counted = b.Count();
+                if (counted.IsFailure) return counted.Errors;
+                return counted.Value;
+            }
+            """);
+
+        found.Should().BeEmpty();
+    }
 }

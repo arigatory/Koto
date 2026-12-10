@@ -190,15 +190,18 @@ nothing to install.
 | `KOTO003` | An error code written in the code does not match the format: `: Error("Shop.OrderNotFound", …)` would throw the moment the rule refuses. Only a constant that reaches `Error(code, …)` is a code — through the constructors of a record too; a provider's code that goes into the message is not | Three or more kebab-case segments; the message suggests one: `shop.order.not-found` |
 | `KOTO004` (warning) | A code says "not found" in other words — its last segment is `missing`, `unknown`, `absent`, `does-not-exist`, `no-such`, or ends in `-not-found` — and so answers 422, not 404: `shop.order.missing`. `shop.address.missing-postcode` names what is missing and is left alone | `shop.order.not-found` |
 | `KOTO005` | `.Value` of a result is read where the code has not made sure it succeeded | `if (email.IsFailure) return email.Errors;` first, or read it in the branch that knows: `email.IsSuccess ? email.Value : …` |
+| `KOTO006` | A command sends a command: `dispatcher.SendAsync(…)` in a handler of a command or of a domain event, or `ICqrsDispatcher` among its dependencies, itself or through a service it takes | A domain event and its handler, a domain or application service, or the caller (endpoint, job, consumer) sends the commands one after another |
+| `KOTO007` (warning) | A handler of a transactional command or of a domain event takes `HttpClient`, `IHttpClientFactory` or a `ServiceHttpClient`: the call repeats when the command is retried and holds a pool connection while it waits | Call the service before or after the command, or make the command `INonTransactionalCommand` |
+| `KOTO008` (warning) | The same handler takes a second connection: `DbDataSource`, `DbConnection`, `IDbConnection`, `IDocumentStore`, `IDbContextFactory<T>` or a second `DbContext` type | Read through the command's own connection and transaction: a repository, the command's `DbContext` or `IDocumentSession` |
 
-All but `KOTO004` are errors, not warnings: a refusal nobody reads is a bug. A result is anything that implements
+All but `KOTO004`, `KOTO007` and `KOTO008` are errors, not warnings: a refusal nobody reads is a bug. A result is anything that implements
 `IResultBase` — `Result`, `Result<T>`, `AppResult`, `AppResult<T>` — also inside a `Task` or a `ValueTask`.
 `KOTO005` accepts a guard that leaves (`return`, `throw`, `continue`, `break`), the branch of an `if`, a `?:` or a
-`switch` arm, the right side of `&&` / `||`, a property pattern (`if (email is { IsFailure: true }) …`,
+`switch` arm or `case`, the right side of `&&` / `||`, a check kept in a `bool`, a property pattern (`if (email is { IsFailure: true }) …`,
 `if (Email.Create(text) is not { IsSuccess: true, Value: var email }) …`) and a LINQ step after
 `.Where(r => r.IsSuccess)`; conditions may combine several results, and a check of `Result.Combine(a, b, …)` checks
-every part. A value read straight off an expression (`(await send(…)).Value`) is told to go into a variable first. It does not check test projects (xUnit, NUnit,
-MSTest, TUnit): a test reads the value it has just arranged. A project can lower a rule in its `.editorconfig`:
+every part; a result may be a property of a variable (`parsed.Email`) or read with `?.`. A result written over after its check is not checked. A value read straight off an expression (`(await send(…)).Value`) is told to go into a variable first. `KOTO005`–`KOTO008` do not check test projects (xUnit, NUnit,
+MSTest, TUnit): a test reads the value it has just arranged and builds a wrong handler on purpose. A project can lower a rule in its `.editorconfig`:
 `dotnet_diagnostic.KOTO001.severity = warning`.
 
 ## Upgrading from 0.5.0-preview.9
