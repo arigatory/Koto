@@ -86,6 +86,10 @@ public sealed class CreditOnTransfer(ICqrsDispatcher dispatcher, IProcessedMessa
 5. Стор в памяти не пишет в транзакцию БД: отметка после коммита, at-least-once (так и сказано в документации).
 6. Отказ команды — ответ, а не сбой: событие отмечается обработанным после отката, отказ пишется в лог `Warning`
    (EventId 2012), сообщение не повторяется. Исключение освобождает захват и уходит в политику повторов Wolverine.
+6а. Отказ, который потребитель объявил «ещё рано» (`protected virtual bool IsTooEarly(IReadOnlyList<Error> errors)`,
+   по умолчанию `false`; решение владельца 3), и отказ `general.aggregate.conflict` (команда сдалась на конфликтах) —
+   не ответ: захват освобождается, отметка не пишется, сообщение идёт в обычную политику повторов Wolverine и в DLQ
+   после последней попытки. Ошибки передаются в `IsTooEarly` такими, какими их поднял домен (без `EnrichedError`).
 7. Копия, которая дождалась конца ожидания и всё ещё видит чужой захват, не бросает `MessageInProgressException`, а
    откладывает себя (`ReScheduleCurrentAsync`, 5 с) с записью `Information`: в логе нет `fail:` на штатной ситуации
    (probe3-b Н2). `MessageInProgressException` удалён.

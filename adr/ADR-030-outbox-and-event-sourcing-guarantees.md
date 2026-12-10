@@ -148,9 +148,8 @@ Wolverine собран) проверяет:
 
 ### 3.7. Значения по умолчанию Marten и эксплуатация
 
-- `AutoCreate.CreateOrUpdate` вместо `All`: создаёт и дополняет, никогда не удаляет. Строгий прод с миграциями
-  ставит `None`. Не стали делать «`None` вне Development»: `AddKotoMarten` вызывается на `IServiceCollection` без
-  окружения, а `None` по умолчанию ломает первый запуск любого сервиса без отдельного шага миграций.
+- ~~`AutoCreate.CreateOrUpdate` вместо `All` в любом окружении~~ — ревизовано 2026-12-11 (решение владельца 4
+  раунда 3, review3-runtime I13), см. §8.
 - README: `DaemonMode.HotCold` при нескольких репликах; длинные потоки — inline-снапшот для чтения, агрегат для
   записи грузится через репозиторий (нужна версия).
 - README Koto.Messaging.Wolverine.Postgres: таблицы в схеме `wolverine`, восстановление после падения узла
@@ -259,3 +258,27 @@ Wolverine. Событие уходит вместе с коммитом и от�
   `DomainEventHandler<TEvent>`: команда через диспетчер, дедупликация по (обработчик, `EventId`), компенсация.
   Обработчик, который грузит агрегат и ничего не коммитит, останавливает старт. `UseKotoInProcessMessaging` настраивает
   сериализатор Wolverine (`DomainEventJson`), чтобы VO с приватным конструктором переживали durable-очередь.
+
+### 8. Ревизия 2026-12-11: схема Marten по окружению (решение владельца 4 раунда 3)
+
+Сервис без миграций падал не на старте, а на первом запросе (или менял схему в проде сам). Теперь:
+
+- В `Development` и без окружения хоста (консоль, тест без хоста) — `AutoCreate.CreateOrUpdate`, как раньше.
+- Вне `Development` — `AutoCreate.None` и `AssertDatabaseMatchesConfigurationOnStartup()`: несовпадение схемы
+  останавливает старт со списком отличий (`Schema Validation … Failed! These changes detected`).
+- Приложение, которое само владеет схемой, пишет одну строку:
+  `services.AddKotoMarten(cs).ApplyAllDatabaseChangesOnStartup();` — `AddKotoMarten` и `AddKotoMartenWithoutOutbox`
+  возвращают `MartenConfigurationExpression` (ломающее изменение типа результата).
+
+Уточнения реализации:
+- Окружение читается из регистрации `IHostEnvironment` (хост регистрирует её до `ConfigureServices`); флаги старта
+  Marten внутренние, поэтому проверка включается публичным `AssertDatabaseMatchesConfigurationOnStartup()` при
+  регистрации.
+- Marten узнаёт типы событий при первом `Append`, поздно и для проверки, и для применения схемы: без этого таблиц
+  событий нет ни в сверке, ни в `ApplyAll…`. Koto регистрирует события event-sourced агрегатов домена заранее
+  (`KotoApplicationAssemblies.DomainAssemblies`, решение владельца 2).
+- Таблицы конвертов Wolverine — инфраструктура Koto, как `koto.consumed_messages`: Wolverine создаёт их сам в любом
+  окружении (`IntegrateWithWolverine(w => w.AutoCreate = CreateOrUpdate)`). Иначе `ApplyAllDatabaseChangesOnStartup()`
+  их не создаёт, и хост падает на `wolverine_nodes`.
+- Тестовый хост работает в `Development` (`WebApplicationFactory` по умолчанию); хост на `Host.CreateDefaultBuilder()`
+  вызывает `.UseEnvironment(Environments.Development)`. Тесты: `tests/Koto.EventSourcing.Marten.Tests/SchemaOnStartupTests.cs`.

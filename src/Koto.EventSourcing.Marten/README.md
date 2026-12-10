@@ -84,8 +84,17 @@ EF Core road, and Wolverine refuses two message stores at start. A service witho
 
 Defaults worth knowing:
 
-- **Schema:** created and updated on start, never dropped (`AutoCreate.CreateOrUpdate`). If a deployment step
-  migrates the schema, set `opts.AutoCreateSchemaObjects = AutoCreate.None` in `configure`.
+- **Schema, two paths.** In `Development` (and without a host, as in a console) Marten creates and updates the schema
+  on first use (`AutoCreate.CreateOrUpdate`). Anywhere else it does not touch it (`AutoCreate.None`) and the host checks
+  at start that the database matches (`AssertDatabaseMatchesConfigurationOnStartup`): a service whose migration did not
+  run stops at start with the list of differences, not at its first request.
+  - The schema is migrated by a deployment step (Marten's `db-apply`, a migration script): nothing to write.
+  - The application owns its schema: one line, `builder.Services.AddKotoMarten(connectionString).ApplyAllDatabaseChangesOnStartup();`.
+
+  The event types of the domain's event-sourced aggregates (the aggregates the application's handlers name) are
+  registered up front, so both the check and the migration see the event store. Wolverine's envelope tables are not
+  the application's schema: Wolverine creates them itself in every environment. A test host runs in `Development`
+  (`WebApplicationFactory` does by default; with `Host.CreateDefaultBuilder()` call `.UseEnvironment(Environments.Development)`).
 - **Async daemon:** `DaemonMode.HotCold` with more than one replica (one node runs the projections, another takes
   over when it dies); `DaemonMode.Solo` only with a single replica. `null` — no daemon, no async projections.
 
@@ -177,7 +186,9 @@ aggregates are cleared only after the commit succeeds; `RollbackAsync` discards 
   A Marten service with Wolverine drops `UseKotoDurableOutbox`.
 - Appends check the version: concurrent changes of one aggregate now fail with `DBConcurrencyException` instead of
   both being stored.
-- The schema default is `AutoCreate.CreateOrUpdate` (was `All`, which may drop and recreate objects).
+- Outside `Development` the schema is no longer changed on start: migrate it, or add
+  `.ApplyAllDatabaseChangesOnStartup()` to `AddKotoMarten(…)` (it returns Marten's configuration now). In `Development`
+  it is `AutoCreate.CreateOrUpdate` (was `All`, which may drop and recreate objects).
 - `EventSourcedAggregateRoot` has a `Version`: an aggregate that declared its own renames it.
 - `IEventSourcedRepository.SaveAsync` is gone: `Append` and let the unit of work commit. The commit runs the domain
   event handlers of the aggregates' events (ADR-040); a Wolverine handler does not take `IDocumentSession` (ADR-042).

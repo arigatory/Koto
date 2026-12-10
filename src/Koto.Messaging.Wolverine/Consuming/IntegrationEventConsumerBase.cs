@@ -35,7 +35,8 @@ namespace Koto.Messaging.Wolverine.Consuming;
 /// <para>
 /// A command that refuses (a failed result) is an answer, not a failure: the event is marked consumed, the refusal is
 /// logged at <c>Warning</c> and the message is not retried. A command that gave up on write conflicts
-/// (<c>general.aggregate.conflict</c>) did not answer: the event is retried like after an exception. An exception releases the claim and goes to Wolverine's retry
+/// (<c>general.aggregate.conflict</c>), or a refusal <see cref="IsTooEarly"/> recognises, did not answer: the event is
+/// retried like after an exception. An exception releases the claim and goes to Wolverine's retry
 /// policy and, after the last attempt, to the dead letter queue; Wolverine logs it.
 /// </para>
 /// <para>
@@ -77,6 +78,14 @@ public abstract class IntegrationEventConsumerBase<TEvent>
     protected abstract ICommandBase ToCommand(TEvent @event);
 
     /// <summary>
+    /// Whether the command's refusal means "too early": the event came before its prerequisite (the order it pays has
+    /// not arrived yet). Then the event is retried by Wolverine's policy, ending in the dead letter queue if the
+    /// prerequisite never comes, and no mark is written. By default every refusal is final.
+    /// </summary>
+    /// <param name="errors">The command's errors, as the domain raised them.</param>
+    protected virtual bool IsTooEarly(IReadOnlyList<Error> errors) => false;
+
+    /// <summary>
     /// Wolverine-discovered handler method: claims the event for this consumer, sends its command, and marks the event
     /// consumed in the command's transaction (or releases the claim and re-throws on an exception).
     /// </summary>
@@ -113,11 +122,14 @@ public abstract class IntegrationEventConsumerBase<TEvent>
             await using (renewal.ConfigureAwait(false))
                 result = await ConsumedMessageMark.WhileSending(mark, () => SendAsync(ToCommand(@event), ct)).ConfigureAwait(false);
 
-            // A command that kept losing write races gave up, it did not refuse: the event goes back to Wolverine's retry.
-            if (result.Errors.Any(e => e.Code == ConflictCode))
+            // A command that kept losing write races gave up, and "too early" is not an answer yet: either way the event
+            // goes back to Wolverine's retry policy (dead letter queue after the last attempt), without a mark.
+            var errors = result.Errors.Select(e => e is EnrichedError enriched ? enriched.Inner : e).ToList();
+            if (errors.Any(e => e.Code == ConflictCode) || (result.IsFailure && IsTooEarly(errors)))
             {
                 throw new InvalidOperationException(
-                    $"{_consumer}: the command for {_eventType} {eventId} kept losing write conflicts; the event will be retried.");
+                    $"{_consumer}: the command for {_eventType} {eventId} did not answer yet " +
+                    $"({string.Join(", ", errors.Select(e => e.Code))}); the event will be retried.");
             }
         }
         catch (Exception)

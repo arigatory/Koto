@@ -1,6 +1,6 @@
 # Koto.Testing.Integration
 
-Building blocks for integration tests of Koto microservices (WebApplicationFactory + Testcontainers style). Extracted from real service suites by the rule of three: test auth, async-effect assertions, parallel commands, and a convention-driven Kafka test producer kept getting copy-pasted between test projects.
+Building blocks for integration tests of Koto microservices (WebApplicationFactory + Testcontainers style). `WebApplicationFactory` runs the host in `Development`, so a Marten service under test creates its schema itself; outside `Development` `AddKotoMarten` only checks it (see the Koto.EventSourcing.Marten README). Extracted from real service suites by the rule of three: test auth, async-effect assertions, parallel commands, and a convention-driven Kafka test producer kept getting copy-pasted between test projects.
 
 ## Header test authentication
 

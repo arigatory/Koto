@@ -219,7 +219,10 @@ public sealed class CreditTheRecipient(IAccountRepository accounts) : IDomainEve
   the commit is an integration event. A command never sends a command either; the caller (an endpoint, a job, a
   consumer) sends commands one after another, each in its own transaction.
 - `AddKotoApplication` finds handlers in the scanned assemblies and checks their dependencies at start. Mark an event
-  nothing reacts to with `[NoHandler]` (Koto.Domain); every other event needs a handler.
+  nothing reacts to with `[NoHandler]` (Koto.Domain); every other event needs a handler. The mark is inherited: an
+  event-sourced aggregate marks one base type of its events, and an event of it that gains a handler derives from
+  `DomainEvent` directly. The events checked are those of the domain: the scanned assemblies and the assemblies of the
+  types their handlers and repositories name (`KotoApplicationAssemblies.DomainAssemblies`), not every referenced one.
 
 ## Events
 
