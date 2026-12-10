@@ -1,0 +1,46 @@
+tests/Koto.Application.Tests/TransactionConflictTests.cs
+  s_9ae39fcc5ce5a9::t_9f999510d56e66 35-37
+tests/Koto.Testing.Tests/InMemoryPersistenceTests.cs
+  s_9ae39fcc5ce5a9::t_9f999510d56e66 19-22,43-61,304-363
+Koto.slnx
+  s_9ae39fcc5ce5a9::t_9f999510d56e66 34
+tests/Koto.Application.Tests/KotoStartupChecksTests.cs
+  s_9ae39fcc5ce5a9::t_9f999510d56e66 87,265-294
+  s_9ae39fcc5ce5a9::t_9ad7ecadd6b391 295
+tests/Koto.Application.Tests/Observability/RetryTelemetryTests.cs
+  s_9ae39fcc5ce5a9::t_9f999510d56e66 36-38
+tests/Koto.Application.Tests/Koto.Application.Tests.csproj
+  s_9ae39fcc5ce5a9::t_9f999510d56e66 26
+tests/Koto.Application.Tests/Observability/TransactionDurationTests.cs
+  s_9ae39fcc5ce5a9::t_9f999510d56e66 1-108
+tests/Koto.Application.Tests/PipelineBehaviorTests.cs
+  s_9ae39fcc5ce5a9::t_9f999510d56e66 68-70
+tests/Fixtures/EventRules/EventRules.csproj
+  s_9ae39fcc5ce5a9::t_9f999510d56e66 1-16
+tests/Fixtures/EventRules/Events.cs
+  s_9ae39fcc5ce5a9::t_9f999510d56e66 1-32
+tests/Fixtures/Meetups/Domain/Meetup.cs
+  s_9ae39fcc5ce5a9::t_9f999510d56e66 12-13,16
+tests/Koto.Application.Tests/HappyPathTests.cs
+  s_9ae39fcc5ce5a9::t_9f999510d56e66 29
+tests/Koto.Application.Tests/DomainEventDispatcherTests.cs
+  s_9ae39fcc5ce5a9::t_9f999510d56e66 1-314
+tests/Koto.Application.Tests/EventSourcedRepositoryPortTests.cs
+  s_9ae39fcc5ce5a9::t_9f999510d56e66 14
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d32514d2fdb9ad591d9e9de879913fbcdaffe20a",
+  "prompts": {},
+  "sessions": {
+    "s_9ae39fcc5ce5a9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fd2e0362-378e-4f8d-a0ea-48b287c29fc4",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
