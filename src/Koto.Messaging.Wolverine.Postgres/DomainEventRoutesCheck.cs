@@ -19,7 +19,8 @@ namespace Koto.Messaging.Wolverine.Postgres;
 ///   scraping on top of it delivered every event twice.</item>
 /// </list>
 /// The events checked are the concrete <see cref="IDomainEvent"/> types in the assemblies of the aggregates
-/// (<see cref="IHasDomainEvents"/>) mapped by the service's DbContexts.
+/// (<see cref="IHasDomainEvents"/>) mapped by the service's DbContexts, except the events that only event-sourced
+/// aggregates (<see cref="IEventSourcedAggregate"/>) of those assemblies create: they stay in their stream.
 /// </summary>
 internal sealed class DomainEventRoutesCheck(IServiceProvider services, IServiceCollection registrations)
     : IHostedLifecycleService
@@ -88,6 +89,7 @@ internal sealed class DomainEventRoutesCheck(IServiceProvider services, IService
             .ToList();
 
         var assemblies = new HashSet<Assembly>();
+        var mapped = new HashSet<Type>();
         using (var scope = services.CreateScope())
         {
             foreach (var contextType in contextTypes)
@@ -96,14 +98,30 @@ internal sealed class DomainEventRoutesCheck(IServiceProvider services, IService
                 foreach (var entity in context.Model.GetEntityTypes())
                 {
                     if (typeof(IHasDomainEvents).IsAssignableFrom(entity.ClrType))
+                    {
                         assemblies.Add(entity.ClrType.Assembly);
+                        mapped.Add(entity.ClrType);
+                    }
                 }
             }
         }
 
-        return assemblies
-            .SelectMany(LoadableTypes)
-            .Where(t => t is { IsAbstract: false, IsGenericTypeDefinition: false } && typeof(IDomainEvent).IsAssignableFrom(t))
+        var types = assemblies.SelectMany(LoadableTypes).ToList();
+
+        // Runtime N7 of the 2026-12 re-review: an event-sourced aggregate (Marten) keeps its events in its stream; they
+        // are not published and need no handler. An event only such aggregates create is skipped; an event an EF Core
+        // aggregate creates too is checked.
+        var publishedByEfCore = mapped.SelectMany(RaisedEvents.By).ToHashSet();
+        var streamOnly = types
+            .Where(t => !t.IsAbstract && typeof(IEventSourcedAggregate).IsAssignableFrom(t))
+            .SelectMany(RaisedEvents.By)
+            .Where(e => !publishedByEfCore.Contains(e))
+            .ToHashSet();
+
+        return types
+            .Where(t => t is { IsAbstract: false, IsGenericTypeDefinition: false }
+                        && typeof(IDomainEvent).IsAssignableFrom(t)
+                        && !streamOnly.Contains(t))
             .OrderBy(t => t.FullName, StringComparer.Ordinal);
     }
 
