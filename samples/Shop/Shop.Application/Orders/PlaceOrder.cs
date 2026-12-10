@@ -1,7 +1,5 @@
-using FluentValidation;
 using Koto.Application;
 using Koto.Domain;
-using Koto.Validation;
 using Shop.Application.Customers;
 using Shop.Domain.Customers;
 using Shop.Domain.Orders;
@@ -11,15 +9,6 @@ namespace Shop.Application.Orders;
 public sealed record PlaceOrderCommand(Guid CustomerId, IReadOnlyList<PlaceOrderLine> Lines) : ICommand<Guid>;
 
 public sealed record PlaceOrderLine(string Product, int Quantity);
-
-// The request must carry its lines; how many an order may hold is the order's rule, not the request's.
-#region snippet:validator
-public sealed class PlaceOrderValidator : AbstractValidator<PlaceOrderCommand>
-{
-    public PlaceOrderValidator() =>
-        RuleFor(command => command.Lines).MustBePresent();
-}
-#endregion
 
 public sealed record CustomerNotFound(Guid CustomerId)
     : Error("shop.customer.not-found", "This customer is not registered.");

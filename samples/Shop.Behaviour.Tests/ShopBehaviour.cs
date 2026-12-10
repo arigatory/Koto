@@ -284,6 +284,41 @@ public abstract class ShopBehaviour<TApp> : IDisposable
             "the documented answer must be the real one, but the shop answered:\n{0}", actual);
     }
 
+    // ── Finding orders ─────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task Orders_are_found_page_by_page_the_newest_first()
+    {
+        var customer = await RegisteredCustomer();
+        var order = new { customerId = customer, lines = new[] { new { product = "Green tea", quantity = 1 } } };
+        var first = (await Post("/orders", order)).Result.GetGuid();
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        var second = (await Post("/orders", order)).Result.GetGuid();
+
+        var reply = await Get("/orders?page=1&pageSize=1");
+
+        reply.Status.Should().Be(HttpStatusCode.OK);
+        reply.Result.GetProperty("items").EnumerateArray().Select(order => order.GetProperty("id").GetGuid()).Should().Equal(second);
+        reply.Result.GetProperty("totalCount").GetInt32().Should().Be(2);
+        (await Get("/orders?page=2&pageSize=1")).Result.GetProperty("items")[0].GetProperty("id").GetGuid().Should().Be(first);
+    }
+
+    // The query string of a GET is not checked by binding: the paging rules are the request's own, a validator's.
+    [Theory]
+    [InlineData("/orders?page=0&pageSize=20", "page", "validation.greater-than-or-equal.failed")]
+    [InlineData("/orders?pageSize=20", "page", "validation.greater-than-or-equal.failed")]
+    [InlineData("/orders?page=1&pageSize=0", "pageSize", "validation.inclusive-between.failed")]
+    [InlineData("/orders?page=1&pageSize=101", "pageSize", "validation.inclusive-between.failed")]
+    public async Task A_page_out_of_range_names_the_parameter(string path, string field, string code)
+    {
+        var reply = await Get(path);
+
+        reply.Status.Should().Be(HttpStatusCode.BadRequest);
+        reply.Errors.Should().ContainSingle();
+        reply.Errors[0].Field.Should().Be(field);
+        reply.Errors[0].Code.Should().Be(code);
+    }
+
     // ── Helpers ────────────────────────────────────────────────────────────────
 
     private async Task<Guid> RegisteredCustomer() =>

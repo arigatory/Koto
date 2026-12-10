@@ -15,6 +15,10 @@ public sealed record OrderDto(Guid Id, Guid CustomerId, IReadOnlyList<OrderLineD
 
 public sealed record OrderLineDto(string Product, int Quantity);
 
+public sealed record FindOrdersRequest(string? Status, int Page, int PageSize);
+
+public sealed record OrderPage(IReadOnlyList<OrderDto> Items, int Page, int PageSize, int TotalCount);
+
 /// <summary>The use cases. Each one also has to say which request field a broken rule belongs to.</summary>
 public sealed class ShopService(Customers customers, Orders orders, TimeProvider clock)
 {
@@ -100,11 +104,30 @@ public sealed class ShopService(Customers customers, Orders orders, TimeProvider
         var order = await orders.FindAsync(orderId, ct)
             ?? throw new OrderNotFoundException(orderId);
 
-        return new OrderDto(
-            order.Id,
-            order.CustomerId,
-            [.. order.Lines.Select(line => new OrderLineDto(line.Product, line.Quantity))],
-            order.PlacedAt,
-            order.IsCancelled);
+        return Dto(order);
     }
+
+    public async Task<OrderPage> FindOrdersAsync(FindOrdersRequest request, CancellationToken ct)
+    {
+        var broken = new List<ShopException>();
+        if (request.Page < 1)
+            broken.Add(new PagingRuleBrokenException("greater-than-or-equal", "A page number starts at 1.") { Field = "page" });
+        if (request.PageSize is < 1 or > 100)
+            broken.Add(new PagingRuleBrokenException("inclusive-between", "A page holds 1 to 100 orders.") { Field = "pageSize" });
+        if (broken.Count > 0)
+            throw new SeveralRulesBrokenException(broken);
+
+        bool? cancelled = request.Status?.ToLowerInvariant() switch { null => null, "cancelled" => true, _ => false };
+        var found = await orders.FindAllAsync(order => cancelled is null || order.IsCancelled == cancelled, ct);
+        var newest = found.OrderByDescending(order => order.PlacedAt).ToList();
+        return new OrderPage(
+            [.. newest.Skip((request.Page - 1) * request.PageSize).Take(request.PageSize).Select(Dto)], request.Page, request.PageSize, newest.Count);
+    }
+
+    private static OrderDto Dto(Order order) => new(
+        order.Id,
+        order.CustomerId,
+        [.. order.Lines.Select(line => new OrderLineDto(line.Product, line.Quantity))],
+        order.PlacedAt,
+        order.IsCancelled);
 }

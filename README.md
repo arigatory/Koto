@@ -410,15 +410,21 @@ public sealed class CancelOrderEndpoint : CommandEndpoint<CancelOrderCommand>
 <!-- /snippet -->
 
 **A value is parsed once.** The email rule lives once, in `Email.Create`: the handler parses the field, binds a
-refusal to it (`ForField`) and works with the email from then on. A validator checks only what the request itself
-must carry; when a request is wrong in several places, every error comes back, not the first one.
+refusal to it (`ForField`) and works with the email from then on. A validator checks only what never reaches the
+domain, such as the paging of a query (a GET's query string is not checked by binding); when a request is wrong in
+several places, every error comes back, not the first one.
 
 <!-- snippet:koto/validator -->
 ```csharp
-public sealed class PlaceOrderValidator : AbstractValidator<PlaceOrderCommand>
+public sealed class FindOrdersValidator : AbstractValidator<FindOrdersQuery>
 {
-    public PlaceOrderValidator() =>
-        RuleFor(command => command.Lines).MustBePresent();
+    public const int MaxPageSize = 100;
+
+    public FindOrdersValidator()
+    {
+        RuleFor(query => query.Page).GreaterThanOrEqualTo(1);
+        RuleFor(query => query.PageSize).InclusiveBetween(1, MaxPageSize);
+    }
 }
 ```
 <!-- /snippet -->

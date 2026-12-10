@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using Koto.Application;
 using Koto.Testing.Assertions;
 using Koto.Testing.Fakes;
 using Shop.Application.Orders;
@@ -12,7 +13,11 @@ public class CancelOrderTests
 {
     private static readonly DateTimeOffset Noon = new(2026, 11, 29, 12, 0, 0, TimeSpan.Zero);
 
-    private sealed class FakeOrders : FakeRepository<Order, OrderId>, IOrderRepository;
+    private sealed class FakeOrders : FakeRepository<Order, OrderId>, IOrderRepository
+    {
+        public Task<PagedList<Order>> FindAsync(bool? cancelled, int page, int pageSize, CancellationToken ct = default) =>
+            throw new NotSupportedException("Cancelling an order finds no orders.");
+    }
 
     private readonly FakeOrders _orders = new();
 
