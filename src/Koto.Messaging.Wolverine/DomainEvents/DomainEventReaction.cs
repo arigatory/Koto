@@ -12,6 +12,8 @@ namespace Koto.Messaging.Wolverine;
 /// </summary>
 internal sealed record DomainEventReaction(ICommand Command, string Handler, Guid EventId, Guid Holder) : ICommand<bool>;
 
+// KOTO006: ADR-036 nests a command here; ADR-040 removes this file (fix/rv3-events-one-road).
+#pragma warning disable KOTO006
 /// <summary>Runs a <see cref="DomainEventReaction"/>: the command, then the mark in the unit of work's transaction.</summary>
 internal sealed class DomainEventReactionHandler(
     ICqrsDispatcher dispatcher, IProcessedMessageStore store, IEnumerable<IUnitOfWork> unitsOfWork)
@@ -32,3 +34,4 @@ internal sealed class DomainEventReactionHandler(
                 reaction.Handler, reaction.EventId, reaction.Holder, transaction, ct).ConfigureAwait(false);
     }
 }
+#pragma warning restore KOTO006

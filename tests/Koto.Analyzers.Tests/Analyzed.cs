@@ -75,7 +75,7 @@ internal static class Analyzed
             throw new InvalidOperationException("The sample does not compile:\n" + string.Join("\n", broken));
 
         var diagnostics = await compilation
-            .WithAnalyzers([new ResultUsageAnalyzer(), new ErrorCodeAnalyzer(), new UncheckedValueAnalyzer()])
+            .WithAnalyzers([new ResultUsageAnalyzer(), new ErrorCodeAnalyzer(), new UncheckedValueAnalyzer(), new HandlerDependencyAnalyzer()])
             .GetAnalyzerDiagnosticsAsync();
 
         return [.. diagnostics
