@@ -37,6 +37,10 @@ public static class InProcessMessagingExtensions
 
         options.Policies.UseDurableLocalQueues();
 
+        // A durable queue reads messages back from storage (after a restart, for a delayed retry): a domain event with a
+        // value object (private constructor, a factory) must deserialize, or it lands in the dead letter queue (ADR-036).
+        options.UseSystemTextJsonForSerialization(json => Koto.Application.DomainEventJson.Configure(json));
+
         // The dispatcher and the publisher are built from the scope's provider (the handler chain of a command is
         // resolved per command type), which Wolverine 6 refuses to inline by default: without this a handler that
         // takes them failed on its first message, not at startup (ADR-036).
