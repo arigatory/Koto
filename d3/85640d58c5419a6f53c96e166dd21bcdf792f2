@@ -1,0 +1,25 @@
+src/Koto.Messaging.Wolverine.Postgres/RaisedEvents.cs
+  s_5ce98adb72880d::t_a79f9e1f59e2c7 1-106
+tests/Koto.Messaging.Wolverine.Postgres.Tests/Outbox/EventSourcedNeighbour.cs
+  s_5ce98adb72880d::t_09f04845290f4b 1-43
+src/Koto.Messaging.Wolverine.Postgres/DomainEventRoutesCheck.cs
+  s_5ce98adb72880d::t_eed2058dfc2a9e 22-23,92,101,103-104,109-124
+tests/Koto.Messaging.Wolverine.Postgres.Tests/Outbox/DomainEventRoutesCheckTests.cs
+  s_5ce98adb72880d::t_63b638349bb233 68-77
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d385640d58c5419a6f53c96e166dd21bcdf792f2",
+  "prompts": {},
+  "sessions": {
+    "s_5ce98adb72880d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a3b8022f-d894-4311-a1b3-c8ecb1abe17a",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
