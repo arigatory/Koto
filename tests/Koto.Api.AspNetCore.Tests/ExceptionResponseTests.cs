@@ -54,7 +54,7 @@ public class ExceptionResponseTests
                 })
                 .Configure(app =>
                 {
-                    app.UseKotoExceptionHandler();
+                    app.UseKotoErrorResponses();
                     app.UseRouting();
                     app.UseEndpoints(e => e.MapGet("/throw", async () => { await endpoint(); return Results.Ok(); }));
                 }))

@@ -12,8 +12,8 @@ public enum OrderStatus
     Cancelled,
 }
 
-// Paging never reaches the domain, so its rules are the request's own. A GET's query string is not checked by
-// binding: a page left out is 0, and this validator answers it.
+// Paging never reaches the domain, so its rules are the request's own. A page left out is answered by binding
+// (the type says it is required); this validator holds the limits.
 #region snippet:validator
 public sealed class FindOrdersValidator : AbstractValidator<FindOrdersQuery>
 {

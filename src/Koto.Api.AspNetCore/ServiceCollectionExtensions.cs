@@ -14,7 +14,7 @@ public static class ServiceCollectionExtensions
     /// <see cref="TimeProvider"/> for envelope timestamps (unless one is already registered) and the
     /// <see cref="EnrichmentGuard"/>, and makes request binding strict for Minimal APIs and MVC (<see cref="KotoJson"/>):
     /// a missing or <c>null</c> non-nullable value is answered with <c>general.value.is-required</c> and its field —
-    /// by MVC's invalid-model-state response, and for Minimal APIs by <c>app.UseKotoExceptionHandler()</c>
+    /// by MVC's invalid-model-state response, and for Minimal APIs by <c>app.UseKotoErrorResponses()</c>
     /// (binding failures are thrown to it: <see cref="RouteHandlerOptions.ThrowOnBadRequest"/>).
     /// </summary>
     /// <param name="services">The service collection.</param>

@@ -16,6 +16,17 @@ public abstract class ServiceHttpClient
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
+    /// <summary>
+    /// The codes a Koto service writes for a refusal no endpoint wrote (authentication, routing, rate limiter, exception
+    /// handler: <c>UseKotoErrorResponses</c> in Koto.Api.AspNetCore). They tell about this service's call, not about its
+    /// client, so such an envelope goes through <see cref="MapErrorResponse"/> by its status, like an answer without one.
+    /// </summary>
+    public static readonly IReadOnlySet<string> CodesReadByStatus = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "general.request.unauthorized", "general.request.forbidden", "general.route.not-found", "general.method.not-allowed",
+        "general.media-type.unsupported", "general.request.rate-limited", "general.request.refused", "general.server.internal-error",
+    };
+
     /// <summary>The underlying <see cref="HttpClient"/> configured via DI.</summary>
     protected HttpClient Http { get; }
 
@@ -29,7 +40,8 @@ public abstract class ServiceHttpClient
     /// Sends a request and reads its response into a domain <see cref="Result{T}"/>:
     /// <c>return await ReadResultAsync&lt;PaymentId&gt;(Http.PostAsJsonAsync("/charges", body, ct), ct);</c>.
     /// A Koto <see cref="Envelope{T}"/> body is unwrapped: its result on success, its errors as
-    /// <see cref="RemoteError"/>s on failure. Any other body is deserialized as <typeparamref name="T"/> on a
+    /// <see cref="RemoteError"/>s on failure — except a refusal no endpoint wrote (<see cref="CodesReadByStatus"/>),
+    /// which is mapped by its status. Any other body is deserialized as <typeparamref name="T"/> on a
     /// success status, or mapped through <see cref="MapErrorResponse"/> otherwise. A transport failure (timeout,
     /// open circuit, refused connection) is a failed result too (<see cref="HttpErrors"/>), not an exception;
     /// only the cancellation of <paramref name="ct"/> is thrown.
@@ -46,7 +58,7 @@ public abstract class ServiceHttpClient
         using var response = received.Response!;
         var body = received.Body!;
 
-        if (TryReadEnvelope<T>(body, out var envelope))
+        if (TryReadEnvelope<T>(body, out var envelope) && !NoEndpointWrote(envelope.Errors))
         {
             if (!envelope.Success)
                 return Result<T>.Failure(envelope.Errors.Select(RemoteError.From));
@@ -87,7 +99,7 @@ public abstract class ServiceHttpClient
         using var response = received.Response!;
         var body = received.Body!;
 
-        if (TryReadEnvelope<object?>(body, out var envelope))
+        if (TryReadEnvelope<object?>(body, out var envelope) && !NoEndpointWrote(envelope.Errors))
         {
             return envelope.Success
                 ? Result.Ok
@@ -154,6 +166,9 @@ public abstract class ServiceHttpClient
     }
 
     private sealed record Received(HttpResponseMessage? Response, string? Body, Error? Failure);
+
+    private static bool NoEndpointWrote(IReadOnlyList<EnvelopeError> errors) =>
+        errors is [var only] && CodesReadByStatus.Contains(only.Code);
 
     private static bool TryReadEnvelope<T>(string body, out Envelope<T> envelope)
     {
