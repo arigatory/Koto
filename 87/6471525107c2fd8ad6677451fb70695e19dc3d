@@ -1,0 +1,44 @@
+samples/Shop/docs/domain-map.md
+  s_5805063040dce2::t_130cc8c1df7404 5,113-114,128,130
+tests/Koto.Application.Tests/ErrorHttpStatusTests.cs
+  s_5805063040dce2::t_9c2bf462f2aa67 27,29-30,32-36,40
+src/Koto.Api.AspNetCore/KotoApiOptions.cs
+  s_5805063040dce2::t_1cbc551bc8037e 25,101
+adr/ADR-026-error-model-and-envelope.md
+  s_5805063040dce2::t_50cd43ebb38aae 6,88-92
+  s_5805063040dce2::t_040dbe66759c54 93
+samples/Shop.Behaviour.Tests/ShopBehaviour.cs
+  s_5805063040dce2::t_6fcc420012f441 69,93,166
+src/Koto.Application/Errors/ErrorHttpStatus.cs
+  s_5805063040dce2::t_1cbc551bc8037e 11-12,14-16,26,38
+README.md
+  s_5805063040dce2::t_a545a23d047cbc 328
+tests/Koto.Api.AspNetCore.Tests/KotoApiOptionsTests.cs
+  s_5805063040dce2::t_18a3f72a0cb637 36
+  s_5805063040dce2::t_9c2bf462f2aa67 33,35,38-39
+  s_5805063040dce2::t_089ac3fa0aaa23 71,75
+tests/Koto.Testing.Tests/DomainMapBehaviourTests.cs
+  s_5805063040dce2::t_4c10f61a40d1d7 76-77,104-105,141-144,155-158,173
+  s_5805063040dce2::t_36dfe0728d209c 167
+src/Koto.Testing/Catalog/DomainMap.cs
+  s_5805063040dce2::t_fa6d62c5e62883 47
+  s_5805063040dce2::t_1cbc551bc8037e 274,322,328
+samples/Shop.WithoutKoto/Api/Middleware.cs
+  s_5805063040dce2::t_fa6d62c5e62883 51
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "876471525107c2fd8ad6677451fb70695e19dc3d",
+  "prompts": {},
+  "sessions": {
+    "s_5805063040dce2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "53946992-7654-45c6-860e-393cde79ee37",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
