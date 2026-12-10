@@ -171,15 +171,19 @@ public sealed class InMemoryUnitOfWork : IUnitOfWork
         return Store.Read((type, id)) is { } row ? Load((type, id), row) : null;
     }
 
-    internal IEnumerable<object> All(Type type)
+    // The unit of work's own aggregates of the type that match, then the committed ones it has not read that match:
+    // the predicate reads the committed copy, and only a match is copied in, as a database returns only the rows found.
+    internal List<object> Where(Type type, Func<object, bool> predicate)
     {
+        List<object> found = [.. _tracked.Where(entry => entry.Key.Type == type && !entry.Value.Deleted && predicate(entry.Value.Aggregate))
+            .Select(entry => (object)entry.Value.Aggregate)];
         foreach (var (key, row) in Store.ReadAll(type))
         {
-            if (!_tracked.ContainsKey(key))
-                Load(key, row);
+            if (!_tracked.ContainsKey(key) && predicate(row.Committed))
+                found.Add(Load(key, row));
         }
 
-        return _tracked.Where(entry => entry.Key.Type == type && !entry.Value.Deleted).Select(entry => (object)entry.Value.Aggregate).ToList();
+        return found;
     }
 
     private IHasDomainEvents Load((Type Type, object Id) key, InMemoryStore.Row row)
@@ -203,9 +207,13 @@ public sealed class InMemoryUnitOfWork : IUnitOfWork
 
 /// <summary>
 /// An <see cref="IRepository{TAgg,TId}"/> kept in an <see cref="InMemoryUnitOfWork"/>. Derive from it to stand in for a
-/// repository interface of your own; extra queries read <see cref="All"/>:
+/// repository interface of your own; extra queries use <see cref="Where"/>:
 /// <code>
-/// sealed class InMemoryOrders(InMemoryUnitOfWork unitOfWork) : InMemoryRepository&lt;Order, OrderId&gt;(unitOfWork), IOrderRepository;
+/// sealed class InMemoryOrders(InMemoryUnitOfWork unitOfWork) : InMemoryRepository&lt;Order, OrderId&gt;(unitOfWork), IOrderRepository
+/// {
+///     public Task&lt;bool&gt; HasOpenOrdersAsync(CustomerId customer, CancellationToken ct) =&gt;
+///         Task.FromResult(Where(order =&gt; order.CustomerId == customer &amp;&amp; !order.IsCancelled).Any());
+/// }
 /// </code>
 /// </summary>
 public class InMemoryRepository<TAgg, TId> : IRepository<TAgg, TId>
@@ -221,8 +229,15 @@ public class InMemoryRepository<TAgg, TId> : IRepository<TAgg, TId>
         _unitOfWork = unitOfWork;
     }
 
-    /// <summary>Every aggregate this unit of work sees: the committed ones plus its own uncommitted changes.</summary>
-    protected IEnumerable<TAgg> All => _unitOfWork.All(typeof(TAgg)).Cast<TAgg>();
+    /// <summary>
+    /// The aggregates this unit of work sees — the committed ones and its own uncommitted changes — that match
+    /// <paramref name="predicate"/>. Only a match is copied into the unit of work, so the predicate must only read.
+    /// </summary>
+    protected IEnumerable<TAgg> Where(Func<TAgg, bool> predicate)
+    {
+        ArgumentNullException.ThrowIfNull(predicate);
+        return _unitOfWork.Where(typeof(TAgg), aggregate => predicate((TAgg)aggregate)).Cast<TAgg>();
+    }
 
     /// <inheritdoc/>
     public Task<TAgg?> GetByIdAsync(TId id, CancellationToken ct = default) =>

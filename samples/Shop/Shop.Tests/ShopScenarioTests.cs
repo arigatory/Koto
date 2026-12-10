@@ -81,7 +81,7 @@ public class ShopScenarioTests
         : InMemoryRepository<Customer, CustomerId>(unitOfWork), ICustomerRepository
     {
         public Task<bool> IsRegisteredAsync(Email email, CancellationToken ct = default) =>
-            Task.FromResult(All.Any(customer => customer.Email == email));
+            Task.FromResult(Where(customer => customer.Email == email).Any());
     }
 
     private sealed class Clock(DateTimeOffset now) : TimeProvider
