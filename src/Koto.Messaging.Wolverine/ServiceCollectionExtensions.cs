@@ -38,6 +38,14 @@ public static class ServiceCollectionExtensions
             sp.GetService<TimeProvider>()));
         services.AddHostedService<ProcessedMessageStoreStartupCheck>();
 
+        // The reaction of DomainEventHandler<TEvent>: its command and the mark "handled" in one transaction (ADR-036).
+        // A factory: a service with consumers only (no AddKotoApplication, no dispatcher) must still pass the container's
+        // validation at startup; the dispatcher is needed only when a domain event handler runs.
+        services.TryAddTransient<ICommandHandler<DomainEventReaction, bool>>(sp => new DomainEventReactionHandler(
+            sp.GetRequiredService<ICqrsDispatcher>(),
+            sp.GetRequiredService<IProcessedMessageStore>(),
+            sp.GetServices<IUnitOfWork>()));
+
         return services;
     }
 }

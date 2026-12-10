@@ -1,3 +1,5 @@
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Koto.Messaging.Wolverine.Consuming;
 using AwesomeAssertions;
 using Koto.Application;
 using Koto.Infrastructure.EFCore;
@@ -25,7 +27,7 @@ public sealed class RuleOverTwoAggregatesTests(OutboxPostgres postgres) : IClass
     private const int WalletCount = 40;
     private const int StartingBalance = 1000;
 
-    private static async Task<IHost> StartAsync(string connectionString) =>
+    private static async Task<IHost> StartAsync(string connectionString, Action<IServiceCollection>? extra = null) =>
         await Host.CreateDefaultBuilder()
             .UseWolverine(opts =>
             {
@@ -38,13 +40,14 @@ public sealed class RuleOverTwoAggregatesTests(OutboxPostgres postgres) : IClass
                 services.AddKotoWolverine();
                 services.AddPostgresProcessedMessageStore(connectionString);
                 services.AddKotoApplication(o => o.AddTransactionBehavior(maxAttempts: 20), typeof(SendCoins).Assembly);
+                extra?.Invoke(services);
             })
             .StartAsync();
 
-    private async Task<(IHost Host, string ConnectionString)> StartFreshAsync()
+    private async Task<(IHost Host, string ConnectionString)> StartFreshAsync(Action<IServiceCollection>? extra = null)
     {
         var connectionString = await postgres.CreateDatabaseAsync("road_" + Guid.NewGuid().ToString("N")[..8]);
-        var host = await StartAsync(connectionString);
+        var host = await StartAsync(connectionString, extra);
         await using var scope = host.Services.CreateAsyncScope();
         var database = scope.ServiceProvider.GetRequiredService<WalletDb>().Database;
         await ((IRelationalDatabaseCreator)database.GetService<IRelationalDatabaseCreator>()).CreateTablesAsync();
@@ -84,7 +87,7 @@ public sealed class RuleOverTwoAggregatesTests(OutboxPostgres postgres) : IClass
         await connection.OpenAsync();
         await using var command = new NpgsqlCommand(
             """
-            SELECT count(*) FROM koto.processed_messages
+            SELECT count(*) FROM koto.consumed_messages
             WHERE consumer = $1 AND completed_at IS NOT NULL AND message_id = ANY($2)
             """, connection);
         command.Parameters.AddWithValue(typeof(CreditTheRecipient).FullName!);
@@ -195,5 +198,78 @@ public sealed class RuleOverTwoAggregatesTests(OutboxPostgres postgres) : IClass
         (await TotalAsync(connectionString, wallets[2..])).Should().Be(before);
         (await TotalAsync(connectionString, wallets)).Should().Be(4 * StartingBalance);
         await restarted.StopAsync();
+    }
+
+    // ADR-036 after ADR-035/037: the mark "handled" is written in the transaction of the reaction's command, so a process
+    // that dies between the commit and a separate completion cannot make the event run again. The store is asked to
+    // complete in the transaction and never on its own; a refused reaction rolls its mark back with it.
+    [Fact]
+    public async Task The_mark_commits_in_the_transaction_of_the_reaction()
+    {
+        var spy = new SpyStore();
+        var (host, connectionString) = await StartFreshAsync(services => services.Replace(
+            ServiceDescriptor.Singleton<IProcessedMessageStore>(sp =>
+                spy.Wrap(sp.GetRequiredService<PostgresProcessedMessageStore>()))));
+        using var _ = host;
+        var wallets = await OpenWalletsAsync(host, 3);
+        (await SendAsync(host, new FreezeWallet(wallets[2]))).IsSuccess.Should().BeTrue();
+        var transfers = new List<TransferId>();
+        foreach (var to in new[] { wallets[1], wallets[2] })
+        {
+            var transfer = new SendCoins(TransferId.New(), wallets[0], to, 5);
+            (await SendAsync(host, transfer)).IsSuccess.Should().BeTrue();
+            transfers.Add(transfer.Transfer);
+        }
+
+        await SettleAsync(connectionString, transfers, TimeSpan.FromMinutes(1));
+
+        spy.InTransaction.Should().Be(2, "the credit and the compensation each wrote the mark in their own transaction");
+        spy.Separately.Should().Be(0);
+        (await TotalAsync(connectionString, wallets)).Should().Be(3 * StartingBalance);
+        Probe.Returned.Should().ContainKey(transfers[1]);
+        await host.StopAsync();
+    }
+
+    private sealed class SpyStore
+    {
+        private int _inTransaction;
+        private int _separately;
+
+        public int InTransaction => _inTransaction;
+
+        public int Separately => _separately;
+
+        public IProcessedMessageStore Wrap(IProcessedMessageStore inner) => new Spy(inner, this);
+
+        private sealed class Spy(IProcessedMessageStore inner, SpyStore counts) : IProcessedMessageStore
+        {
+            public TimeSpan ClaimTimeout => inner.ClaimTimeout;
+
+            public Task<MessageClaim> TryClaimAsync(string consumer, Guid messageId, Guid holder, CancellationToken ct = default) =>
+                inner.TryClaimAsync(consumer, messageId, holder, ct);
+
+            public Task RenewAsync(string consumer, Guid messageId, Guid holder, CancellationToken ct = default) =>
+                inner.RenewAsync(consumer, messageId, holder, ct);
+
+            public System.Data.Common.DbTransaction? TransactionOf(IMessageContext context) => inner.TransactionOf(context);
+
+            public async Task<bool> TryCompleteInTransactionAsync(
+                string consumer, Guid messageId, Guid holder, System.Data.Common.DbTransaction transaction, CancellationToken ct = default)
+            {
+                var written = await inner.TryCompleteInTransactionAsync(consumer, messageId, holder, transaction, ct);
+                if (written)
+                    Interlocked.Increment(ref counts._inTransaction);
+                return written;
+            }
+
+            public Task CompleteAsync(string consumer, Guid messageId, Guid holder, CancellationToken ct = default)
+            {
+                Interlocked.Increment(ref counts._separately);
+                return inner.CompleteAsync(consumer, messageId, holder, ct);
+            }
+
+            public Task ReleaseAsync(string consumer, Guid messageId, Guid holder, CancellationToken ct = default) =>
+                inner.ReleaseAsync(consumer, messageId, holder, ct);
+        }
     }
 }

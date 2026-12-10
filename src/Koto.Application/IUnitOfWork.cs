@@ -15,6 +15,15 @@ public interface IUnitOfWork
     /// </summary>
     bool HasActiveTransaction => false;
 
+    /// <summary>
+    /// The storage's own object for the open transaction of this unit of work — a
+    /// <c>System.Data.Common.DbTransaction</c> for a relational store — or <c>null</c> when there is none or the store
+    /// does not hand it out. Infrastructure that must write in the same transaction as the command reads it (ADR-036:
+    /// the mark "this domain event is handled" commits with the reaction). Typed as <see cref="object"/> because the
+    /// application layer knows no storage types.
+    /// </summary>
+    object? CurrentTransaction => null;
+
     /// <summary>Begins a new database transaction.</summary>
     Task BeginTransactionAsync(CancellationToken ct = default);
 

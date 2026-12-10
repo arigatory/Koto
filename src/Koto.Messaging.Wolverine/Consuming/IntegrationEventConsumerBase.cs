@@ -79,7 +79,7 @@ public abstract class IntegrationEventConsumerBase<TEvent>
         try
         {
             ConsumerLog.Handling(_logger, _eventType, eventId, _consumer);
-            var renewal = new ClaimRenewal(_store, _consumer, eventId, holder, _logger);
+            var renewal = new ClaimRenewal(_store, _consumer, _eventType, eventId, holder, _logger);
             await using (renewal.ConfigureAwait(false))
                 await ConsumeAsync(@event, ct).ConfigureAwait(false);
         }
@@ -172,58 +172,6 @@ public abstract class IntegrationEventConsumerBase<TEvent>
         catch (Exception ex)
         {
             ConsumerLog.ReleaseFailed(_logger, ex, _eventType, eventId, _consumer);
-        }
-    }
-
-    /// <summary>Renews the claim while the work runs, so a long consumer keeps its claim (N15).</summary>
-    private sealed class ClaimRenewal : IAsyncDisposable
-    {
-        private readonly CancellationTokenSource _stop = new();
-        private readonly Task _loop;
-
-        public ClaimRenewal(IProcessedMessageStore store, string consumer, Guid eventId, Guid holder, ILogger logger)
-        {
-            var period = store.ClaimTimeout / 3;
-            _loop = period <= TimeSpan.Zero ? Task.CompletedTask : RenewAsync(store, consumer, eventId, holder, logger, period);
-        }
-
-        private async Task RenewAsync(
-            IProcessedMessageStore store, string consumer, Guid eventId, Guid holder, ILogger logger, TimeSpan period)
-        {
-            using var timer = new PeriodicTimer(period);
-            try
-            {
-                while (await timer.WaitForNextTickAsync(_stop.Token).ConfigureAwait(false))
-                {
-                    try
-                    {
-                        await store.RenewAsync(consumer, eventId, holder, _stop.Token).ConfigureAwait(false);
-                    }
-                    catch (Exception ex) when (!_stop.IsCancellationRequested)
-                    {
-                        ConsumerLog.RenewalFailed(logger, ex, _eventType, eventId, consumer);
-                    }
-                }
-            }
-            catch (OperationCanceledException) when (_stop.IsCancellationRequested)
-            {
-                // The work has ended.
-            }
-        }
-
-        public async ValueTask DisposeAsync()
-        {
-            await _stop.CancelAsync().ConfigureAwait(false);
-            try
-            {
-                await _loop.ConfigureAwait(false);
-            }
-            catch (OperationCanceledException)
-            {
-                // A renewal interrupted by the end of the work.
-            }
-
-            _stop.Dispose();
         }
     }
 }

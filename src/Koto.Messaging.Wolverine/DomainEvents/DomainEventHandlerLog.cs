@@ -31,4 +31,8 @@ internal static partial class DomainEventHandlerLog
     [LoggerMessage(EventId = 2106, Level = LogLevel.Error,
         Message = "{Handler} handled {EventType} {EventId}, but could not record it; a copy that arrives after the claim expires will be handled again")]
     public static partial void CompletionFailed(ILogger logger, Exception exception, string eventType, Guid eventId, string handler);
+
+    [LoggerMessage(EventId = 2107, Level = LogLevel.Warning,
+        Message = "{Handler} could not release its claim on {EventType} {EventId}; the next attempt of this copy takes it over")]
+    public static partial void ReleaseFailed(ILogger logger, Exception exception, string eventType, Guid eventId, string handler);
 }

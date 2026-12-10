@@ -125,9 +125,13 @@ For each event the base class
    conflicts throw `DomainEventRefusedException`: Wolverine retries the event and moves it to the dead letter queue after
    the last attempt.
 
-The commands are ordinary commands of the application layer; B's command needs no idempotency of its own. One window
-stays: a process that dies after the command's commit and before the claim is completed leaves a claim that expires
-(`IdempotencyClaimTimeout`), and the event is handled again — the same at-least-once window as consumers have.
+The commands are ordinary commands of the application layer; B's command needs no idempotency of its own. The claim
+belongs to the envelope being handled and is renewed while the reaction runs. With EF Core and
+`AddPostgresProcessedMessageStore` on the same database the mark "handled" is written in the transaction of the
+reaction's command (the base class sends it as one internal command, `DomainEventReaction`, which the transaction
+behavior wraps): the change of B and the mark commit together, so a crash between them cannot repeat the reaction.
+Without such a transaction (Marten, the in-memory store, a store in another database) the mark follows the commit, and a
+process that dies in between leaves a claim that expires (`IdempotencyClaimTimeout`): the event is handled again.
 
 ## What goes on the wire
 

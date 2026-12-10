@@ -67,6 +67,10 @@ public class EfCoreUnitOfWork<TContext> : IUnitOfWork, IIntegrationEventOutbox
     public bool HasActiveTransaction => _transaction is not null || _context.Database.CurrentTransaction is not null;
 
     /// <inheritdoc/>
+    /// <remarks>The <see cref="System.Data.Common.DbTransaction"/> the context runs in, whoever opened it.</remarks>
+    public object? CurrentTransaction => _context.Database.CurrentTransaction?.GetDbTransaction();
+
+    /// <inheritdoc/>
     public async Task BeginTransactionAsync(CancellationToken ct = default)
     {
         if (HasActiveTransaction)

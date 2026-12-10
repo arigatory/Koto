@@ -15,20 +15,21 @@
 | reprobe-b N4: рецепт компенсации | ✅ `IfRefused` + рецепт в ADR-036 §3 и ниже в «Что поменять в скилле» | `Two_thousand_parallel_transfers…` (переводы на замороженный кошелёк возвращены) |
 | Пример в `samples/Shop` | ⏭️ Не делал: Shop не использует Wolverine, пример потребовал бы менять `Shop.Api/Program.cs` и зависимости (файлы потока analyzers-map, который как раз убирает из Shop.Api `Koto.Testing`). Скомпилированный и проверенный пример — `tests/Fixtures/Wallets/Transfers.cs` (`CreditTheRecipient`), сниппет README пакета написан по нему | — |
 
-### Что осталось на интеграцию (окно at-least-once)
+### Интеграция с tx-retry и consumers (сделано в `fix/review-2026-12`)
 
-Процесс, умерший между коммитом команды и `CompleteAsync`, оставляет захват; после `IdempotencyClaimTimeout` событие
-обрабатывается снова. Закрыть его в этом потоке нельзя: транзакции на время хендлера нет до tx-retry (ADR-035), а
-отметки в транзакции нет до consumers (ADR-037). Договорённость с потоком consumers (переписка): их стор получает
-`holder`, `RenewAsync` и `TryCompleteInTransactionAsync(consumer, id, holder, DbTransaction, ct)`. После слияния обоих:
-
-1. В `DomainEventHandler.HandleAsync` передавать `holder: envelope.Id` в `TryClaimAsync` / `CompleteAsync` / `ReleaseAsync`.
-2. Отметку писать в транзакции команды: отправлять через диспетчер внутреннюю команду-обёртку (её `TransactionBehavior`
-   владеет UoW и повтором), её хендлер отправляет `Then(e)` (вложенная команда присоединяется), берёт `DbTransaction`
-   текущей единицы работы (для EF — `DbContext.Database.CurrentTransaction`, источник по образцу consumers
-   `IConsumerTransactionSource`) и вызывает `TryCompleteInTransactionAsync`; `false` → `CompleteAsync` после коммита, как
-   сейчас. Тот же путь для компенсации.
-3. Для долгих команд — `RenewAsync` (N15 consumers).
+- Захват по новому контракту `IProcessedMessageStore` (ADR-037): holder = id конверта Wolverine, продление захвата
+  (`Consuming/ClaimRenewal`, вынесен из `IntegrationEventConsumerBase` и общий для обоих), освобождение без потери
+  исходного исключения.
+- Отметка «обработано» пишется в транзакции команды. `DomainEventHandler` отправляет реакцию внутренней командой
+  `DomainEventReaction` (`ICommand<bool>`). Вокруг неё `TransactionBehavior` открывает транзакцию на время хендлера
+  (ADR-035), команда `Then(e)` присоединяется как вложенная, затем `TryCompleteInTransactionAsync` пишет отметку в ту же
+  транзакцию. Конфликт, отказ и падение откатывают отметку вместе с реакцией. Транзакцию единица работы отдаёт через новый
+  член `IUnitOfWork.CurrentTransaction` (`object?`, без типов хранилища в слое приложения; EF Core возвращает
+  `DbTransaction`).
+- Где транзакции, в которую может писать стор, нет (Marten не отдаёт `NpgsqlTransaction` сессии, in-memory стор, стор в
+  другой базе), отметка пишется `CompleteAsync` после коммита. Это окно at-least-once описано в ADR-036.
+- Тест `The_mark_commits_in_the_transaction_of_the_reaction`: приём и компенсация пишут отметку в своей транзакции
+  (2 из 2), отдельно `CompleteAsync` не вызывается ни разу.
 
 ## Ломающие изменения
 
@@ -115,6 +116,8 @@ New, not breaking: `DomainEventHandler<TEvent>`, `DomainEventRefusedException`, 
   Koto.Testing, а общая у них зависимость только Koto.Application.
 - `src/Koto.Testing/Architecture/DomainEvents.cs` — новый файл (разрешён заданием). README `Koto.Testing` (поток
   analyzers-map) не трогал: интегратору добавить строку про `DomainEvents.ShouldSurviveTheQueue` рядом с `Layers`.
+- Интеграция: `src/Koto.Application/IUnitOfWork.cs` (+`CurrentTransaction`), `src/Koto.Infrastructure.EFCore/EfCoreUnitOfWork.cs`
+  (его реализация), `Consuming/IntegrationEventConsumerBase.cs` (продление вынесено в `Consuming/ClaimRenewal.cs`).
 - `src/Koto.Messaging.Wolverine/Koto.Messaging.Wolverine.csproj` — `InternalsVisibleTo Koto.Messaging.Wolverine.Postgres`:
   проверка маршрутов читает IL тем же `Inspection/CompiledCode`, что и проверка обработчиков.
 - `src/Koto.Messaging.Wolverine/InProcessMessagingExtensions.cs` (`UseKotoInProcessMessaging`, мой по заданию) — три
