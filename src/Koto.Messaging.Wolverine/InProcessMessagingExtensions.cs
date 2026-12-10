@@ -1,5 +1,7 @@
 using System.Reflection;
 using Koto.Messaging.Wolverine.Middleware;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Wolverine;
 using Wolverine.ErrorHandling;
 
@@ -50,6 +52,10 @@ public static class InProcessMessagingExtensions
         // with an explicit id (a request) carries that id (ADR-031).
         options.Policies.AddMiddleware(typeof(CorrelationIdMiddleware));
         options.MetadataRules.Add(new WolverineCorrelation.OutgoingRule());
+
+        // A domain event handler that changes an aggregate must commit it (checked once the host has started, ADR-036).
+        options.Services.AddSingleton<IHostedService>(
+            sp => new DomainEventHandlersCheck(sp));
 
         // Without a policy Wolverine moves a message to dead letter right after the first exception — and with
         // subscriptions to several sources the race "the prerequisite event has not been handled yet" is a normal
