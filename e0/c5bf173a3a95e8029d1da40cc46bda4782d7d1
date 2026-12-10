@@ -1,0 +1,27 @@
+src/Koto.Infrastructure.Http/ServiceHttpClient.cs
+  s_dd2d37b840faad::t_fa047e6fa9609f 102-106
+src/Koto.Infrastructure.Http/HttpErrors.cs
+  s_dd2d37b840faad::t_fa047e6fa9609f 35-38
+src/Koto.Infrastructure.Http/README.md
+  s_dd2d37b840faad::t_fa047e6fa9609f 125,128-131
+tests/Koto.Infrastructure.Http.Tests/ServiceHttpClientTests.cs
+  s_dd2d37b840faad::t_6ace795a783ff4 197-214
+tests/Koto.Infrastructure.Http.Tests/StatusClassTests.cs
+  s_dd2d37b840faad::t_6ace795a783ff4 19
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e0c5bf173a3a95e8029d1da40cc46bda4782d7d1",
+  "prompts": {},
+  "sessions": {
+    "s_dd2d37b840faad": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "005cec69-8528-44d2-aa3b-ebf1aba6c3ae",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
