@@ -8,6 +8,7 @@ using Koto.Validation;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using System.Text.Json;
 
 namespace Koto.Api.FastEndpoints;
 
@@ -18,6 +19,7 @@ public static partial class KotoFastEndpointsConfig
     /// <c>UseFastEndpoints</c> with the Koto envelope applied to binding and validator failures
     /// (<see cref="ApplyKotoEnvelope"/>), commands without a body (<see cref="AllowParameterlessRequests"/>) and strict
     /// binding (<see cref="UseStrictBinding"/>); <paramref name="configure"/> runs afterwards for further customization.
+    /// An <see cref="EndpointOptions.Configurator"/> the host assigns there runs after Koto's own, it does not replace it.
     /// </summary>
     public static IApplicationBuilder UseKotoFastEndpoints(this IApplicationBuilder app, Action<Config>? configure = null)
     {
@@ -28,11 +30,12 @@ public static partial class KotoFastEndpointsConfig
             config.AllowParameterlessRequests();
             config.UseStrictBinding();
             configure?.Invoke(config);
+            KeepKotoDefaults(config);
         });
     }
 
     /// <summary>
-    /// <c>MapFastEndpoints</c> with the Koto envelope applied — for hosts that map endpoints through
+    /// <c>MapFastEndpoints</c> with the same Koto set-up as <see cref="UseKotoFastEndpoints"/> — for hosts that map endpoints through
     /// <see cref="IEndpointRouteBuilder"/> (e.g. <c>app.UseEndpoints(e =&gt; e.MapKotoFastEndpoints())</c>).
     /// </summary>
     public static IEndpointRouteBuilder MapKotoFastEndpoints(this IEndpointRouteBuilder app, Action<Config>? configure = null)
@@ -44,6 +47,7 @@ public static partial class KotoFastEndpointsConfig
             config.AllowParameterlessRequests();
             config.UseStrictBinding();
             configure?.Invoke(config);
+            KeepKotoDefaults(config);
         });
     }
 
@@ -69,8 +73,8 @@ public static partial class KotoFastEndpointsConfig
     /// drops the default <c>application/json</c> requirement for endpoints with nothing to read from the body — a request
     /// without properties, or one whose properties all come from the route — so <c>POST /reset</c> and
     /// <c>POST /signals/{signalId}/approve</c> work without a body.
-    /// The second part goes through <see cref="EndpointOptions.Configurator"/> — see <see cref="ApplyKotoDefaults"/>
-    /// if the host sets a configurator of its own.
+    /// The second part goes through <see cref="EndpointOptions.Configurator"/>; <see cref="UseKotoFastEndpoints"/> keeps it
+    /// when the host assigns a configurator of its own.
     /// </summary>
     public static Config AllowParameterlessRequests(this Config config)
     {
@@ -83,31 +87,53 @@ public static partial class KotoFastEndpointsConfig
 
     /// <summary>
     /// Strict binding (<see cref="KotoJson"/>): a non-nullable property of the request — <c>string Reason</c>,
-    /// <c>int Quantity</c> — left out of the body or sent as <c>null</c> is answered with 400 and
-    /// <c>general.value.is-required</c> bound to the field, before the command is dispatched; <c>string? Note</c> may be
-    /// absent. Properties filled from the route (<c>POST /orders/{orderId}/cancel</c>) or carrying a FastEndpoints
-    /// binding attribute (<c>[FromClaim]</c>, <c>[FromHeader]</c>, <c>[QueryParam]</c>…) are not required in the body.
+    /// <c>int Quantity</c>, an element of <c>List&lt;string&gt;</c> — left out of the body or sent as <c>null</c> is answered
+    /// with 400 and <c>general.value.is-required</c> bound to the field, before the command is dispatched;
+    /// <c>string? Note</c> may be absent. A value this request carries in the route (<c>POST /orders/{orderId}/cancel</c>)
+    /// or the query string (<c>POST /search?dryRun=true</c>), and a property with a FastEndpoints binding attribute
+    /// (<c>[FromClaim]</c>, <c>[FromHeader]</c>, <c>[QueryParam]</c>…), is not required in the body. A body that cannot
+    /// be read answers as in every Koto host (<see cref="KotoJson.ErrorsFor(System.Text.Json.JsonException)"/>).
     /// Responses are not affected.
     /// </summary>
     public static Config UseStrictBinding(this Config config)
     {
         ArgumentNullException.ThrowIfNull(config);
-        config.Serializer.Options.UseStrictBinding(IsBoundElsewhere);
+        var serializer = config.Serializer;
+        var lenient = serializer.Options.TypeInfoResolver;
+        serializer.Options.UseStrictBinding(HasBindingAttribute);
+        var strict = serializer.Options.TypeInfoResolver;
+        var relaxed = new System.Collections.Concurrent.ConcurrentDictionary<(Type, string), JsonSerializerOptions>();
+
+        serializer.RequestDeserializer = (request, type, context, ct) =>
+        {
+            if (context is not null)
+                return request.ReadFromJsonAsync(type, context.Options, ct);
+            var options = serializer.Options;
+            if (BoundOutsideTheBody(request, type) is { Count: > 0 } names)
+            {
+                // A copy per request type and set of names: the names are the type's own properties, so few.
+                options = relaxed.GetOrAdd((type, string.Join(',', names)), _ =>
+                {
+                    var copy = new JsonSerializerOptions(serializer.Options)
+                    {
+                        TypeInfoResolver = ReferenceEquals(serializer.Options.TypeInfoResolver, strict)
+                            ? lenient
+                            : serializer.Options.TypeInfoResolver,
+                    };
+                    return copy.UseStrictBinding((declaring, property) =>
+                        HasBindingAttribute(declaring, property) || (declaring == type && names.Contains(property)));
+                });
+            }
+
+            return request.ReadFromJsonAsync(type, options, ct);
+        };
         config.Binding.JsonExceptionTransformer = exception =>
-            KotoJson.MissingValues(exception) is { Count: > 0 } missing
-                ? new ValidationFailure(missing[0].Field, missing[0].Message) { CustomState = missing }
-                : new ValidationFailure(FieldOf(exception.Path), exception.InnerException?.Message ?? exception.Message);
+        {
+            var errors = KotoJson.ErrorsFor(exception);
+            return new ValidationFailure(errors[0].Field ?? string.Empty, errors[0].Message) { CustomState = errors };
+        };
         return config;
     }
-
-    // "$.lines[0].sku" → "lines[0].sku"; "$" → "" (not bound to a field)
-    private static string FieldOf(string? path) =>
-        string.IsNullOrEmpty(path) || path == "$" ? string.Empty
-        : path.StartsWith("$.", StringComparison.Ordinal) ? path[2..] : path;
-
-    // Route parameters of every endpoint, by request type: filled by ApplyKotoDefaults when endpoints are built,
-    // read by the serializer when a request type is first deserialized (always later).
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, HashSet<string>> RouteBound = new();
 
     private static readonly HashSet<string> BindingAttributes = new(StringComparer.Ordinal)
     {
@@ -115,43 +141,62 @@ public static partial class KotoFastEndpointsConfig
         "HasPermissionAttribute", "FormFieldAttribute", "FromFormAttribute",
     };
 
-    private static bool IsBoundElsewhere(Type type, string property)
-    {
-        if (RouteBound.TryGetValue(type, out var names))
-        {
-            lock (names)
-            {
-                if (names.Contains(property))
-                    return true;
-            }
-        }
-
-        return type.GetProperty(property)?.GetCustomAttributes(inherit: true)
+    private static bool HasBindingAttribute(Type type, string property) =>
+        type.GetProperty(property)?.GetCustomAttributes(inherit: true)
             .Any(a => a.GetType().Namespace == "FastEndpoints" && BindingAttributes.Contains(a.GetType().Name)) == true;
-    }
 
-    private static void RememberRouteParameters(EndpointDefinition definition)
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, string[]> Settable = new();
+
+    // FastEndpoints fills properties from the route and the query string after the body, by name: the names this
+    // request carries there, as the request type spells them, in a stable order.
+    private static SortedSet<string>? BoundOutsideTheBody(HttpRequest request, Type type)
     {
-        if (definition.Routes is not { Length: > 0 } routes || definition.ReqDtoType == typeof(EmptyRequest))
-            return;
-        var names = RouteBound.GetOrAdd(definition.ReqDtoType, _ => new HashSet<string>(StringComparer.OrdinalIgnoreCase));
-        lock (names)
+        if (request.RouteValues.Count == 0 && request.Query.Count == 0)
+            return null;
+        SortedSet<string>? names = null;
+        foreach (var property in Settable.GetOrAdd(type, SettableProperties))
         {
-            foreach (var route in routes)
-                names.UnionWith(RouteParameterNames(route));
+            if (request.RouteValues.ContainsKey(property) || request.Query.ContainsKey(property))
+                (names ??= new SortedSet<string>(StringComparer.Ordinal)).Add(property);
         }
+
+        return names;
     }
 
-    /// <summary>
-    /// The per-endpoint part of <see cref="AllowParameterlessRequests"/> and <see cref="UseStrictBinding"/> (it records
-    /// the route parameters a request type is filled from). <see cref="EndpointOptions.Configurator"/>
-    /// holds a single action, so a host that assigns its own replaces Koto's — call this from that action
-    /// (<c>c.Endpoints.Configurator = ep =&gt; { KotoFastEndpointsConfig.ApplyKotoDefaults(ep); ... }</c>) to keep both.
-    /// </summary>
-    public static void ApplyKotoDefaults(EndpointDefinition definition)
+    private static string[] SettableProperties(Type type) =>
+        type.GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance)
+            .Where(p => p.CanWrite && p.Name != "EqualityContract")
+            .Select(p => p.Name)
+            .ToArray();
+
+    // EndpointOptions.Configurator has no public getter; the one field that holds it, found by its type.
+    private static readonly System.Reflection.FieldInfo? ConfiguratorField = typeof(EndpointOptions)
+        .GetFields(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public)
+        .Where(f => f.FieldType == typeof(Action<EndpointDefinition>))
+        .ToArray() is [var single] ? single : null;
+
+    // A configurator the host assigned in configure runs after Koto's, instead of replacing it.
+    private static void KeepKotoDefaults(Config config)
     {
-        ArgumentNullException.ThrowIfNull(definition);
-        RememberRouteParameters(definition);
+        Action<EndpointDefinition> koto = ApplyKotoDefaults;
+        if (ConfiguratorField?.GetValue(config.Endpoints) is not Action<EndpointDefinition> host)
+        {
+            config.Endpoints.Configurator = koto;
+            return;
+        }
+
+        if (host == koto)
+            return;
+        config.Endpoints.Configurator = definition =>
+        {
+            ApplyKotoDefaults(definition);
+            host(definition);
+        };
+    }
+
+    // The per-endpoint part of AllowParameterlessRequests.
+    private static void ApplyKotoDefaults(EndpointDefinition definition)
+    {
         if (HasNothingToReadFromBody(definition))
             definition.Description(builder => builder.ClearDefaultAccepts());
     }
@@ -189,7 +234,8 @@ public static partial class KotoFastEndpointsConfig
     /// Maps FastEndpoints validation failures to an envelope: a failure carrying a Koto
     /// <see cref="Error"/> (or, from strict binding, several) in <see cref="ValidationFailure.CustomState"/> keeps its
     /// code, any other rule becomes <see cref="ValidationRuleFailed"/> with a code of its own
-    /// (<c>validation.not-empty.failed</c>, <c>validation.binding.failed</c>); every error is bound to its property.
+    /// (<c>validation.not-empty.failed</c>); a body that cannot be read carries the errors of
+    /// <see cref="KotoJson.ErrorsFor(System.Text.Json.JsonException)"/>. Every error is bound to its property.
     /// </summary>
     public static Envelope<object?> BuildErrorEnvelope(List<ValidationFailure> failures, HttpContext httpContext, int statusCode)
     {

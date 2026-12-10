@@ -70,11 +70,35 @@ internal sealed class ValidatorRegistry
     public void Add(Type validator, Type validated) => _entries.Add((validator, validated));
 }
 
-/// <summary>Every registered validator will run: the behavior is in the pipeline and the validator validates a request.</summary>
+/// <summary>
+/// Every registered validator will run: the behavior is in the pipeline, inside the log and before the transaction
+/// opens, and the validator validates a request.
+/// </summary>
 internal sealed class ValidatorWiringCheck(ValidatorRegistry registry) : IKotoStartupCheck
 {
+    private const string Order = "o.AddLoggingBehavior().AddValidationBehavior().AddTransactionBehavior()";
+
     public IEnumerable<string> FindProblems(KotoStartupContext context)
     {
+        var behaviors = context.Behaviors.ToList();
+        var validation = behaviors.IndexOf(typeof(ValidationBehavior<,>));
+        var transaction = behaviors.IndexOf(typeof(TransactionBehavior<,>));
+        var logging = behaviors.IndexOf(typeof(LoggingBehavior<,>));
+        if (validation >= 0 && transaction >= 0 && validation > transaction)
+        {
+            yield return
+                "ValidationBehavior runs inside TransactionBehavior: every invalid command opens and rolls back a " +
+                "transaction, and is repeated with the command after a conflict. Behaviors run in the order they are added, " +
+                $"across every AddKotoApplication call; add them in one call: {Order}.";
+        }
+
+        if (validation >= 0 && logging > validation)
+        {
+            yield return
+                "LoggingBehavior runs inside ValidationBehavior: a command refused by a validator is never logged. " +
+                $"Behaviors run in the order they are added, across every AddKotoApplication call; add them in one call: {Order}.";
+        }
+
         if (registry.Entries.Count == 0)
             yield break;
 

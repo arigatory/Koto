@@ -29,9 +29,23 @@ internal static class RequestTypes
     }
 }
 
-/// <summary>A unit of work and the transaction behavior go together, in both directions.</summary>
+/// <summary>
+/// A unit of work and the transaction behavior go together, in both directions; the log wraps the transaction.
+/// </summary>
 internal sealed class TransactionWiringCheck(KotoApplicationSettings settings) : IKotoStartupCheck
 {
+    /// <summary>Where <paramref name="behavior"/> runs in the chain (0 = outermost), or -1.</summary>
+    public static int Position(IReadOnlyList<Type> behaviors, Type behavior)
+    {
+        for (var i = 0; i < behaviors.Count; i++)
+        {
+            if (behaviors[i] == behavior)
+                return i;
+        }
+
+        return -1;
+    }
+
     public IEnumerable<string> FindProblems(KotoStartupContext context)
     {
         // A container that cannot answer the question is left alone; the built-in one can.
@@ -49,6 +63,16 @@ internal sealed class TransactionWiringCheck(KotoApplicationSettings settings) :
                 "services.AddScoped<IUnitOfWork, YourUnitOfWork>(). If commands should not run in a transaction, remove AddTransactionBehavior().";
         }
 
+        var logging = Position(settings.Behaviors, typeof(LoggingBehavior<,>));
+        var transaction = Position(settings.Behaviors, typeof(TransactionBehavior<,>));
+        if (logging > transaction && transaction >= 0)
+        {
+            yield return
+                "LoggingBehavior runs inside TransactionBehavior: a command that fails to commit or is repeated after a " +
+                "conflict is logged as if it had run once. Behaviors run in the order they are added, across every " +
+                "AddKotoApplication call; add them in one call: o.AddLoggingBehavior().AddValidationBehavior().AddTransactionBehavior().";
+        }
+
         if (hasUnitOfWork && !hasTransactions && !settings.CommandsRunWithoutTransactions)
         {
             yield return
@@ -61,9 +85,10 @@ internal sealed class TransactionWiringCheck(KotoApplicationSettings settings) :
 }
 
 /// <summary>
-/// Every handler and the behaviors around it can be built: resolves each of them once in a scope, so a missing
-/// registration (<c>ILogger&lt;&gt;</c> without <c>AddLogging()</c>, a repository, a client) stops the start
-/// instead of the first command that needs it.
+/// Every handler and the behaviors around it can be built: reads their constructors and follows registered
+/// implementations down, so a missing registration (<c>ILogger&lt;&gt;</c> without <c>AddLogging()</c>, a repository, a
+/// client) stops the start instead of the first command that needs it. Nothing is constructed: a service that reads
+/// the request in its constructor (a current user) is checked outside a request without being called.
 /// </summary>
 internal sealed class HandlerDependenciesCheck(KotoApplicationSettings settings) : IKotoStartupCheck
 {
@@ -72,35 +97,52 @@ internal sealed class HandlerDependenciesCheck(KotoApplicationSettings settings)
         var requests = context.RequestTypes
             .Where(r => settings.HandlerCheckedAssemblies.Contains(r.Assembly))
             .ToArray();
-        if (requests.Length == 0)
+        if (requests.Length == 0 || context.Services.GetService<IServiceProviderIsService>() is not { } registered)
             yield break;
 
-        var problems = new List<string>();
+        var graph = new ServiceGraph(registered, settings.Services);
         var needsLogging = false;
-        using (var scope = context.Services.GetRequiredService<IServiceScopeFactory>().CreateScope())
+        foreach (var request in requests)
         {
-            foreach (var request in requests)
+            if (RequestTypes.Contract(request) is not { } contract)
+                continue;
+
+            string? problem;
+            if (!registered.IsService(contract.Handler))
             {
-                if (RequestTypes.Contract(request) is not { } contract)
-                    continue;
-                try
-                {
-                    scope.ServiceProvider.GetRequiredService(contract.Handler);
-                    _ = scope.ServiceProvider
-                        .GetServices(typeof(IPipelineBehavior<,>).MakeGenericType(request, contract.Response))
-                        .ToArray();
-                }
-                catch (InvalidOperationException ex)
-                {
-                    problems.Add($"{request.FullName}: {ex.Message}");
-                    needsLogging |= ex.Message.Contains("Microsoft.Extensions.Logging.ILogger", StringComparison.Ordinal);
-                }
+                problem = $"{ServiceGraph.Name(contract.Handler)} is not registered";
             }
+            else
+            {
+                problem = graph.Implementations(contract.Handler).Select(graph.MissingFor).FirstOrDefault(p => p is not null)
+                    ?? Behaviors(request, contract.Response).Select(graph.MissingFor).FirstOrDefault(p => p is not null);
+            }
+
+            if (problem is null)
+                continue;
+            needsLogging |= problem.Contains("Microsoft.Extensions.Logging.ILogger", StringComparison.Ordinal);
+            yield return $"{request.FullName}: {problem}";
         }
 
-        foreach (var problem in problems)
-            yield return problem;
         if (needsLogging)
             yield return "AddLoggingBehavior() writes through ILogger<T>: call services.AddLogging() (the generic host does it for you).";
+    }
+
+    private IEnumerable<Type> Behaviors(Type request, Type response)
+    {
+        foreach (var behavior in settings.Behaviors)
+        {
+            Type closed;
+            try
+            {
+                closed = behavior.MakeGenericType(request, response);
+            }
+            catch (ArgumentException)
+            {
+                continue;   // constraints do not fit this request: the container skips it too
+            }
+
+            yield return closed;
+        }
     }
 }

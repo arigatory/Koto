@@ -40,6 +40,54 @@ public sealed class PlaceLinesEndpoint : CommandEndpoint<PlaceLinesCommand>
     }
 }
 
+public sealed record NoteCommand(Guid Id, string? Note) : App.ICommand;
+
+public sealed class NoteEndpoint : CommandEndpoint<NoteCommand>
+{
+    public override void Configure()
+    {
+        Post("/notes");
+        AllowAnonymous();
+    }
+}
+
+public sealed record TagCommand(List<string> Tags) : App.ICommand;
+
+public sealed class TagEndpoint : CommandEndpoint<TagCommand>
+{
+    public override void Configure()
+    {
+        Post("/tags");
+        AllowAnonymous();
+    }
+}
+
+public sealed class RetitleCommand : App.ICommand
+{
+    public string Name { get; init; } = default!;
+    public string Comment { get; init; } = "";
+}
+
+public sealed class RetitleEndpoint : CommandEndpoint<RetitleCommand>
+{
+    public override void Configure()
+    {
+        Post("/retitle");
+        AllowAnonymous();
+    }
+}
+
+public sealed record SearchCommand(string Text, bool DryRun) : App.ICommand;
+
+public sealed class SearchEndpoint : CommandEndpoint<SearchCommand>
+{
+    public override void Configure()
+    {
+        Post("/search");
+        AllowAnonymous();
+    }
+}
+
 /// <summary>
 /// The type of a command is its rule of presence (review-core Ф1): a non-nullable property left out of the body or
 /// sent as <c>null</c> is answered with <c>general.value.is-required</c> bound to the field, and the command never
@@ -49,7 +97,7 @@ public class StrictBindingEndpointTests
 {
     private static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web);
 
-    private static async Task<IHost> StartAsync(ICqrsDispatcher dispatcher) =>
+    private static async Task<IHost> StartAsync(ICqrsDispatcher dispatcher, Action<Config>? configure = null) =>
         await new HostBuilder()
             .ConfigureWebHost(web => web
                 .UseTestServer()
@@ -64,9 +112,16 @@ public class StrictBindingEndpointTests
                 {
                     app.UseKotoApi();
                     app.UseRouting();
-                    app.UseEndpoints(endpoints => endpoints.MapKotoFastEndpoints());
+                    app.UseEndpoints(endpoints => endpoints.MapKotoFastEndpoints(configure));
                 }))
             .StartAsync();
+
+    private static ICqrsDispatcher Accepting()
+    {
+        var dispatcher = Substitute.For<ICqrsDispatcher>();
+        dispatcher.SendAsync(Arg.Any<App.ICommand>(), Arg.Any<CancellationToken>()).Returns(AppResult.Ok);
+        return dispatcher;
+    }
 
     private static StringContent Json(string json) => new(json, Encoding.UTF8, "application/json");
 
@@ -145,15 +200,95 @@ public class StrictBindingEndpointTests
     }
 
     [Fact]
-    public async Task A_value_of_the_wrong_type_is_a_binding_failure_bound_to_its_field()
+    public async Task A_nullable_parameter_without_a_default_may_be_absent()
+    {
+        var dispatcher = Accepting();
+        using var host = await StartAsync(dispatcher);
+
+        var response = await host.GetTestClient().PostAsync("/notes", Json($$"""{"id":"{{Guid.NewGuid()}}"}"""));
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        await dispatcher.Received(1).SendAsync(Arg.Is<NoteCommand>(c => c.Note == null), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_null_element_of_a_list_of_non_nullable_values_is_required_with_its_index()
+    {
+        var dispatcher = Accepting();
+        using var host = await StartAsync(dispatcher);
+
+        var response = await host.GetTestClient().PostAsync("/tags", Json("""{"tags":["a",null]}"""));
+
+        (await ErrorsOf(response)).Select(e => (e.Code, e.Field)).Should().Equal(("general.value.is-required", "tags[1]"));
+        await dispatcher.DidNotReceiveWithAnyArgs().SendAsync(default(App.ICommand)!, default);
+    }
+
+    [Fact]
+    public async Task A_non_nullable_init_property_left_out_is_required()
+    {
+        var dispatcher = Accepting();
+        using var host = await StartAsync(dispatcher);
+        var client = host.GetTestClient();
+
+        var missing = await client.PostAsync("/retitle", Json("{}"));
+        var present = await client.PostAsync("/retitle", Json("""{"name":"n"}"""));
+
+        (await ErrorsOf(missing)).Select(e => (e.Code, e.Field)).Should().Equal(("general.value.is-required", "name"));
+        present.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task A_value_from_the_query_string_is_not_required_in_the_body()
+    {
+        var dispatcher = Accepting();
+        using var host = await StartAsync(dispatcher);
+        var client = host.GetTestClient();
+
+        var fromQuery = await client.PostAsync("/search?dryRun=true", Json("""{"text":"tea"}"""));
+        var nowhere = await client.PostAsync("/search", Json("""{"text":"tea"}"""));
+
+        fromQuery.StatusCode.Should().Be(HttpStatusCode.OK);
+        await dispatcher.Received(1).SendAsync(Arg.Is<SearchCommand>(c => c.Text == "tea" && c.DryRun), Arg.Any<CancellationToken>());
+        (await ErrorsOf(nowhere)).Select(e => (e.Code, e.Field)).Should().Equal(("general.value.is-required", "dryRun"));
+    }
+
+    [Fact]
+    public async Task A_host_with_its_own_endpoint_configurator_keeps_the_Koto_defaults()
+    {
+        var dispatcher = Accepting();
+        var configured = 0;
+        using var host = await StartAsync(dispatcher, c => c.Endpoints.Configurator = _ => Interlocked.Increment(ref configured));
+        var client = host.GetTestClient();
+        var id = Guid.NewGuid();
+
+        var routeAndBody = await client.PostAsync($"/things/{id}/rename", Json("""{"name":"Chair"}"""));
+        var routeOnly = await client.PostAsync($"/things/{id}/archive", content: null);
+
+        routeAndBody.StatusCode.Should().Be(HttpStatusCode.OK);
+        routeOnly.StatusCode.Should().Be(HttpStatusCode.OK);
+        configured.Should().BePositive("the host's own configurator still runs");
+    }
+
+    [Fact]
+    public async Task A_value_of_the_wrong_type_is_a_malformed_request_bound_to_its_field()
     {
         using var host = await StartAsync(Substitute.For<ICqrsDispatcher>());
 
         var response = await host.GetTestClient().PostAsync("/ping", Json("""{"name":5}"""));
 
         var error = (await ErrorsOf(response)).Should().ContainSingle().Subject;
-        error.Code.Should().Be("validation.binding.failed");
-        error.Field.Should().Be("name");
+        (error.Code, error.Field).Should().Be(("general.request.malformed", "name"));
+    }
+
+    [Fact]
+    public async Task A_broken_document_is_a_malformed_request_bound_to_no_field()
+    {
+        using var host = await StartAsync(Substitute.For<ICqrsDispatcher>());
+
+        var response = await host.GetTestClient().PostAsync("/ping", Json("""{"name":"""));
+
+        var error = (await ErrorsOf(response)).Should().ContainSingle().Subject;
+        (error.Code, error.Field).Should().Be(("general.request.malformed", null));
     }
 }
 

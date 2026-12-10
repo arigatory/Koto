@@ -134,6 +134,127 @@ public class KotoStartupChecksTests
             .WithMessage($"*{typeof(IGreeter).FullName}*");
     }
 
+    /// <summary>What a request carries (the user); outside a request there is none.</summary>
+    private sealed class RequestState
+    {
+        public string? User { get; set; }
+    }
+
+    /// <summary>Like <c>HttpCurrentUser(IHttpContextAccessor a)</c> reading <c>a.HttpContext!.User</c> in its constructor.</summary>
+    private sealed class RequestGreeter(RequestState state) : IGreeter
+    {
+        public static int Built;
+        private readonly string _user = state.User!.ToUpperInvariant();
+
+        public RequestGreeter(RequestState state, bool counted) : this(state) => Interlocked.Increment(ref Built);
+
+        public string Greet(string name) => $"{_user} greets {name}";
+    }
+
+    [Fact]
+    public async Task A_dependency_that_needs_the_request_is_checked_without_being_built()
+    {
+        var services = Wired();
+        services.RemoveAll<IGreeter>();
+        services.AddScoped<RequestState>();
+        services.AddScoped<IGreeter>(sp => new RequestGreeter(sp.GetRequiredService<RequestState>(), counted: true));
+        RequestGreeter.Built = 0;
+
+        Validate(services).Should().NotThrow();
+        await ((Func<Task>)(() => StartHostAsync(services))).Should().NotThrowAsync();
+        RequestGreeter.Built.Should().Be(0, "the start-up check looks at constructors, it does not call them");
+    }
+
+    [Fact]
+    public void A_handler_is_not_built_by_the_start_up_check()
+    {
+        var services = Wired();
+        services.RemoveAll<IGreeter>();
+        services.AddScoped<RequestState>();
+        services.AddScoped<IGreeter, NullUserGreeter>();
+
+        Validate(services).Should().NotThrow();
+    }
+
+    private sealed class NullUserGreeter(RequestState state) : IGreeter
+    {
+        private readonly int _length = state.User!.Length;
+
+        public string Greet(string name) => $"{_length} {name}";
+    }
+
+    private interface ITranslator;
+
+    private sealed class TranslatingGreeter(ITranslator translator) : IGreeter
+    {
+        public string Greet(string name) => $"{translator} {name}";
+    }
+
+    [Fact]
+    public void A_missing_dependency_of_a_dependency_is_refused_at_start()
+    {
+        var services = Wired();
+        services.RemoveAll<IGreeter>();
+        services.AddScoped<IGreeter, TranslatingGreeter>();
+
+        Validate(services).Should().Throw<InvalidOperationException>()
+            .WithMessage($"*{typeof(GreetCommand).FullName}*")
+            .WithMessage($"*{nameof(TranslatingGreeter)}*")
+            .WithMessage($"*{typeof(ITranslator).FullName}*");
+    }
+
+    private sealed class CountingCheck : IKotoStartupCheck
+    {
+        public int Runs;
+
+        public IEnumerable<string> FindProblems(KotoStartupContext context)
+        {
+            Interlocked.Increment(ref Runs);
+            yield return "always wrong";
+        }
+    }
+
+    [Fact]
+    public async Task A_failed_check_is_remembered_and_not_run_again_on_every_dispatch()
+    {
+        var check = new CountingCheck();
+        var services = Wired();
+        services.AddSingleton<IKotoStartupCheck>(check);
+        await using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+        var dispatcher = scope.ServiceProvider.GetRequiredService<ICqrsDispatcher>();
+
+        for (var i = 0; i < 3; i++)
+        {
+            var act = () => dispatcher.SendAsync<string>(new GreetCommand("Ann"));
+            (await act.Should().ThrowAsync<InvalidOperationException>()).WithMessage("*always wrong*");
+        }
+
+        check.Runs.Should().Be(1);
+    }
+
+    // ── Order of the behaviors ──
+
+    [Fact]
+    public void Logging_inside_the_transaction_is_refused()
+    {
+        var services = Wired(o => o.AddTransactionBehavior().AddLoggingBehavior());
+
+        Validate(services).Should().Throw<InvalidOperationException>()
+            .WithMessage("*LoggingBehavior*TransactionBehavior*")
+            .WithMessage("*o.AddLoggingBehavior().AddValidationBehavior().AddTransactionBehavior()*");
+    }
+
+    [Fact]
+    public void The_order_is_checked_across_several_AddKotoApplication_calls()
+    {
+        var services = Wired(o => o.AddTransactionBehavior());
+        services.AddKotoApplication(o => o.AddLoggingBehavior(), App);
+
+        Validate(services).Should().Throw<InvalidOperationException>()
+            .WithMessage("*LoggingBehavior*TransactionBehavior*");
+    }
+
     [Fact]
     public void TimeProvider_is_registered_by_AddKotoApplication_and_a_registered_one_wins()
     {

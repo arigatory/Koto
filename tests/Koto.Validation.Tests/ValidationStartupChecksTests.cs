@@ -59,6 +59,47 @@ public class ValidationStartupChecksTests
             .WithMessage($"*AbstractValidator<YourCommand>*");
     }
 
+    private sealed class FakeUnitOfWork : IUnitOfWork
+    {
+        public Task BeginTransactionAsync(CancellationToken ct = default) => Task.CompletedTask;
+        public Task CommitAsync(CancellationToken ct = default) => Task.CompletedTask;
+        public Task RollbackAsync(CancellationToken ct = default) => Task.CompletedTask;
+    }
+
+    [Fact]
+    public void Validation_inside_the_transaction_is_refused()
+    {
+        var services = Host(o => o.AddLoggingBehavior().AddTransactionBehavior().AddValidationBehavior());
+        services.AddScoped<IUnitOfWork, FakeUnitOfWork>();
+        services.AddKotoValidation(App);
+
+        Validate(services).Should().Throw<InvalidOperationException>()
+            .WithMessage("*ValidationBehavior*TransactionBehavior*")
+            .WithMessage("*o.AddLoggingBehavior().AddValidationBehavior().AddTransactionBehavior()*");
+    }
+
+    [Fact]
+    public void Validation_added_by_a_later_AddKotoApplication_call_lands_inside_the_transaction_and_is_refused()
+    {
+        var services = Host(o => o.AddLoggingBehavior().AddTransactionBehavior());
+        services.AddScoped<IUnitOfWork, FakeUnitOfWork>();
+        services.AddKotoApplication(o => o.AddValidationBehavior(), App);
+        services.AddKotoValidation(App);
+
+        Validate(services).Should().Throw<InvalidOperationException>()
+            .WithMessage("*ValidationBehavior*TransactionBehavior*");
+    }
+
+    [Fact]
+    public void Logging_inside_validation_is_refused()
+    {
+        var services = Host(o => o.AddValidationBehavior().AddLoggingBehavior());
+        services.AddKotoValidation(App);
+
+        Validate(services).Should().Throw<InvalidOperationException>()
+            .WithMessage("*LoggingBehavior*ValidationBehavior*");
+    }
+
     [Fact]
     public async Task The_validation_behavior_runs_where_AddKotoApplication_put_it()
     {

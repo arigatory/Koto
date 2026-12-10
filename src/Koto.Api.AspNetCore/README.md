@@ -92,14 +92,27 @@ Rules receive the `EnrichedError` wrapper; match on the original type through `I
 
 ## Strict binding: the type of a command is its rule of presence
 
-`AddKotoAspNetCore` makes request binding strict for Minimal APIs and MVC: a non-nullable property —
-`string Reason`, `int Quantity`, a constructor parameter without a default — must be in the body and must not be
-`null`; a nullable one (`string? Note`) may be absent. The handler never sees the `null`; the client gets 400 with
-`general.value.is-required` bound to the field (`reason`, `lines[0].sku`). MVC answers through
-`ApiBehaviorOptions.InvalidModelStateResponseFactory` (`KotoModelState.ToEnvelope`; other binding failures are
-`general.request.malformed`); Minimal APIs throw binding failures (`RouteHandlerOptions.ThrowOnBadRequest`) to
-`app.UseKotoExceptionHandler()`. Responses are not made strict. For your own `JsonSerializerOptions`:
-`options.UseStrictBinding()`.
+`AddKotoAspNetCore` makes request binding strict for Minimal APIs and MVC. The type says what must be there:
+
+| In the command | Left out of the body or `null` |
+|---|---|
+| `string Reason`, `int Quantity` (constructor parameter without a default) | 400 `general.value.is-required`, `field: reason` |
+| `string? Note`, `int? Copies` — with or without `= null` | fine, the handler gets `null` |
+| `List<string> Tags` with a `null` element | 400 `general.value.is-required`, `field: tags[1]` |
+| `List<string?> Labels` with a `null` element | fine |
+| `public required string Title { get; init; }` | 400, `field: title` |
+| `public string Name { get; init; } = default!;` | 400, `field: name` — the type does not allow the `null` it would hold |
+| `public int Version { get; init; }` | fine, the initializer's value — say `required` if it must be sent |
+
+Paths name the place at any depth (`lines[0].sku`, `items[1].tags[2]`). A body that cannot be read answers the same
+in every Koto host, FastEndpoints included: a value of the wrong type is `general.request.malformed` bound to its field
+(`{"reason":5}` → `field: reason`); a document that is not JSON (`{"reason":`) is `general.request.malformed` without
+a field. The serializer's own message is not sent to the client.
+
+MVC answers through `ApiBehaviorOptions.InvalidModelStateResponseFactory` (`KotoModelState.ToEnvelope`); Minimal APIs
+throw binding failures (`RouteHandlerOptions.ThrowOnBadRequest`) to `app.UseKotoExceptionHandler()`. Responses are
+not made strict. For your own `JsonSerializerOptions`: `options.UseStrictBinding()`; to answer a `JsonException` the
+same way: `KotoJson.ErrorsFor(exception)`.
 
 ## Exceptions
 
@@ -110,7 +123,7 @@ at the level it deserves:
 |---|---|---|---|
 | mapped with `Map<TException>(e => error)` | from the error's code | the error | Information |
 | `OperationCanceledException` while the client abandoned the request | 499 | none | Debug |
-| a request body that failed strict binding | 400 | `general.value.is-required` per field | Debug |
+| a request body that could not be bound | 400 | `general.value.is-required` per field, or `general.request.malformed` | Debug |
 | anything else | 500 | `general.server.internal-error` (no details) | Error |
 
 ```csharp
@@ -135,6 +148,15 @@ error of type `X` — `MeetupFullWithAlternative(MeetupFull Cause, Guid Alternat
 | anything else, including hosts without `IHostEnvironment` | log a warning, send the response as is |
 
 Override with `o.EnrichmentGuard = EnrichmentGuardMode.Off / Warn / Throw`.
+
+## Upgrading from 0.5.0-preview.10
+
+- `string? Note` without `= null` may be absent from the body (it was required); `List<string>` refuses `null`
+  elements and a non-nullable `init` property left `null` is required — make an element or a property that may be
+  missing nullable.
+- A body of the wrong shape is `general.request.malformed` in every host: with `field` for a value of the wrong type,
+  without one for a document that is not JSON; the message no longer repeats the serializer's.
+- `KotoJson.MissingValues(JsonException)` → `KotoJson.ErrorsFor(JsonException)`, which answers every read failure.
 
 ## Upgrading from 0.5.0-preview.9
 

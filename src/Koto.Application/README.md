@@ -52,10 +52,12 @@ Wiring mistakes stop the application before the first command, with a message th
   (`IQuery<OrderDto?>` — `AppResult` never carries `null`: answer with a typed not-found error of the catalog);
 - before the first command: `AddTransactionBehavior()` without a registered `IUnitOfWork`; a registered
   `IUnitOfWork` without `AddTransactionBehavior()` — every command would answer success and nothing would be
-  committed (say `o.WithoutTransactions()` when the unit of work is committed some other way); a handler or a
-  behavior whose dependencies cannot be resolved (`AddLoggingBehavior()` without `services.AddLogging()`, a
-  repository nobody registered); and the checks other packages add (`Koto.Validation`: a validator that would
-  never run).
+  committed (say `o.WithoutTransactions()` when the unit of work is committed some other way); behaviors out of
+  order, across every `AddKotoApplication` call (Logging outside Transaction; with `Koto.Validation`, Validation
+  between them); a handler or a behavior whose dependencies cannot be resolved (`AddLoggingBehavior()` without
+  `services.AddLogging()`, a repository nobody registered) — read from constructors, nothing is built, so a service
+  that needs the request (a current user) is fine; and the checks other packages add (`Koto.Validation`: a validator
+  that would never run). A failed check is reported again by every dispatch without running the checks again.
 
 The second group runs when the generic host starts. Without one — a console, a worker, a test — call
 `provider.ValidateKoto()` after `BuildServiceProvider()`; otherwise the first dispatch runs it. The dispatcher is
