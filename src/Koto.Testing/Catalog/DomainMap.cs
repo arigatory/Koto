@@ -43,7 +43,9 @@ public static class DomainMap
         map.Append("Generated from the code by `DomainMap` (Koto.Testing). Do not edit it: change the code and run the tests.\n\n");
         map.Append("What an operation refuses with and raises, and what a use case may answer, is read from the compiled code; ");
         map.Append("calls through an interface (a repository, a service) are not followed. HTTP is the status Koto's API answers ");
-        map.Append("by default (`KotoApiOptions`): an error bound to a field answers 400 unless its code says otherwise.\n");
+        map.Append("by default (`KotoApiOptions`): an error bound to a field answers 400 unless its code says otherwise. ");
+        map.Append("A command first answers its binding: a field it must carry and left out (a field bound from the route ");
+        map.Append("answers in the route instead).\n");
 
         WriteAggregates(map, types.Where(IsAggregate), docs, behavior);
         WriteValueObjects(map, types.Where(type => !IsAggregate(type) && IsValueObject(type)), docs, behavior);
@@ -208,7 +210,7 @@ public static class DomainMap
                 .Where(property => entry.DetailKeys.Contains(CamelCase(property.Name)))
                 .OrderBy(property => property.MetadataToken)
                 .Select(property => $"`{CamelCase(property.Name)}`: {Name(Unwrapped(property.PropertyType))}");
-            map.Append($"| `{entry.Code}` | {HttpStatus.Of(entry.Code, boundToField: false)} | `{entry.Type.Name}` | {string.Join(", ", details)} |\n");
+            map.Append($"| `{entry.Code}` | {ErrorHttpStatus.Of(entry.Code, boundToField: false)} | `{entry.Type.Name}` | {string.Join(", ", details)} |\n");
         }
     }
 
@@ -247,14 +249,21 @@ public static class DomainMap
             if (does.Count > 0)
                 map.Append('\n').Append(string.Join(" ", does)).Append('\n');
 
-            if (facts.Answers.Count == 0)
+            if (facts.Answers.Count == 0 && facts.Required.Count == 0)
                 continue;
 
             map.Append("\n| Answer | HTTP | Field | Error | From |\n|---|---|---|---|---|\n");
+            if (facts.Required.Count > 0)
+            {
+                var required = new Koto.Domain.Errors.General.ValueIsRequired();
+                var fields = string.Join(", ", facts.Required.Select(name => $"`{CamelCase(name)}`"));
+                map.Append($"| `{required.Code}` | {ErrorHttpStatus.Of(required.Code, boundToField: true)} | {fields} | `{nameof(Koto.Domain.Errors.General.ValueIsRequired)}` | binding |\n");
+            }
+
             foreach (var answer in facts.Answers)
             {
                 var code = answer.Error is null ? "validation.…" : ErrorCatalog.CodeOf(answer.Error);
-                var status = answer.Error is null ? 400 : HttpStatus.Of(code, boundToField: answer.Field is not null);
+                var status = answer.Error is null ? 400 : ErrorHttpStatus.Of(code, boundToField: answer.Field is not null);
                 var field = answer.Field is null ? "" : $"`{CamelCase(answer.Field)}`";
                 var error = answer.Error is null
                     ? $"rule `{answer.Rule}`"

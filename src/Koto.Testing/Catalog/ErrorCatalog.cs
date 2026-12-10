@@ -80,8 +80,11 @@ public static class ErrorCatalog
 
     /// <summary>
     /// Asserts that every error of the catalog in <paramref name="catalogs"/> is named by a test in
-    /// <paramref name="tests"/>: <c>.Should().BeFailureWith&lt;T&gt;()</c>, <c>.Should().HaveError&lt;T&gt;()</c> or a
-    /// scenario step <c>Fails&lt;T&gt;(…)</c>. An error no test names is a rule nobody has seen refuse:
+    /// <paramref name="tests"/>: <c>.Should().BeFailureWith&lt;T&gt;()</c>, <c>.Should().HaveError&lt;T&gt;()</c>, a
+    /// scenario step <c>Fails&lt;T&gt;(…)</c>, or the same by code where the code is the contract
+    /// (<c>BeFailureWith("orders.order.not-found")</c>, <c>Fails(command, "…")</c>). Only code a test runs counts: a test
+    /// method (xUnit, NUnit, MSTest, TUnit; a skipped one does not run) and what it calls in the test assembly.
+    /// An error no test names is a rule nobody has seen refuse:
     /// <code>
     /// [Fact]
     /// public void Every_error_is_tested() =>
@@ -100,8 +103,9 @@ public static class ErrorCatalog
         if (catalogs.Length == 0)
             throw new ArgumentException("Name the assemblies whose errors the tests should cover.", nameof(catalogs));
 
-        var named = NamedByTests(tests);
-        var missing = ErrorTypes(catalogs).Where(type => !named.Contains(type)).ToList();
+        var catalog = ErrorTypes(catalogs).ToList();
+        var named = NamedByTests(tests, catalog);
+        var missing = catalog.Where(type => !named.Contains(type)).ToList();
         if (missing.Count == 0)
             return;
 
@@ -152,26 +156,118 @@ public static class ErrorCatalog
             throw new InvalidOperationException("Errors that reach clients without their fuller form:\n - " + string.Join("\n - ", problems));
     }
 
-    // The error types a test assembly names in BeFailureWith<T>, HaveError<T> and Scenario.Fails<T>.
-    private static HashSet<Type> NamedByTests(Assembly tests)
+    // Attributes that make a method a test: xUnit (Fact, Theory), NUnit (Test, TestCase, TestCaseSource, Theory),
+    // MSTest (TestMethod, DataTestMethod), TUnit (Test). Derived attributes count too.
+    private static readonly HashSet<string> TestAttributes = new(StringComparer.Ordinal)
+    {
+        "Xunit.FactAttribute",
+        "NUnit.Framework.TestAttribute", "NUnit.Framework.TestCaseAttribute", "NUnit.Framework.TestCaseSourceAttribute",
+        "NUnit.Framework.TheoryAttribute",
+        "Microsoft.VisualStudio.TestTools.UnitTesting.TestMethodAttribute",
+        "TUnit.Core.TestAttribute",
+    };
+
+    // Attributes that keep a test from running.
+    private static readonly HashSet<string> SkipAttributes = new(StringComparer.Ordinal)
+    {
+        "NUnit.Framework.IgnoreAttribute", "NUnit.Framework.ExplicitAttribute",
+        "Microsoft.VisualStudio.TestTools.UnitTesting.IgnoreAttribute",
+        "TUnit.Core.SkipAttribute",
+    };
+
+    // The assertions that name an error: by type (BeFailureWith<T>, HaveError<T>, Scenario.Fails<T>) or by code
+    // (BeFailureWith("…"), HaveErrors("…", …), Scenario.Fails(…, "…")).
+    private static readonly HashSet<string> Naming = new(StringComparer.Ordinal) { "BeFailureWith", "HaveError", "HaveErrors", "Fails" };
+
+    // The errors the tests name in code that runs: the test methods (not skipped) and what they call in the test
+    // assembly — helpers, lambdas, local functions, the test class's constructor. A helper nobody calls names nothing.
+    private static HashSet<Type> NamedByTests(Assembly tests, IReadOnlyList<Type> catalog)
     {
         var helpers = typeof(ErrorCatalog).Assembly;
+        var byCode = new Dictionary<string, Type>(StringComparer.Ordinal);
+        foreach (var type in catalog)
+            byCode.TryAdd(CodeOf(type), type);
+
         var named = new HashSet<Type>();
-        foreach (var method in AssemblyScanning.GetLoadableTypes(tests).SelectMany(MethodBodies.DeclaredBy))
+        var reached = new HashSet<MethodBase>();
+        var pending = new Stack<MethodBase>();
+        foreach (var test in TestMethods(tests))
         {
-            foreach (var instruction in MethodBodies.Read(method))
+            if (reached.Add(test)) pending.Push(test);
+            foreach (var constructor in test.DeclaringType!.GetConstructors(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance))
             {
-                if (instruction is { Invokes: true, Member: MethodInfo { IsGenericMethod: true } assertion }
-                    && assertion.Name is "BeFailureWith" or "HaveError" or "Fails"
-                    && assertion.DeclaringType?.Assembly == helpers)
+                if (reached.Add(constructor)) pending.Push(constructor);
+            }
+        }
+
+        while (pending.Count > 0)
+        {
+            var method = pending.Pop();
+            var texts = new List<string>(StringArguments(method));
+            var namesByCode = false;
+            foreach (var instruction in MethodBodies.Read(MethodBodies.Body(method)))
+            {
+                if (instruction.Text is { } text)
+                    texts.Add(text);
+                if (!instruction.Invokes || instruction.Member is not MethodBase target)
+                    continue;
+
+                if (target.DeclaringType?.Assembly == helpers && Naming.Contains(target.Name))
                 {
-                    named.UnionWith(assertion.GetGenericArguments().Where(type => typeof(Error).IsAssignableFrom(type)));
+                    if (target is MethodInfo { IsGenericMethod: true } generic)
+                        named.UnionWith(generic.GetGenericArguments().Where(type => typeof(Error).IsAssignableFrom(type)));
+                    else
+                        namesByCode = true;
+                    continue;
+                }
+
+                if (target.DeclaringType?.Assembly == tests)
+                {
+                    var definition = MethodBodies.Definition(target);
+                    if (reached.Add(definition)) pending.Push(definition);
                 }
             }
+
+            if (namesByCode)
+                named.UnionWith(texts.Where(byCode.ContainsKey).Select(code => byCode[code]));
         }
 
         return named;
     }
+
+    private static IEnumerable<MethodBase> TestMethods(Assembly tests) =>
+        from type in AssemblyScanning.GetLoadableTypes(tests)
+        where !Skipped(type.GetCustomAttributesData())
+        from method in type.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly)
+        let attributes = method.GetCustomAttributesData()
+        where attributes.Any(IsTest) && !Skipped(attributes)
+        select (MethodBase)method;
+
+    private static bool IsTest(CustomAttributeData attribute)
+    {
+        for (var type = attribute.AttributeType; type is not null; type = type.BaseType)
+        {
+            if (type.FullName is { } name && TestAttributes.Contains(name))
+                return true;
+        }
+
+        return false;
+    }
+
+    // [Fact(Skip = "…")], [Ignore], [Skip]: the test does not run.
+    private static bool Skipped(IList<CustomAttributeData> attributes) =>
+        attributes.Any(attribute =>
+            (attribute.AttributeType.FullName is { } name && SkipAttributes.Contains(name))
+            || (IsTest(attribute) && attribute.NamedArguments.Any(argument =>
+                argument.MemberName == "Skip" && argument.TypedValue.Value is string { Length: > 0 })));
+
+    // The strings a test's attributes hand it, e.g. [InlineData("shop.order.not-found")].
+    private static IEnumerable<string> StringArguments(MethodBase method) =>
+        method.GetCustomAttributesData()
+            .SelectMany(attribute => attribute.ConstructorArguments)
+            .SelectMany(argument => argument.Value is IReadOnlyCollection<CustomAttributeTypedArgument> items ? items : [argument])
+            .Select(argument => argument.Value)
+            .OfType<string>();
 
     internal static string CodeOf(Type type)
     {

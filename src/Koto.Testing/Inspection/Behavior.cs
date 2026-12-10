@@ -16,8 +16,12 @@ internal sealed record OperationFacts(IReadOnlyList<Type> Refusals, IReadOnlyLis
 /// </summary>
 internal sealed record Answer(Type? Error, string? Rule, string? Field, string Origin, Type? Cause = null);
 
-/// <summary>What a command or query does: the operations it calls, its possible answers, the events it causes.</summary>
+/// <summary>
+/// What a command or query does: the request fields binding requires (<see cref="Required"/>), the operations it
+/// calls, its possible answers, the events it causes.
+/// </summary>
 internal sealed record UseCaseFacts(
+    IReadOnlyList<string> Required,
     IReadOnlyList<string> Calls,
     IReadOnlyList<Answer> Answers,
     IReadOnlyList<Type> Events,
@@ -143,9 +147,13 @@ internal sealed class Behavior
     private static bool IsHandlerContract(Type definition) =>
         definition == typeof(ICommandHandler<>) || definition == typeof(ICommandHandler<,>) || definition == typeof(IQueryHandler<,>);
 
-    /// <summary>What <paramref name="request"/> may answer: its validators first, then its handler, in the order of the code.</summary>
+    /// <summary>
+    /// What <paramref name="request"/> may answer, in the order a request meets them: the binding of a command (a
+    /// field it must carry), its validators, then its handler in the order of the code.
+    /// </summary>
     public UseCaseFacts UseCase(Type request)
     {
+        var required = typeof(ICommandBase).IsAssignableFrom(request) ? RequiredByBinding(request) : [];
         var trail = new Trail("handler");
 
         foreach (var validator in Types.Where(type => !type.IsAbstract && ValidatedRequest(type) == request))
@@ -163,15 +171,54 @@ internal sealed class Behavior
             if (group.Rule is not null)
                 answers.Add(new Answer(null, group.Rule, group.Field, group.Origin));
             foreach (var error in group.Errors)
+            {
+                // Binding has answered a missing field before the validator could.
+                if (error == typeof(Errors.General.ValueIsRequired) && group.Field is { } field && required.Contains(field))
+                    continue;
                 answers.Add(new Answer(error, null, group.Field, group.Origin));
+            }
         }
 
         return new UseCaseFacts(
+            required,
             [.. trail.Calls.Distinct()],
-            [.. Enrich([.. answers.DistinctBy(answer => (answer.Error, answer.Rule, answer.Field))])],
+            [.. Enrich(Once(answers))],
             [.. trail.Events.Distinct()],
             [.. trail.Published.Distinct()],
             [.. trail.Enriched.Distinct()]);
+    }
+
+    // A field binding requires: a parameter of the command's constructor that is neither nullable nor optional
+    // (Koto's strict binding answers general.value.is-required when the request leaves it out).
+    private static List<string> RequiredByBinding(Type request)
+    {
+        var constructor = request.GetConstructors().OrderByDescending(c => c.GetParameters().Length).FirstOrDefault();
+        if (constructor is null)
+            return [];
+
+        var nullability = new NullabilityInfoContext();
+        return [.. constructor.GetParameters()
+            .Where(parameter => !parameter.HasDefaultValue && !parameter.IsOptional && parameter.Name is not null)
+            .Where(parameter => parameter.ParameterType.IsValueType
+                ? Nullable.GetUnderlyingType(parameter.ParameterType) is null
+                : nullability.Create(parameter).WriteState != NullabilityState.Nullable)
+            .Select(parameter => parameter.Name!)];
+    }
+
+    // An answer is listed once. When the validator has bound an error to a field, the handler cannot answer it
+    // again: the validator refused the request before the handler ran.
+    private static List<Answer> Once(List<Answer> answers)
+    {
+        var listed = new List<Answer>();
+        foreach (var answer in answers)
+        {
+            if (listed.Any(seen => seen.Error == answer.Error && seen.Rule == answer.Rule
+                                   && (seen.Field == answer.Field || (answer.Error is not null && answer.Field is null && seen.Field is not null))))
+                continue;
+            listed.Add(answer);
+        }
+
+        return listed;
     }
 
     /// <summary>
@@ -219,8 +266,9 @@ internal sealed class Behavior
 
     // ── Tracing ────────────────────────────────────────────────────────────────
 
-    // Errors come in groups: one per operation called, one per error built in place. `ForField("x")` binds the
-    // group just before it — the idiom `if (x.IsFailure) return x.Errors.ForField(nameof(c.X));`.
+    // Errors come in groups: one per operation called, one per error built in place. `x.Errors.ForField("X")` binds
+    // the groups of the result it is called on — the operation whose result was stored in `x`; when the result
+    // comes from elsewhere (Result.Traverse, a helper), the group just before it.
     private sealed class Trail(string origin)
     {
         public string Origin { get; } = origin;
@@ -236,10 +284,17 @@ internal sealed class Behavior
                 Groups.Add(new Group(origin, list, rule) { Field = field });
         }
 
-        public void BindLastGroup(string field)
+        public void Bind(string field, List<Group>? groups)
         {
-            if (Groups.Count > 0 && Groups[^1].Field is null)
-                Groups[^1].Field = field;
+            if (groups is null)
+            {
+                if (Groups.Count > 0 && Groups[^1].Field is null)
+                    Groups[^1].Field = field;
+                return;
+            }
+
+            foreach (var group in groups.Where(group => group.Field is null))
+                group.Field = field;
         }
     }
 
@@ -254,17 +309,33 @@ internal sealed class Behavior
         string? justLoaded = null;
         // `X.Create(…).Value` straight after the call: on a refusal it throws, it does not answer — drop the group.
         Group? justCalled = null;
+        // The groups of the results kept in locals (in an async method: in fields of its state machine), and the
+        // local read last — the one `.Errors.ForField(…)` is called on.
+        var held = new Dictionary<object, List<Group>>();
+        object? read = null;
+        object? readJustNow = null;
         foreach (var instruction in MethodBodies.Read(MethodBodies.Body(method)))
         {
             var loaded = justLoaded;
             justLoaded = instruction.OpCode == OpCodes.Ldstr ? instruction.Text : null;
             var called = justCalled;
             justCalled = null;
+            var copied = readJustNow;
+            readJustNow = instruction.Loads;
+            if (instruction.Loads is { } slot)
+                read = slot;
             if (called is not null && instruction is { Invokes: true, Member: MethodInfo { Name: "get_Value" } value }
                 && value.DeclaringType is { IsGenericType: true } result && result.GetGenericTypeDefinition() == typeof(Result<>))
             {
                 trail.Groups.Remove(called);
                 continue;
+            }
+
+            if (instruction.Stores is { } into)
+            {
+                if (called is not null) held[into] = [called];
+                else if (copied is not null && held.TryGetValue(copied, out var groups)) held[into] = groups;
+                else held.Remove(into);
             }
 
             if (!instruction.Invokes)
@@ -287,7 +358,7 @@ internal sealed class Behavior
 
             if (owner?.FullName == ErrorEnrichment)
             {
-                if (target.Name == "ForField" && loaded is not null) trail.BindLastGroup(loaded);
+                if (target.Name == "ForField" && loaded is not null) trail.Bind(loaded, read is null ? null : held.GetValueOrDefault(read));
                 else if (target is MethodInfo { Name: "Enrich", IsGenericMethod: true } enrich) trail.Enriched.Add(enrich.GetGenericArguments()[0]);
                 continue;
             }
@@ -313,6 +384,7 @@ internal sealed class Behavior
     private void TraceValidator(MethodBase method, Type request, Trail trail, HashSet<MethodBase> visited)
     {
         string? field = null;
+        Type? fieldType = null;
         foreach (var instruction in MethodBodies.Read(MethodBodies.Body(method)))
         {
             if (instruction.OpCode == OpCodes.Ldtoken
@@ -321,6 +393,7 @@ internal sealed class Behavior
                 && getter.DeclaringType!.IsAssignableFrom(request))
             {
                 field = getter.Name[4..];
+                fieldType = getter.ReturnType;
                 continue;
             }
 
@@ -337,7 +410,10 @@ internal sealed class Behavior
                 var errors = new Trail("validator");
                 var definition = MethodBodies.Definition(target);
                 TraceWithin(definition, KotoValidation, errors, [definition]);
-                trail.Add("validator", errors.Groups.SelectMany(group => group.Errors), field);
+                // A number or a date is never absent: only a nullable one can answer "required".
+                var absent = fieldType is null || !fieldType.IsValueType || Nullable.GetUnderlyingType(fieldType) is not null;
+                trail.Add("validator", errors.Groups.SelectMany(group => group.Errors)
+                    .Where(error => absent || error != typeof(Errors.General.ValueIsRequired)), field);
             }
             else if (target.DeclaringType?.FullName == FluentValidatorRules)
             {

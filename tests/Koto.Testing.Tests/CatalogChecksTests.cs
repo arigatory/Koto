@@ -31,7 +31,7 @@ public class CatalogChecksTests
         var check = () => ErrorCatalog.ShouldBeCovered(typeof(CatalogChecksTests).Assembly, typeof(Meetup).Assembly);
 
         var message = check.Should().Throw<InvalidOperationException>().Which.Message;
-        message.Should().Contain("TitleIsTooLong (meetups.title.too-long)");
+        message.Should().Contain("TitleIsBlank (meetups.title.blank)");
         message.Should().Contain("MeetupInThePast (meetups.meetup.in-the-past)");
         message.Should().Contain("Write a test that ends in .Should().BeFailureWith<");
     }
@@ -45,6 +45,50 @@ public class CatalogChecksTests
         var check = () => ErrorCatalog.ShouldBeCovered(typeof(CatalogChecksTests).Assembly, typeof(Meetup).Assembly);
 
         check.Should().Throw<InvalidOperationException>().Which.Message.Should().NotContain("JoiningClosed");
+    }
+
+    [Fact]
+    public void Only_code_a_test_runs_counts()
+    {
+        // rereview-core Н10, reprobe-a Н3: a helper nobody calls and a skipped test name errors, but nothing runs them.
+        var check = () => ErrorCatalog.ShouldBeCovered(typeof(CatalogChecksTests).Assembly, typeof(Meetup).Assembly);
+
+        var message = check.Should().Throw<InvalidOperationException>().Which.Message;
+        message.Should().Contain("CalendarDown (meetups.calendar.upstream-unavailable)");
+        message.Should().Contain("TooManyMeetupsToday (meetups.member.rate-limited)");
+    }
+
+    [Fact]
+    public void A_helper_a_test_calls_and_a_check_by_code_count()
+    {
+        NamesTheSlot(new SlotAlreadyTaken(DateTimeOffset.UnixEpoch));
+        Result refused = new CapacityIsNegative(-1);
+        refused.Should().BeFailureWith("meetups.capacity.negative");
+
+        var check = () => ErrorCatalog.ShouldBeCovered(typeof(CatalogChecksTests).Assembly, typeof(Meetup).Assembly);
+
+        var message = check.Should().Throw<InvalidOperationException>().Which.Message;
+        message.Should().NotContain("SlotAlreadyTaken");
+        message.Should().NotContain("CapacityIsNegative");
+    }
+
+    [Fact(Skip = "Names an error without running: a skipped test covers nothing.")]
+    public void Skipped()
+    {
+        Result refused = new TooManyMeetupsToday();
+        refused.Should().BeFailureWith<TooManyMeetupsToday>();
+    }
+
+    private static void NamesTheSlot(Error error)
+    {
+        Result refused = error;
+        refused.Should().BeFailureWith<SlotAlreadyTaken>();
+    }
+
+    // Not a test, and no test calls it.
+    internal static class NeverRuns
+    {
+        public static void Name(Result refused) => refused.Should().BeFailureWith<CalendarDown>();
     }
 
     [Fact]

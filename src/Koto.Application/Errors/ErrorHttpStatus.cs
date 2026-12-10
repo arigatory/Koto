@@ -1,0 +1,41 @@
+namespace Koto.Application;
+
+/// <summary>
+/// The HTTP status class of an error, read from its code — the one classifier Koto has. The API answers with it
+/// (<c>KotoApiOptions.StatusCodeFor</c>, after the service's own exact codes and rules) and the domain map
+/// (<c>DomainMap</c> in Koto.Testing) prints it, so the map shows what the API answers.
+/// <list type="bullet">
+/// <item><description><c>*.not-found</c> 404; <c>*.already-*</c>, <c>*.conflict</c> 409;</description></item>
+/// <item><description><c>*.unauthorized</c> 401; <c>*.forbidden</c> 403; <c>*.rate-limited</c> 429;</description></item>
+/// <item><description><c>*.upstream-unavailable</c> 503, <c>*.upstream-timeout</c> 504, <c>*.upstream-failed</c> 502;</description></item>
+/// <item><description><c>general.*</c>, <c>validation.*</c> or bound to a request field 400;</description></item>
+/// <item><description>anything else — a rule of the domain refused — the fallback, 422 by default.</description></item>
+/// </list>
+/// The status is a class for infrastructure (retries, sign-in, alerts), not a second error code: clients branch on the code.
+/// </summary>
+public static class ErrorHttpStatus
+{
+    /// <summary>422 Unprocessable Entity: the request was understood, and a rule refused it.</summary>
+    public const int RuleViolation = 422;
+
+    /// <summary>The status for an error with <paramref name="code"/>.</summary>
+    /// <param name="code">The error code.</param>
+    /// <param name="boundToField">The error names a request field (<c>ForField</c>): a rule violation becomes 400.</param>
+    /// <param name="fallback">The status of a code no class matches.</param>
+    public static int Of(string code, bool boundToField, int fallback = RuleViolation)
+    {
+        ArgumentNullException.ThrowIfNull(code);
+
+        if (code.EndsWith(".not-found", StringComparison.Ordinal)) return 404;
+        if (code.Contains(".already-", StringComparison.Ordinal) || code.EndsWith(".conflict", StringComparison.Ordinal)) return 409;
+        if (code.EndsWith(".unauthorized", StringComparison.Ordinal)) return 401;
+        if (code.EndsWith(".forbidden", StringComparison.Ordinal)) return 403;
+        if (code.EndsWith(".rate-limited", StringComparison.Ordinal)) return 429;
+        if (code.EndsWith(".upstream-unavailable", StringComparison.Ordinal)) return 503;
+        if (code.EndsWith(".upstream-timeout", StringComparison.Ordinal)) return 504;
+        if (code.EndsWith(".upstream-failed", StringComparison.Ordinal)) return 502;
+        if (code.StartsWith("general.", StringComparison.Ordinal) || code.StartsWith("validation.", StringComparison.Ordinal) || boundToField)
+            return 400;
+        return fallback;
+    }
+}

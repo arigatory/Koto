@@ -75,6 +75,19 @@ public class ScenarioTests
     }
 
     [Fact]
+    public async Task An_expected_refusal_is_found_among_all_the_errors_not_only_the_first()
+    {
+        // rereview-core Н10: Result.Traverse answers every refusal; the expected one may come second.
+        var meetups = Meetups();
+        var plan = new PlanMeetupsCommand(["", new string('x', Title.MaxLength + 1)]);
+
+        var tooLong = await meetups.Fails<TitleIsTooLong>(plan);
+        await meetups.Fails(plan, "meetups.title.too-long");
+
+        tooLong.MaxLength.Should().Be(Title.MaxLength);
+    }
+
+    [Fact]
     public async Task A_step_that_goes_differently_fails_the_test_and_tells_the_story_so_far()
     {
         var meetups = Meetups();
