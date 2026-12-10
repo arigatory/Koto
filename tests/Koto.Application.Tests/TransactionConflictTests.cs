@@ -32,10 +32,9 @@ public sealed class TransactionConflictTests
 
     private sealed class ScopedUow(Journal journal, ScopeNumber scope) : IUnitOfWork
     {
-        public bool HasActiveTransaction { get; private set; }
-        public Task BeginTransactionAsync(CancellationToken ct = default) { journal.Add($"begin#{scope.Value}"); HasActiveTransaction = true; return Task.CompletedTask; }
-        public Task CommitAsync(CancellationToken ct = default) { journal.Add($"commit#{scope.Value}"); HasActiveTransaction = false; return Task.CompletedTask; }
-        public Task RollbackAsync(CancellationToken ct = default) { journal.Add($"rollback#{scope.Value}"); HasActiveTransaction = false; return Task.CompletedTask; }
+        public Task BeginTransactionAsync(CancellationToken ct = default) { journal.Add($"begin#{scope.Value}"); return Task.CompletedTask; }
+        public Task CommitAsync(CancellationToken ct = default) { journal.Add($"commit#{scope.Value}"); return Task.CompletedTask; }
+        public Task RollbackAsync(CancellationToken ct = default) { journal.Add($"rollback#{scope.Value}"); return Task.CompletedTask; }
     }
 
     /// <summary>Fails with <see cref="Failures"/> exceptions in turn, then succeeds.</summary>
@@ -77,15 +76,6 @@ public sealed class TransactionConflictTests
         }
     }
 
-    /// <summary>Outer command whose handler dispatches <see cref="Withdraw"/> inside its own transaction.</summary>
-    private sealed record Transfer : ICommand<int>;
-
-    private sealed class TransferHandler(ICqrsDispatcher dispatcher) : ICommandHandler<Transfer, int>
-    {
-        public async Task<AppResult<int>> HandleAsync(Transfer command, CancellationToken ct = default) =>
-            await dispatcher.SendAsync(new Withdraw(5), ct);
-    }
-
     /// <summary>The stand-in for a provider exception that carries a SQLSTATE (Npgsql's PostgresException does).</summary>
     private sealed class FakeDbException(string sqlState) : DbException("database said no")
     {
@@ -115,7 +105,6 @@ public sealed class TransactionConflictTests
             });
         services.AddTransient<ICommandHandler<Withdraw, int>, WithdrawHandler>();
         services.AddTransient<ICommandHandler<Close>, CloseHandler>();
-        services.AddTransient<ICommandHandler<Transfer, int>, TransferHandler>();
         configure?.Invoke(services);
         return (services.BuildServiceProvider(validateScopes: true), journal, script);
     }
@@ -231,20 +220,6 @@ public sealed class TransactionConflictTests
 
         (await act.Should().ThrowAsync<FakeDbException>()).Which.Should().BeSameAs(cause);
         journal.Calls.Should().Equal("begin#1", "handle#1", "rollback#1");
-    }
-
-    [Fact]
-    public async Task A_nested_command_does_not_repeat_itself_the_owner_of_the_transaction_repeats_the_whole()
-    {
-        var (provider, journal, script) = Build();
-        script.Failures.Enqueue(new DBConcurrencyException("row changed"));
-
-        var result = await SendInNewScope(provider, new Transfer());
-
-        result.IsSuccess.Should().BeTrue();
-        // The nested Withdraw joined the outer transaction and the conflict went up to the owner, which ran the whole
-        // Transfer again in the same scope.
-        journal.Calls.Should().Equal("begin#1", "handle#1", "rollback#1", "begin#1", "handle#1", "commit#1");
     }
 
     /// <summary>Scoped state an auth middleware fills by mutation before the command runs (review N6).</summary>

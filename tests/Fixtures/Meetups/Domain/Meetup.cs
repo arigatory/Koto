@@ -9,8 +9,11 @@ public sealed record MeetupId(Guid Value) : StronglyTypedId<Guid>(Value)
 
 public sealed record MemberId(Guid Value) : StronglyTypedId<Guid>(Value);
 
+// Nothing in the fixture reacts to these yet.
+[NoHandler]
 public sealed record MeetupScheduled(MeetupId MeetupId) : DomainEvent;
 
+[NoHandler]
 public sealed record MemberJoined(MeetupId MeetupId, MemberId MemberId) : DomainEvent;
 
 public sealed record MeetupInThePast(DateTimeOffset StartsAt)

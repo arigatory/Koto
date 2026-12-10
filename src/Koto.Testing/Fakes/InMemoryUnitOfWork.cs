@@ -40,8 +40,9 @@ public sealed class InMemoryStore
 /// <list type="bullet">
 /// <item><description>it reads its own copy of an aggregate (the same instance for the whole unit of work), so a
 /// change is seen by nobody else before <see cref="CommitAsync"/>;</description></item>
-/// <item><description>a commit writes every added, changed or deleted aggregate at once and releases the domain events
-/// of every aggregate the unit of work touched (<see cref="CommittedEvents"/>);</description></item>
+/// <item><description>a commit hands the domain events of every aggregate the unit of work touched to their handlers
+/// first (<see cref="DomainEventDispatcher"/>, ADR-040: a handler reads the same copies and may change other aggregates),
+/// then writes every added, changed or deleted aggregate at once (<see cref="CommittedEvents"/> lists the events);</description></item>
 /// <item><description>a commit over an aggregate another unit of work committed first since it was read throws
 /// <see cref="System.Data.DBConcurrencyException"/> — the same exception as EF Core's and Marten's units of work, so
 /// <c>TransactionBehavior</c> repeats the command — and writes nothing;</description></item>
@@ -55,40 +56,44 @@ public sealed class InMemoryUnitOfWork : IUnitOfWork
 {
     // What this unit of work has read or added, by key: its own instance, and what it was when read.
     private readonly Dictionary<(Type Type, object Id), Tracked> _tracked = [];
+    private readonly DomainEventDispatcher? _domainEvents;
     private IReadOnlyList<IDomainEvent> _committedEvents = [];
 
-    /// <summary>A unit of work over a store of its own — for a test that needs nothing else.</summary>
+    /// <summary>A unit of work over a store of its own — for a test that needs nothing else; no domain event handlers run.</summary>
     public InMemoryUnitOfWork() : this(new InMemoryStore()) { }
 
     /// <summary>A unit of work over a shared <paramref name="store"/>.</summary>
-    public InMemoryUnitOfWork(InMemoryStore store)
+    /// <param name="store">The store to read and write.</param>
+    /// <param name="domainEvents">Runs the domain event handlers at commit; <c>AddKotoInMemoryPersistence</c> passes the scope's.
+    /// Without it the events are only listed in <see cref="CommittedEvents"/>.</param>
+    public InMemoryUnitOfWork(InMemoryStore store, DomainEventDispatcher? domainEvents = null)
     {
         ArgumentNullException.ThrowIfNull(store);
         Store = store;
+        _domainEvents = domainEvents;
     }
 
     /// <summary>The store this unit of work writes to.</summary>
     public InMemoryStore Store { get; }
 
-    /// <inheritdoc/>
-    public bool HasActiveTransaction { get; private set; }
-
     /// <summary>The domain events released by the last commit, in the order they were raised.</summary>
     public IReadOnlyList<IDomainEvent> CommittedEvents => _committedEvents;
 
     /// <inheritdoc/>
-    public Task BeginTransactionAsync(CancellationToken ct = default)
-    {
-        HasActiveTransaction = true;
-        return Task.CompletedTask;
-    }
+    public Task BeginTransactionAsync(CancellationToken ct = default) => Task.CompletedTask;
 
     /// <inheritdoc/>
     /// <exception cref="System.Data.DBConcurrencyException">
     /// Another unit of work committed one of the changed aggregates after this one read it; nothing is written.
     /// </exception>
-    public Task CommitAsync(CancellationToken ct = default)
+    public async Task CommitAsync(CancellationToken ct = default)
     {
+        var events = new List<IDomainEvent>();
+        if (_domainEvents is not null)
+            await _domainEvents.DispatchAsync(_ => Task.FromResult<IReadOnlyList<IDomainEvent>>(TakeRaised(events)), ct).ConfigureAwait(false);
+        else
+            TakeRaised(events);
+
         lock (Store.Gate)
         {
             var writes = _tracked.Where(entry => entry.Value.IsWritten).ToList();
@@ -99,14 +104,6 @@ public sealed class InMemoryUnitOfWork : IUnitOfWork
                     throw new InvalidOperationException($"{key.Type.Name} {key.Id} is already stored: an aggregate is added once.");
                 if (tracked.Version is { } version && row?.Version != version)
                     throw Conflict(key);
-            }
-
-            var events = new List<IDomainEvent>();
-            // Clearing an empty list still counts as a change of it: leave the aggregates without events alone.
-            foreach (var tracked in _tracked.Values.Where(tracked => tracked.Aggregate.DomainEvents.Count > 0))
-            {
-                events.AddRange(tracked.Aggregate.DomainEvents);
-                tracked.Aggregate.ClearDomainEvents();
             }
 
             foreach (var (key, tracked) in writes)
@@ -125,9 +122,21 @@ public sealed class InMemoryUnitOfWork : IUnitOfWork
 
             _committedEvents = events;
         }
+    }
 
-        HasActiveTransaction = false;
-        return Task.CompletedTask;
+    // The events raised since the last call, taken off the aggregates; all of them are also added to released.
+    private List<IDomainEvent> TakeRaised(List<IDomainEvent> released)
+    {
+        var raised = new List<IDomainEvent>();
+        // Clearing an empty list still counts as a change of it: leave the aggregates without events alone.
+        foreach (var tracked in _tracked.Values.Where(tracked => tracked.Aggregate.DomainEvents.Count > 0).ToList())
+        {
+            raised.AddRange(tracked.Aggregate.DomainEvents);
+            tracked.Aggregate.ClearDomainEvents();
+        }
+
+        released.AddRange(raised);
+        return raised;
     }
 
     /// <inheritdoc/>
@@ -137,7 +146,6 @@ public sealed class InMemoryUnitOfWork : IUnitOfWork
             tracked.Aggregate.ClearDomainEvents();
         _tracked.Clear();
         _committedEvents = [];
-        HasActiveTransaction = false;
         return Task.CompletedTask;
     }
 
@@ -255,7 +263,9 @@ public static class InMemoryPersistenceServiceCollectionExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
         services.TryAddSingleton<InMemoryStore>();
-        services.TryAddScoped(sp => new InMemoryUnitOfWork(sp.GetRequiredService<InMemoryStore>()));
+        services.TryAddScoped<DomainEventDispatcher>();
+        services.TryAddScoped(sp => new InMemoryUnitOfWork(
+            sp.GetRequiredService<InMemoryStore>(), sp.GetRequiredService<DomainEventDispatcher>()));
         services.TryAddScoped<IUnitOfWork>(sp => sp.GetRequiredService<InMemoryUnitOfWork>());
         return services;
     }

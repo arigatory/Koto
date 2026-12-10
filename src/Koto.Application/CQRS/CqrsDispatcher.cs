@@ -40,8 +40,7 @@ public sealed class CqrsDispatcher : ICqrsDispatcher
         var invoker = _voidInvokers.GetOrAdd(command.GetType(), t =>
             (VoidCommandInvoker)Activator.CreateInstance(
                 typeof(VoidCommandInvokerImpl<>).MakeGenericType(t))!);
-        return await Observe(RequestTelemetry.Command, command.GetType(), () => invoker.InvokeAsync(command, _services, ct))
-            .ConfigureAwait(false);
+        return await RunCommand(command.GetType(), () => invoker.InvokeAsync(command, _services, ct)).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
@@ -53,8 +52,7 @@ public sealed class CqrsDispatcher : ICqrsDispatcher
             (command.GetType(), typeof(TResult)),
             key => Activator.CreateInstance(
                 typeof(ResultCommandInvokerImpl<,>).MakeGenericType(key.Item1, key.Item2))!);
-        return await Observe(RequestTelemetry.Command, command.GetType(), () => invoker.InvokeAsync(command, _services, ct))
-            .ConfigureAwait(false);
+        return await RunCommand(command.GetType(), () => invoker.InvokeAsync(command, _services, ct)).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
@@ -68,6 +66,22 @@ public sealed class CqrsDispatcher : ICqrsDispatcher
                 typeof(QueryInvokerImpl<,>).MakeGenericType(key.Item1, key.Item2))!);
         return await Observe(RequestTelemetry.Query, query.GetType(), () => invoker.InvokeAsync(query, _services, ct))
             .ConfigureAwait(false);
+    }
+
+    // A command never runs inside another command or a domain event handler (ADR-040): its transaction is its own.
+    private static async Task<TResponse> RunCommand<TResponse>(Type commandType, Func<Task<TResponse>> run)
+        where TResponse : Koto.Domain.IResultBase
+    {
+        RunningCommand.EnsureNone(commandType);
+        var outer = RunningCommand.Enter(commandType.Name);
+        try
+        {
+            return await Observe(RequestTelemetry.Command, commandType, run).ConfigureAwait(false);
+        }
+        finally
+        {
+            RunningCommand.Leave(outer);
+        }
     }
 
     /// <summary>

@@ -73,13 +73,13 @@ internal sealed class TransactionWiringCheck(KotoApplicationSettings settings) :
                 "AddKotoApplication call; add them in one call: o.AddLoggingBehavior().AddValidationBehavior().AddTransactionBehavior().";
         }
 
-        if (hasUnitOfWork && !hasTransactions && !settings.CommandsRunWithoutTransactions)
+        if (hasUnitOfWork && !hasTransactions)
         {
             yield return
                 "an IUnitOfWork is registered, but commands do not run in a transaction: every command would answer success " +
                 "and nothing is committed. Add AddTransactionBehavior() to AddKotoApplication(o => o.AddLoggingBehavior()" +
-                ".AddValidationBehavior().AddTransactionBehavior(), …). If the unit of work is committed some other way " +
-                "(Wolverine's AutoApplyTransactions, by hand), say so: o.WithoutTransactions().";
+                ".AddValidationBehavior().AddTransactionBehavior(), …). A command that commits by itself is an " +
+                "INonTransactionalCommand.";
         }
     }
 }
@@ -97,11 +97,19 @@ internal sealed class HandlerDependenciesCheck(KotoApplicationSettings settings)
         var requests = context.RequestTypes
             .Where(r => settings.HandlerCheckedAssemblies.Contains(r.Assembly))
             .ToArray();
-        if (requests.Length == 0 || context.Services.GetService<IServiceProviderIsService>() is not { } registered)
+        if (context.Services.GetService<IServiceProviderIsService>() is not { } registered)
             yield break;
 
         var graph = new ServiceGraph(registered, settings.Services);
         var needsLogging = false;
+        foreach (var handler in DomainEventHandlers())
+        {
+            if (graph.MissingFor(handler) is not { } missing)
+                continue;
+            needsLogging |= missing.Contains("Microsoft.Extensions.Logging.ILogger", StringComparison.Ordinal);
+            yield return $"{handler.FullName}: {missing}";
+        }
+
         foreach (var request in requests)
         {
             if (RequestTypes.Contract(request) is not { } contract)
@@ -127,6 +135,16 @@ internal sealed class HandlerDependenciesCheck(KotoApplicationSettings settings)
         if (needsLogging)
             yield return "AddLoggingBehavior() writes through ILogger<T>: call services.AddLogging() (the generic host does it for you).";
     }
+
+    // The domain event handlers AddKotoApplication registered from the checked assemblies.
+    private IEnumerable<Type> DomainEventHandlers() =>
+        (settings.Services ?? Enumerable.Empty<ServiceDescriptor>())
+            .Where(d => d.ServiceType.IsGenericType
+                        && d.ServiceType.GetGenericTypeDefinition() == typeof(IDomainEventHandler<>)
+                        && d.ImplementationType is { } type
+                        && settings.HandlerCheckedAssemblies.Contains(type.Assembly))
+            .Select(d => d.ImplementationType!)
+            .Distinct();
 
     private IEnumerable<Type> Behaviors(Type request, Type response)
     {

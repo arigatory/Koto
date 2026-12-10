@@ -11,6 +11,7 @@ public class EventSourcedRepositoryPortTests
 {
     private sealed record WalletId(Guid Value) : StronglyTypedId<Guid>(Value);
 
+    [NoHandler]
     private sealed record Credited(Guid WalletId, int Coins) : DomainEvent;
 
     private sealed class Wallet : EventSourcedAggregateRoot<WalletId>

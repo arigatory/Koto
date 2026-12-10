@@ -44,35 +44,25 @@ public sealed class KotoApplicationOptions
     /// <summary>Adds <see cref="LoggingBehavior{TRequest,TResponse}"/> (request name, elapsed time, outcome).</summary>
     public KotoApplicationOptions AddLoggingBehavior() => AddBehavior(typeof(LoggingBehavior<,>));
 
-    internal int? TransactionMaxAttempts { get; private set; }
+    internal TransactionBehaviorOptions? TransactionOptions { get; private set; }
 
     /// <summary>
     /// Adds <see cref="TransactionBehavior{TRequest,TResponse}"/> (wraps commands in an
     /// <see cref="IUnitOfWork"/> transaction; rolls back on failure results; repeats a command that lost a write
-    /// conflict in a new scope and answers <c>general.aggregate.conflict</c> when the attempts run out).
+    /// conflict in the same scope and answers <c>general.aggregate.conflict</c> when the attempts run out).
     /// Requires an <see cref="IUnitOfWork"/> registration: the host refuses to start without one.
     /// </summary>
     /// <param name="maxAttempts">How many times a command runs when it keeps losing write conflicts, the first run included; <c>1</c> turns repeating off.</param>
+    /// <param name="slowTransaction">A transaction held longer is logged at <c>Warning</c>; default
+    /// <see cref="TransactionBehaviorOptions.SlowTransactionThreshold"/> (500 ms), <see cref="Timeout.InfiniteTimeSpan"/> turns it off.</param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxAttempts"/> is less than 1.</exception>
-    public KotoApplicationOptions AddTransactionBehavior(int maxAttempts = 3)
+    public KotoApplicationOptions AddTransactionBehavior(int maxAttempts = 3, TimeSpan? slowTransaction = null)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(maxAttempts, 1);
-        TransactionMaxAttempts = maxAttempts;
+        TransactionOptions = slowTransaction is { } threshold
+            ? new TransactionBehaviorOptions { MaxAttempts = maxAttempts, SlowTransactionThreshold = threshold }
+            : new TransactionBehaviorOptions { MaxAttempts = maxAttempts };
         return AddBehavior(typeof(TransactionBehavior<,>));
-    }
-
-    internal bool CommandsRunWithoutTransactions { get; private set; }
-
-    /// <summary>
-    /// Says that commands deliberately run without <see cref="TransactionBehavior{TRequest,TResponse}"/> although an
-    /// <see cref="IUnitOfWork"/> is registered — the unit of work is committed some other way (Wolverine's
-    /// <c>AutoApplyTransactions</c>, by hand). Without it, that combination stops the application at start:
-    /// every command would answer success and nothing would be committed.
-    /// </summary>
-    public KotoApplicationOptions WithoutTransactions()
-    {
-        CommandsRunWithoutTransactions = true;
-        return this;
     }
 }
 
@@ -94,7 +84,8 @@ public static class ServiceCollectionExtensions
         => services.AddKotoApplication(_ => { }, assemblies);
 
     /// <summary>
-    /// Registers <see cref="CqrsDispatcher"/>, scans <paramref name="assemblies"/> for handlers,
+    /// Registers <see cref="CqrsDispatcher"/>, scans <paramref name="assemblies"/> for command, query and domain event
+    /// handlers (<see cref="IDomainEventHandler{TEvent}"/>),
     /// registers the pipeline behaviors configured via <paramref name="configure"/> and, unless
     /// <see cref="KotoApplicationOptions.ValidateHandlers"/> is disabled, fails fast when a command or
     /// query in those assemblies has no handler, more than one, or a result wrapper as its result type.
@@ -114,6 +105,7 @@ public static class ServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(assemblies);
 
         services.TryAddScoped<ICqrsDispatcher, CqrsDispatcher>();
+        services.TryAddScoped<DomainEventDispatcher>();
         // Handlers take the time from a TimeProvider; a registered one (a fake clock in tests) wins.
         services.TryAddSingleton(TimeProvider.System);
         RegisterAssemblies(services, assemblies);
@@ -124,8 +116,8 @@ public static class ServiceCollectionExtensions
         foreach (var behaviorType in options.BehaviorTypes)
             services.TryAddEnumerable(ServiceDescriptor.Transient(typeof(IPipelineBehavior<,>), behaviorType));
 
-        if (options.TransactionMaxAttempts is { } maxAttempts)
-            services.Replace(ServiceDescriptor.Singleton(new TransactionBehaviorOptions { MaxAttempts = maxAttempts }));
+        if (options.TransactionOptions is { } transactionOptions)
+            services.Replace(ServiceDescriptor.Singleton(transactionOptions));
 
         // Wiring mistakes stop the application before the first command: at host start, at
         // ValidateKoto() or at the first dispatch, whichever comes first.
@@ -136,10 +128,13 @@ public static class ServiceCollectionExtensions
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, KotoStartupHostedService>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IKotoStartupCheck, TransactionWiringCheck>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IKotoStartupCheck, HandlerDependenciesCheck>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IKotoStartupCheck, DomainEventHandlersCheck>());
 
+        // Ordered by name: the handlers of one domain event run in this order (ADR-040).
         var scannedTypes = assemblies
             .SelectMany(AssemblyScanning.GetLoadableTypes)
-            .Where(t => !t.IsAbstract && !t.IsInterface)
+            .Where(t => !t.IsAbstract && !t.IsInterface && !t.IsGenericTypeDefinition)
+            .OrderBy(t => t.FullName, StringComparer.Ordinal)
             .ToArray();
 
         foreach (var type in scannedTypes)
@@ -178,9 +173,10 @@ public static class ServiceCollectionExtensions
         return created;
     }
 
-    private static bool IsHandlerInterface(Type t) =>
+    internal static bool IsHandlerInterface(Type t) =>
         t.IsGenericType && t.GetGenericTypeDefinition() is { } def &&
         (def == typeof(ICommandHandler<>) ||
          def == typeof(ICommandHandler<,>) ||
-         def == typeof(IQueryHandler<,>));
+         def == typeof(IQueryHandler<,>) ||
+         def == typeof(IDomainEventHandler<>));
 }

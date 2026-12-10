@@ -16,11 +16,12 @@ dotnet add package Koto.Application
 |---|---|
 | `ICommand` / `ICommand<TResult>` / `IQuery<TResult>` | Marker interfaces for write and read operations |
 | `ICommandHandler<T>` / `ICommandHandler<T, TResult>` / `IQueryHandler<TQuery, TResult>` | Handler contracts: `Task<AppResult>` for a command without a value, `Task<AppResult<TResult>>` otherwise |
-| `ICqrsDispatcher` | Dispatches commands and queries through the pipeline |
+| `ICqrsDispatcher` | Dispatches commands and queries through the pipeline; a command sent inside a command or a domain event handler throws `NestedCommandException` |
+| `IDomainEventHandler<TEvent>` / `DomainEventDispatcher` | A rule "when X, do Y", run in the transaction of the command that raised the event (ADR-040) |
 | `IPipelineBehavior<TRequest, TResponse>` | Middleware for the CQRS pipeline |
-| `KotoApplicationOptions` | Opt-in behaviors (`AddLoggingBehavior()`, `AddTransactionBehavior()`, `AddBehavior(type)`), `WithoutTransactions()`, `ValidateHandlers` |
+| `KotoApplicationOptions` | Opt-in behaviors (`AddLoggingBehavior()`, `AddTransactionBehavior(maxAttempts, slowTransaction)`, `AddBehavior(type)`), `ValidateHandlers` |
 | `LoggingBehavior<,>` / `TransactionBehavior<,>` | Built-in behaviors |
-| `IUnitOfWork` / `IRepository<TAgg, TId>` | Persistence ports implemented by infrastructure |
+| `IUnitOfWork` / `IRepository<TAgg, TId>` / `ICommitParticipant` | Persistence ports implemented by infrastructure; the unit of work is the only thing that commits |
 | `AppResult` / `AppResult<T>` | What a handler returns: success (with a value) or an `ErrorList<EnrichedError>`. Domain errors and results convert implicitly |
 | `EnrichedError` | A domain `Error` plus request context: `Field` and optional `Details`; keeps the original as `Inner` |
 | `ErrorEnrichment` | What a handler can add to an error: `ForField`, `Enrich<TError>`, `WithDetails` |
@@ -52,11 +53,12 @@ Wiring mistakes stop the application before the first command, with a message th
   (`IQuery<OrderDto?>` — `AppResult` never carries `null`: answer with a typed not-found error of the catalog);
 - before the first command: `AddTransactionBehavior()` without a registered `IUnitOfWork`; a registered
   `IUnitOfWork` without `AddTransactionBehavior()` — every command would answer success and nothing would be
-  committed (say `o.WithoutTransactions()` when the unit of work is committed some other way); behaviors out of
+  committed (a command that commits by itself is an `INonTransactionalCommand`); behaviors out of
   order, across every `AddKotoApplication` call (Logging outside Transaction; with `Koto.Validation`, Validation
   between them); a handler or a behavior whose dependencies cannot be resolved (`AddLoggingBehavior()` without
   `services.AddLogging()`, a repository nobody registered) — read from constructors, nothing is built, so a service
-  that needs the request (a current user) is fine; and the checks other packages add (`Koto.Validation`: a validator
+  that needs the request (a current user) is fine; a domain event without an `IDomainEventHandler<TEvent>` and
+  without `[NoHandler]`, or a marked one that has a handler; and the checks other packages add (`Koto.Validation`: a validator
   that would never run). A failed check is reported again by every dispatch without running the checks again.
 
 The second group runs when the generic host starts. Without one — a console, a worker, a test — call
@@ -177,19 +179,53 @@ tracked changes, SQL, the events waiting for the commit — and runs the handler
 repeat sees what the request put into the scope (the current user, the tenant); behaviors registered before
 `TransactionBehavior` (logging, validation) run once. A unique violation (`23505`) is repeated the same way — on the next
 attempt the handler usually sees the winning row and answers with its own error — and ends as `AggregateAlreadyExists`
-(`general.aggregate.already-exists`, 409). Only the outermost command repeats; a nested command joins its unit of work.
-A handler may run more than once, so whatever it does outside the database (an HTTP call, an e-mail) must be idempotent.
+(`general.aggregate.already-exists`, 409). A handler may run more than once, so whatever it does outside the database (an HTTP call, an e-mail) must be idempotent.
 
 A repeat is visible without being loud: the request counts once in `koto.requests`; each lost race adds a `koto.conflict`
 event to the request's span and counts in `koto.conflicts` (`koto.conflict.outcome`: `retried` / `gave-up`), the span
 gets `koto.attempts`, and the log gets one `Debug` line without a stack trace. When the attempts run out, the failed
 result is logged at `Information` like any other.
 
+Every attempt records how long it held its transaction in `koto.transaction.duration` (`koto.transaction.outcome`:
+`committed` / `rolled-back`); one held longer than `AddTransactionBehavior(slowTransaction: …)` (default 500 ms,
+`Timeout.InfiniteTimeSpan` turns it off) is logged at `Warning`: its connection was taken from the pool all that time,
+usually by a call to another system. Make that call before or after the command, or make the command
+`INonTransactionalCommand`.
+
+## Domain events
+
+A domain event does not leave the transaction (ADR-040). `IUnitOfWork.CommitAsync` saves the changes, takes the
+events off the aggregates and hands them to their `IDomainEventHandler<TEvent>`s (`DomainEventDispatcher`) in the same
+transaction, before it commits:
+
+```csharp
+public sealed class CreditTheRecipient(IAccountRepository accounts) : IDomainEventHandler<PointsSent>
+{
+    public async Task<AppResult> HandleAsync(PointsSent sent, CancellationToken ct)
+    {
+        var recipient = await accounts.GetByIdAsync(sent.To, ct);
+        if (recipient is null) return new AccountNotFound(sent.To);
+        return recipient.Receive(sent.Points);
+    }
+}
+```
+
+- A handler may change other aggregates through their repositories and publish integration events. Several handlers
+  of one event run in the order of their full type names; events its changes raise are handled in the next round, up
+  to `DomainEventDispatcher.MaxRounds` (10): a longer chain is a cycle and stops the commit with the chain in the message.
+- A failed result refuses the whole command: `DomainEventRefusedException` rolls everything back, and
+  `TransactionBehavior` answers the command with the handler's errors. An exception rolls back and reaches the caller.
+- A handler does not call other systems and does not send commands (`NestedCommandException`): what must happen after
+  the commit is an integration event. A command never sends a command either; the caller (an endpoint, a job, a
+  consumer) sends commands one after another, each in its own transaction.
+- `AddKotoApplication` finds handlers in the scanned assemblies and checks their dependencies at start. Mark an event
+  nothing reacts to with `[NoHandler]` (Koto.Domain); every other event needs a handler.
+
 ## Events
 
 `IntegrationEvent` requires `OccurredAt`: the producer gives the time it has (`clock.GetUtcNow()` in a handler, the
-domain's `now` in a translator), the base reads no clock. `EventId` is created on first read and survives
-serialization; a translator may set a deterministic one (`EventId = …`) so a retry is deduplicated downstream.
+domain's `now` in a domain event handler), the base reads no clock. `EventId` is created on first read and survives
+serialization.
 
 ```csharp
 await publisher.PublishAsync(new OrderPlacedIntegrationEvent(order.Id.Value) { OccurredAt = clock.GetUtcNow() }, ct);
@@ -206,12 +242,15 @@ EF Core with `ToPagedListAsync` in `Koto.Infrastructure.EFCore`.
 - A write conflict is a result: `TransactionBehavior` repeats the command (`AddTransactionBehavior(maxAttempts: 3)`),
   then answers `general.aggregate.conflict` / `general.aggregate.already-exists` (409). Its constructor takes
   `(IUnitOfWork, TransactionBehaviorOptions?, ILogger<…>?)`; the repeat runs in the request's own scope.
-- Start-up checks: a registered `IUnitOfWork` without `AddTransactionBehavior()` (or `WithoutTransactions()`),
+- Start-up checks: a registered `IUnitOfWork` without `AddTransactionBehavior()`,
   unresolvable dependencies of handlers and behaviors, a nullable query result. Outside the generic host:
   `provider.ValidateKoto()`. `TimeProvider.System` is registered for you.
 - `IntegrationEvent.OccurredAt` is `required`; `IIntegrationEvent` gained `PartitionKey`. `IIntegrationEventPublisher`
   sends with the commit (`IIntegrationEventOutbox`).
 - One `CorrelationContext` / `ICorrelationIdAccessor` here, for the whole library; `LoggingBehavior` logs success at `Debug`.
+- Domain events are handled inside the commit by `IDomainEventHandler<TEvent>` (ADR-040); `DomainEventJson` is gone.
+- `WithoutTransactions()`, `IUnitOfWork.HasActiveTransaction` / `CurrentTransaction` and nested commands are gone: a
+  command sent inside a command throws `NestedCommandException` (ADR-042). `IEventSourcedRepository.SaveAsync` is gone.
 
 Guide with before/after code: [From 0.5.0-preview.9 to preview.10](https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md#from-050-preview9-to-preview10).
 

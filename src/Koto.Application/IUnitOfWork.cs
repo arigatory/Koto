@@ -1,35 +1,40 @@
 namespace Koto.Application;
 
 /// <summary>
-/// Abstraction for database transaction management. Implemented by the infrastructure layer
-/// (e.g. <c>Koto.Infrastructure.EFCore</c>). Used by <see cref="TransactionBehavior{TRequest,TResponse}"/>.
+/// The transaction of a command (ADR-035, ADR-042): the only thing in a Koto service that commits. Implemented by the
+/// storage packages (<c>EfCoreUnitOfWork</c>, <c>MartenUnitOfWork</c>); <see cref="TransactionBehavior{TRequest,TResponse}"/>
+/// opens it before the handler, commits a success and rolls back a failure.
+/// <para>
+/// A commit hands the raised domain events to their handlers inside the open transaction
+/// (<see cref="DomainEventDispatcher"/>, ADR-040), lets every <see cref="ICommitParticipant"/> write, puts the
+/// integration events into the outbox and commits: all of it or nothing.
+/// </para>
 /// </summary>
 public interface IUnitOfWork
 {
-    /// <summary>
-    /// Whether a transaction opened by this unit of work is currently active.
-    /// <see cref="TransactionBehavior{TRequest,TResponse}"/> uses this to make nested command
-    /// dispatch join the ambient transaction instead of opening a second one.
-    /// Defaults to <c>false</c> so existing implementations keep compiling (they simply
-    /// never report an ambient transaction).
-    /// </summary>
-    bool HasActiveTransaction => false;
-
-    /// <summary>
-    /// The storage's own object for the open transaction of this unit of work — a
-    /// <c>System.Data.Common.DbTransaction</c> for a relational store — or <c>null</c> when there is none or the store
-    /// does not hand it out. Infrastructure that must write in the same transaction as the command reads it (ADR-036:
-    /// the mark "this domain event is handled" commits with the reaction). Typed as <see cref="object"/> because the
-    /// application layer knows no storage types.
-    /// </summary>
-    object? CurrentTransaction => null;
-
-    /// <summary>Begins a new database transaction.</summary>
+    /// <summary>Begins the transaction of the command.</summary>
     Task BeginTransactionAsync(CancellationToken ct = default);
 
-    /// <summary>Commits the current transaction.</summary>
+    /// <summary>Handles the raised domain events and commits the transaction (opening one if none is open).</summary>
+    /// <exception cref="DomainEventRefusedException">A domain event handler refused; nothing was committed.</exception>
     Task CommitAsync(CancellationToken ct = default);
 
-    /// <summary>Rolls back the current transaction.</summary>
+    /// <summary>Rolls back the transaction and forgets what the attempt left in memory.</summary>
     Task RollbackAsync(CancellationToken ct = default);
+}
+
+/// <summary>
+/// Writes something in the transaction of a committing command, right before it commits, after the domain events are
+/// handled (ADR-042). <c>Koto.Messaging.Wolverine</c> writes the mark "this integration event is consumed" this way,
+/// so the mark and the work of the consumer's command commit together or not at all. Registered as a singleton; a
+/// participant that has nothing to write for the current flow returns at once.
+/// </summary>
+public interface ICommitParticipant
+{
+    /// <summary>
+    /// Writes in <paramref name="transaction"/>: the storage's open transaction, a
+    /// <c>System.Data.Common.DbTransaction</c> for EF Core and Marten. May run again for a repeated commit, so the write
+    /// must be one that can be repeated.
+    /// </summary>
+    Task BeforeCommitAsync(object transaction, CancellationToken ct);
 }

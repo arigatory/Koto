@@ -14,7 +14,10 @@ namespace Koto.Application;
 /// <c>error.code</c> (the first error). Metrics: <c>koto.requests</c>, <c>koto.request.duration</c>,
 /// <c>koto.errors</c> (by <c>error.code</c>), <c>koto.conflicts</c> (write conflicts a command lost, by
 /// <c>koto.conflict.outcome</c>: <c>retried</c> / <c>gave-up</c>; the span of a repeated command carries a
-/// <c>koto.conflict</c> event per lost race and <c>koto.attempts</c>), <c>koto.messages.consumed</c> and <c>koto.messages.duplicates</c>
+/// <c>koto.conflict</c> event per lost race and <c>koto.attempts</c>), <c>koto.transaction.duration</c> (how long each
+/// attempt of a command held its transaction, by <c>koto.transaction.outcome</c>: <c>committed</c> / <c>rolled-back</c>;
+/// the span of a command whose commit handled domain events carries <c>koto.domain_events.rounds</c> and
+/// <c>koto.domain_events.handlers</c>), <c>koto.messages.consumed</c> and <c>koto.messages.duplicates</c>
 /// (deduplication skips, <c>Koto.Messaging.Wolverine</c>).
 /// </remarks>
 public static class KotoDiagnostics

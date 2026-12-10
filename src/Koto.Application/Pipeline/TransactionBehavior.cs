@@ -12,9 +12,11 @@ namespace Koto.Application;
 /// Queries (<see cref="IQuery{TResult}"/>) and commands marked with
 /// <see cref="INonTransactionalCommand"/> are passed through unchanged.
 /// Opens the unit of work (a database transaction held while the handler runs), commits on a successful result and
-/// rolls back on a failure result or a thrown exception: whatever the handler did, raw SQL included, is undone. A
-/// command dispatched from inside another command's handler joins the ambient unit of work (when
-/// <see cref="IUnitOfWork.HasActiveTransaction"/> reports one): the outermost command owns the commit/rollback.
+/// rolls back on a failure result or a thrown exception: whatever the handler did, raw SQL included, is undone. The
+/// commit runs the domain event handlers in the same transaction (ADR-040); a handler that refuses
+/// (<see cref="DomainEventRefusedException"/>) refuses the command, which is answered with the handler's errors.
+/// A command never runs inside another command (<see cref="NestedCommandException"/>), so every command owns its
+/// transaction.
 /// <para>
 /// A write conflict is a value, not a crash (ADR-029, ADR-035). When the command loses a race to another request,
 /// the owner of the transaction rolls back everything the attempt did (tracked changes, raw SQL, the events waiting
@@ -33,6 +35,11 @@ namespace Koto.Application;
 /// Any other exception is rethrown unchanged after the rollback.
 /// </para>
 /// <para>
+/// Every attempt records how long it held the transaction (<c>koto.transaction.duration</c>); one that held it longer
+/// than <see cref="TransactionBehaviorOptions.SlowTransactionThreshold"/> is logged at <c>Warning</c>: its connection
+/// was taken from the pool all that time, usually by a call to another system inside the command.
+/// </para>
+/// <para>
 /// A repeat is visible but not loud: the request stays one request in <c>koto.requests</c>; each lost race adds an
 /// event <c>koto.conflict</c> to the request's span, counts in <c>koto.conflicts</c> (<c>retried</c> or
 /// <c>gave-up</c>) and is logged at <c>Debug</c> without a stack trace; the span gets <c>koto.attempts</c>.
@@ -48,19 +55,22 @@ public sealed class TransactionBehavior<TRequest, TResponse> : IPipelineBehavior
 
     private readonly IUnitOfWork _uow;
     private readonly int _maxAttempts;
+    private readonly TimeSpan _slowTransaction;
     private readonly ILogger _logger;
 
     /// <summary>Initializes the behavior.</summary>
     /// <param name="uow">The unit of work of the current scope.</param>
-    /// <param name="options">Number of attempts; <c>AddTransactionBehavior(maxAttempts)</c> registers it. Default: 3.</param>
-    /// <param name="logger">Logs a lost race at <c>Debug</c>; optional.</param>
+    /// <param name="options">Number of attempts and the slow transaction threshold; <c>AddTransactionBehavior(…)</c> registers them.</param>
+    /// <param name="logger">Logs a lost race at <c>Debug</c> and a slow transaction at <c>Warning</c>; optional.</param>
     public TransactionBehavior(
         IUnitOfWork uow,
         TransactionBehaviorOptions? options = null,
         ILogger<TransactionBehavior<TRequest, TResponse>>? logger = null)
     {
         _uow = uow;
-        _maxAttempts = (options ?? TransactionBehaviorOptions.Default).MaxAttempts;
+        options ??= TransactionBehaviorOptions.Default;
+        _maxAttempts = options.MaxAttempts;
+        _slowTransaction = options.SlowTransactionThreshold;
         _logger = logger ?? (ILogger)NullLogger.Instance;
     }
 
@@ -72,11 +82,6 @@ public sealed class TransactionBehavior<TRequest, TResponse> : IPipelineBehavior
         if (!IsCommand)
             return await next().ConfigureAwait(false);
 
-        // Nested dispatch: the outermost command already owns the unit of work — join it.
-        // A conflict goes up to the owner, which repeats the whole command.
-        if (_uow.HasActiveTransaction)
-            return await next().ConfigureAwait(false);
-
         // The span of this request (koto.command), captured before the handler starts spans of its own.
         var span = Activity.Current;
         for (var attempt = 1; ; attempt++)
@@ -86,6 +91,12 @@ public sealed class TransactionBehavior<TRequest, TResponse> : IPipelineBehavior
                 var response = await RunOnceAsync(next, ct).ConfigureAwait(false);
                 RetryTelemetry.Attempts(span, attempt);
                 return response;
+            }
+            catch (DomainEventRefusedException refused) when (FromErrors is not null)
+            {
+                // A domain event handler refused: the command is refused with its errors, nothing was committed.
+                RetryTelemetry.Attempts(span, attempt);
+                return FromErrors(refused.Errors);
             }
             catch (Exception ex) when (Classify(ex) is { } conflict)
             {
@@ -108,10 +119,11 @@ public sealed class TransactionBehavior<TRequest, TResponse> : IPipelineBehavior
     private async Task<TResponse> RunOnceAsync(Func<Task<TResponse>> next, CancellationToken ct)
     {
         await _uow.BeginTransactionAsync(ct).ConfigureAwait(false);
-        TResponse response;
+        var startedAt = Stopwatch.GetTimestamp();
+        var outcome = TransactionTelemetry.RolledBack;
         try
         {
-            response = await next().ConfigureAwait(false);
+            var response = await next().ConfigureAwait(false);
             if (response is IResultBase { IsFailure: true })
             {
                 // A domain failure discards the tracked mutations instead of committing them.
@@ -120,14 +132,21 @@ public sealed class TransactionBehavior<TRequest, TResponse> : IPipelineBehavior
             }
 
             await _uow.CommitAsync(ct).ConfigureAwait(false);
+            outcome = TransactionTelemetry.Committed;
+            return response;
         }
         catch (Exception cause)
         {
             await RollbackKeepingTheCauseAsync(cause).ConfigureAwait(false);
             throw;
         }
-
-        return response;
+        finally
+        {
+            var held = Stopwatch.GetElapsedTime(startedAt);
+            TransactionTelemetry.Held(typeof(TRequest), held, outcome);
+            if (_slowTransaction >= TimeSpan.Zero && held > _slowTransaction)
+                TransactionBehaviorLog.Slow(_logger, Name, (long)held.TotalMilliseconds, (long)_slowTransaction.TotalMilliseconds);
+        }
     }
 
     // The exception that broke the command is what the caller needs to see; a rollback that fails as well
@@ -236,6 +255,12 @@ internal static partial class TransactionBehaviorLog
     [LoggerMessage(EventId = 1101, Level = LogLevel.Debug,
         Message = "{Request} lost a write conflict on attempt {Attempt} of {MaxAttempts} ({Conflict}); repeating it")]
     public static partial void Repeating(ILogger logger, string request, int attempt, int maxAttempts, string conflict);
+
+    [LoggerMessage(EventId = 1102, Level = LogLevel.Warning,
+        Message = "{Request} held its transaction for {ElapsedMs} ms, longer than {ThresholdMs} ms: its database connection was " +
+                  "busy all that time. A call to another system belongs before or after the command, or the command is an " +
+                  "INonTransactionalCommand")]
+    public static partial void Slow(ILogger logger, string request, long elapsedMs, long thresholdMs);
 }
 
 /// <summary>Settings of <see cref="TransactionBehavior{TRequest,TResponse}"/>; registered by <c>AddTransactionBehavior(maxAttempts)</c>.</summary>
@@ -248,4 +273,13 @@ public sealed class TransactionBehaviorOptions
     /// <c>1</c> turns repeating off: the first conflict is answered with the error.
     /// </summary>
     public int MaxAttempts { get; init; } = 3;
+
+    /// <summary>
+    /// A transaction held longer than this is logged at <c>Warning</c> (<c>koto.transaction.duration</c> records every
+    /// one). Default: 500 ms — a command that reads and writes a few rows holds its transaction for a few milliseconds
+    /// to a few tens of them, while a call to another system inside it takes hundreds; and at 500 ms per command the
+    /// default Npgsql pool of 100 connections serves at most 200 commands a second. <see cref="Timeout.InfiniteTimeSpan"/>
+    /// turns the warning off.
+    /// </summary>
+    public TimeSpan SlowTransactionThreshold { get; init; } = TimeSpan.FromMilliseconds(500);
 }

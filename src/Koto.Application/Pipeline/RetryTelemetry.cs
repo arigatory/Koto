@@ -46,3 +46,27 @@ internal static class RetryTelemetry
             span?.SetTag(AttemptsTag, attempts);
     }
 }
+
+/// <summary>
+/// How long each attempt of a command held its transaction (<c>koto.transaction.duration</c>, by type and outcome:
+/// <c>committed</c> / <c>rolled-back</c>). A connection is taken from the pool for exactly this long.
+/// </summary>
+internal static class TransactionTelemetry
+{
+    public const string Committed = "committed";
+    public const string RolledBack = "rolled-back";
+
+    private static readonly Histogram<double> _duration = KotoDiagnostics.Meter.CreateHistogram<double>(
+        "koto.transaction.duration", unit: "s",
+        description: "How long an attempt of a command held its database transaction, by type and outcome.");
+
+    public static void Held(Type requestType, TimeSpan held, string outcome)
+    {
+        if (_duration.Enabled)
+        {
+            _duration.Record(held.TotalSeconds,
+                new KeyValuePair<string, object?>(KotoDiagnostics.RequestTypeTag, requestType.FullName),
+                new KeyValuePair<string, object?>("koto.transaction.outcome", outcome));
+        }
+    }
+}
