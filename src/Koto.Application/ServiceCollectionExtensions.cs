@@ -129,7 +129,9 @@ public static class ServiceCollectionExtensions
 
         // Wiring mistakes stop the application before the first command: at host start, at
         // ValidateKoto() or at the first dispatch, whichever comes first.
-        Singleton(services, () => new KotoApplicationSettings()).Add(options, assemblies);
+        var settings = Singleton(services, () => new KotoApplicationSettings());
+        settings.Add(options, assemblies);
+        settings.Services ??= services;
         services.TryAddSingleton<KotoStartupValidator>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, KotoStartupHostedService>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IKotoStartupCheck, TransactionWiringCheck>());

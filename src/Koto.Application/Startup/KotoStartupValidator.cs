@@ -16,6 +16,7 @@ internal sealed class KotoStartupValidator(
     private readonly object _gate = new();
 #endif
     private volatile bool _passed;
+    private string? _failure;
 
     public void EnsureValid()
     {
@@ -25,6 +26,10 @@ internal sealed class KotoStartupValidator(
         {
             if (_passed)
                 return;
+            // A broken application stays broken: every dispatch answers with the same report, without running
+            // the checks again.
+            if (_failure is not null)
+                throw new InvalidOperationException(_failure);
 
             var requestTypes = assemblies.Assemblies
                 .SelectMany(AssemblyScanning.GetLoadableTypes)
@@ -34,8 +39,8 @@ internal sealed class KotoStartupValidator(
             var problems = checks.SelectMany(check => check.FindProblems(context)).Distinct().ToList();
             if (problems.Count > 0)
             {
-                throw new InvalidOperationException(
-                    "Koto: the application is not wired correctly:\n - " + string.Join("\n - ", problems));
+                _failure = "Koto: the application is not wired correctly:\n - " + string.Join("\n - ", problems);
+                throw new InvalidOperationException(_failure);
             }
 
             _passed = true;

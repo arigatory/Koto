@@ -84,6 +84,15 @@ bound to its field:
   names a full code of its own (`.WithErrorCode("shop.order.too-big")`) keeps it. `details.rule` carries the rule's
   error code as FluentValidation reports it.
 
+`Must()` and `MustAsync()` are the exception: `validation.predicate.failed` names FluentValidation's class, not your
+rule, and every predicate of the service answers with it. Give each one the code of what it checks, so a client can
+tell them apart:
+
+```csharp
+RuleFor(x => x.StartsAt).Must(BeInTheFuture).WithErrorCode("meetups.meetup.starts-in-the-past");
+RuleFor(x => x.Email).MustAsync(BeFree).WithErrorCode("identity.email.already-taken");   // 409 by its code
+```
+
 Nothing is collapsed into a string; the API layer renders every error inside the response envelope.
 
 Validators run one after another, so async rules may share scoped services such as a DbContext.
@@ -129,6 +138,12 @@ if (phone is { IsFailure: true }) return phone.Errors.ForField(nameof(command.Ph
 var registered = Customer.Register(email.Value, phone?.Value);   // Register(Email email, Phone? phone)
 if (registered.IsFailure) return registered.Errors;
 ```
+
+## Upgrading from 0.5.0-preview.10
+
+- The order of the behaviors is checked at start: `AddValidationBehavior()` after `AddTransactionBehavior()`, or
+  before `AddLoggingBehavior()` — in one `AddKotoApplication` call or across several — stops the application with the
+  order to write: `o.AddLoggingBehavior().AddValidationBehavior().AddTransactionBehavior()`.
 
 ## Upgrading from 0.5.0-preview.9
 

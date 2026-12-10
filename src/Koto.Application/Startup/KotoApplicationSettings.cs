@@ -15,6 +15,9 @@ internal sealed class KotoApplicationSettings
 
     public bool CommandsRunWithoutTransactions { get; private set; }
 
+    /// <summary>The registrations, read by the dependency check (the container does not list them).</summary>
+    public Microsoft.Extensions.DependencyInjection.IServiceCollection? Services { get; set; }
+
     public void Add(KotoApplicationOptions options, IEnumerable<Assembly> assemblies)
     {
         foreach (var behavior in options.BehaviorTypes.Where(b => !_behaviors.Contains(b)))
