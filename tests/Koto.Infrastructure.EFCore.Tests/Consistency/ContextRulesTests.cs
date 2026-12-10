@@ -82,25 +82,11 @@ public sealed class ContextRulesTests
             .WithMessage("*AutoInclude()*");
     }
 
-    // runtime M5: the unit of work does not hold a connection while the handler runs.
-    [Fact]
-    public async Task Beginning_a_unit_of_work_opens_no_connection()
-    {
-        await using var db = Parcels();
-        var unitOfWork = new EfCoreUnitOfWork<ParcelDbContext>(db, outboxes: []);
-
-        await unitOfWork.BeginTransactionAsync();       // the database is unreachable: nothing may be sent
-
-        unitOfWork.HasActiveTransaction.Should().BeTrue();
-        db.Database.CurrentTransaction.Should().BeNull();
-    }
-
     [Fact]
     public async Task A_rollback_forgets_the_changes_the_handler_made()
     {
         await using var db = Parcels();
         var unitOfWork = new EfCoreUnitOfWork<ParcelDbContext>(db, outboxes: []);
-        await unitOfWork.BeginTransactionAsync();
         db.Parcels.Add(Parcel.Ship());
 
         await unitOfWork.RollbackAsync();

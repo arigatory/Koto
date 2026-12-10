@@ -48,8 +48,8 @@ Every aggregate root gets an optimistic concurrency token, with no code in your 
 
 A change of any part of the aggregate (a new order line, a changed owned value) is checked against the root's token too,
 so two requests that both read "9 lines of 10" cannot both add the tenth. The request that loses the race is not an
-exception for the caller: `TransactionBehavior` (Koto.Application) runs the command again in a new scope and, if it keeps
-losing, answers `general.aggregate.conflict` (409). A unique-key violation is answered with `general.aggregate.already-exists` (409).
+exception for the caller: `TransactionBehavior` (Koto.Application) rolls the attempt back and runs the command again in the
+same scope and, if it keeps losing, answers `general.aggregate.conflict` (409). A unique-key violation is answered with `general.aggregate.already-exists` (409).
 
 ```csharp
 // The last writer wins, on purpose: an append-only log, a cache entry.
@@ -122,9 +122,15 @@ scraper). Events already committed through `IUnitOfWork` are gone from the aggre
 integration event as a cascading message (it rides the same outbox): `IIntegrationEventPublisher` hands the event to
 `IUnitOfWork`, and nobody commits that one here.
 
-The unit of work holds no connection while the handler runs: `BeginTransactionAsync` opens the unit of work, not a
-database transaction, and `CommitAsync` writes everything in one short transaction. Raw SQL a handler runs itself
-(`ExecuteUpdateAsync`, `ExecuteSqlAsync`) is therefore not part of the command's transaction.
+The unit of work is a database transaction held while the handler runs: raw SQL a handler runs itself
+(`ExecuteUpdateAsync`, `ExecuteSqlAsync`) commits with the command, rolls back with it and is not repeated by a lost race.
+A rollback also forgets the tracked changes, the queued integration events and the outbox envelopes, and every commit
+takes a fresh outbox, so a failed attempt never sends anything with a later commit of the scope.
+
+`SaveChangesAsync` inside a transaction you opened yourself (`Database.BeginTransactionAsync`) keeps the events on the
+aggregates, and committing that transaction **throws** while they are unpublished: only a Wolverine handler's commit
+takes them there. A command dispatched inside a Wolverine handler under `AutoApplyTransactions()` joins Wolverine's
+transaction (`HasActiveTransaction` is `true`), and Wolverine commits it.
 
 ### Without Wolverine
 
@@ -170,7 +176,7 @@ The query must be ordered (`OrderBy`), otherwise page boundaries are undefined.
 - `Repository<TAgg, TId>` takes a `RepositoryContext`; `KotoDbContext` is not registered as a service.
 - A direct `SaveChangesAsync` with pending domain events throws; a hand-written unit of work calls
   `ClearDomainEvents()` before it saves. Delete `PublishDomainEventsFromEntityFrameworkCore`.
-- No database transaction while the handler runs: raw SQL in a handler is not part of the commit.
+- The repeat of a command after a lost race runs in the same scope after a full rollback (ADR-035).
 
 Guide with before/after code: [From 0.5.0-preview.9 to preview.10](https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md#from-050-preview9-to-preview10).
 

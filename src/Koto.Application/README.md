@@ -164,15 +164,24 @@ like `ValidationBehavior<,>` closes over `PlaceOrderCommand` at dispatch time, s
 `IValidator<PlaceOrderCommand>` is discovered. A behavior can also target a single request by
 implementing `IPipelineBehavior<PlaceOrderCommand, AppResult<Guid>>`.
 
-`TransactionBehavior` commits on success and rolls back on a failed `AppResult`; commands marked
+`TransactionBehavior` opens the unit of work (a database transaction held while the handler runs), commits on success
+and rolls back on a failed `AppResult` or an exception — the handler's own SQL included. Commands marked
 `INonTransactionalCommand` manage `IUnitOfWork` themselves.
 
 A lost write race is a result, not a 500. When the save meets a concurrent change (`System.Data.DBConcurrencyException`,
-which the EF Core and Marten units of work throw, or SQLSTATE `40001` / `40P01`), the behavior runs the whole command again
-in a new DI scope, up to `AddTransactionBehavior(maxAttempts: 3)` times, then answers `AggregateConflict`
-(`general.aggregate.conflict`, 409). A unique violation (`23505`) is repeated the same way — on the next attempt the handler
-usually sees the winning row and answers with its own error — and ends as `AggregateAlreadyExists`
+which the EF Core and Marten units of work throw, or SQLSTATE `40001` / `40P01`), the behavior rolls the attempt back —
+tracked changes, SQL, the events waiting for the commit — and runs the handler again **in the same DI scope**, up to
+`AddTransactionBehavior(maxAttempts: 3)` times, then answers `AggregateConflict` (`general.aggregate.conflict`, 409). The
+repeat sees what the request put into the scope (the current user, the tenant); behaviors registered before
+`TransactionBehavior` (logging, validation) run once. A unique violation (`23505`) is repeated the same way — on the next
+attempt the handler usually sees the winning row and answers with its own error — and ends as `AggregateAlreadyExists`
 (`general.aggregate.already-exists`, 409). Only the outermost command repeats; a nested command joins its unit of work.
+A handler may run more than once, so whatever it does outside the database (an HTTP call, an e-mail) must be idempotent.
+
+A repeat is visible without being loud: the request counts once in `koto.requests`; each lost race adds a `koto.conflict`
+event to the request's span and counts in `koto.conflicts` (`koto.conflict.outcome`: `retried` / `gave-up`), the span
+gets `koto.attempts`, and the log gets one `Debug` line without a stack trace. When the attempts run out, the failed
+result is logged at `Information` like any other.
 
 ## Events
 
@@ -194,7 +203,7 @@ EF Core with `ToPagedListAsync` in `Koto.Infrastructure.EFCore`.
 
 - A write conflict is a result: `TransactionBehavior` repeats the command (`AddTransactionBehavior(maxAttempts: 3)`),
   then answers `general.aggregate.conflict` / `general.aggregate.already-exists` (409). Its constructor takes
-  `(IUnitOfWork, IServiceScopeFactory, TransactionBehaviorOptions?)`.
+  `(IUnitOfWork, TransactionBehaviorOptions?, ILogger<…>?)`; the repeat runs in the request's own scope.
 - Start-up checks: a registered `IUnitOfWork` without `AddTransactionBehavior()` (or `WithoutTransactions()`),
   unresolvable dependencies of handlers and behaviors, a nullable query result. Outside the generic host:
   `provider.ValidateKoto()`. `TimeProvider.System` is registered for you.

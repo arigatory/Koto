@@ -63,6 +63,19 @@ public static class SealCrateMessageHandler
         crates.Add(Crate.Seal(message.Id, "by wolverine"));
 }
 
+/// <summary>A Wolverine handler under AutoApplyTransactions that runs a Koto command (ADR-035: the command joins).</summary>
+public sealed record SealCrateThroughTheDispatcher(CrateId Id, string Label);
+
+public static class SealCrateThroughTheDispatcherHandler
+{
+    public static async Task Handle(SealCrateThroughTheDispatcher message, ICqrsDispatcher dispatcher, CancellationToken ct)
+    {
+        var result = await dispatcher.SendAsync(new SealCrate(message.Id, message.Label), ct);
+        if (result.IsFailure)
+            throw new InvalidOperationException(result.FirstError.Code);
+    }
+}
+
 public sealed record SealCrate(CrateId Id, string Label) : ICommand;
 
 public sealed class SealCrateHandler(IRepository<Crate, CrateId> crates) : ICommandHandler<SealCrate>
@@ -94,6 +107,7 @@ public sealed class WolverineHostTests : IAsyncLifetime
                 opts.UseEntityFrameworkCoreTransactions();
                 // runtime I4: Wolverine's standard policy refused to start next to AddKotoEFCore.
                 opts.Policies.AutoApplyTransactions();
+                opts.CodeGeneration.AlwaysUseServiceLocationFor<ICqrsDispatcher>();
             })
             .ConfigureServices(services =>
             {
@@ -156,6 +170,20 @@ public sealed class WolverineHostTests : IAsyncLifetime
         (await CrateExists(id)).Should().BeTrue();
         await Testing.Integration.Eventually.AssertAsync(
             () => Task.FromResult(CrateSealedHandler.Deliveries.ContainsKey(id)), TimeSpan.FromSeconds(20), "CrateSealed delivered");
+    }
+
+    [Fact]
+    public async Task A_command_dispatched_inside_a_wolverine_transaction_joins_it_and_its_event_leaves_once()
+    {
+        var id = CrateId.New();
+
+        await _host.InvokeAsync(new SealCrateThroughTheDispatcher(id, "joined"));
+
+        (await CrateExists(id)).Should().BeTrue();
+        await Testing.Integration.Eventually.AssertAsync(
+            () => Task.FromResult(CrateSealedHandler.Deliveries.ContainsKey(id)), TimeSpan.FromSeconds(20), "CrateSealed delivered");
+        await Task.Delay(TimeSpan.FromSeconds(2));
+        CrateSealedHandler.Deliveries[id].Should().Be(1);
     }
 
     [Fact]
