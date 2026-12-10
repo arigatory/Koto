@@ -1,5 +1,7 @@
 using System.Reflection;
 using Koto.Messaging.Wolverine.Middleware;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Wolverine;
 using Wolverine.ErrorHandling;
 
@@ -36,10 +38,24 @@ public static class InProcessMessagingExtensions
         options.Services.AddSingletonMarker();
 
         options.Policies.UseDurableLocalQueues();
+
+        // A durable queue reads messages back from storage (after a restart, for a delayed retry): a domain event with a
+        // value object (private constructor, a factory) must deserialize, or it lands in the dead letter queue (ADR-036).
+        options.UseSystemTextJsonForSerialization(json => Koto.Application.DomainEventJson.Configure(json));
+
+        // The dispatcher and the publisher are built from the scope's provider (the handler chain of a command is
+        // resolved per command type), which Wolverine 6 refuses to inline by default: without this a handler that
+        // takes them failed on its first message, not at startup (ADR-036).
+        options.CodeGeneration.AlwaysUseServiceLocationFor<Koto.Application.ICqrsDispatcher>();
+        options.CodeGeneration.AlwaysUseServiceLocationFor<Koto.Application.IIntegrationEventPublisher>();
         // Correlation: every handler takes the id of its incoming envelope, every message sent or published from a flow
         // with an explicit id (a request) carries that id (ADR-031).
         options.Policies.AddMiddleware(typeof(CorrelationIdMiddleware));
         options.MetadataRules.Add(new WolverineCorrelation.OutgoingRule());
+
+        // A domain event handler that changes an aggregate must commit it (checked once the host has started, ADR-036).
+        options.Services.AddSingleton<IHostedService>(
+            sp => new DomainEventHandlersCheck(sp));
 
         // Without a policy Wolverine moves a message to dead letter right after the first exception — and with
         // subscriptions to several sources the race "the prerequisite event has not been handled yet" is a normal

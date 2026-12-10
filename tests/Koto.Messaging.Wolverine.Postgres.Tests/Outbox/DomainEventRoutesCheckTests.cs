@@ -65,6 +65,16 @@ public sealed class DomainEventRoutesCheckTests(OutboxPostgres postgres) : IClas
             Task.CompletedTask;
     }
 
+    // Runtime N7 of the 2026-12 re-review: Ledger (event-sourced) lives beside Parcel (EF Core); its events stay in
+    // its stream and have no handler.
+    [Fact]
+    public async Task Events_of_an_event_sourced_aggregate_need_no_handler()
+    {
+        typeof(Ledger).Assembly.Should().BeSameAs(typeof(Parcel).Assembly);
+
+        (await StartAsync(_ => { })).Should().BeNull();
+    }
+
     [Fact]
     public async Task A_service_whose_events_all_have_somewhere_to_go_starts()
     {

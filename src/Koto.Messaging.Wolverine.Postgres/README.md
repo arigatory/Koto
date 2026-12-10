@@ -107,7 +107,8 @@ What it guarantees:
   assemblies of the service's aggregates. An event without a handler (or a `DomainEventTranslator`) stops the start
   with its name: Wolverine would otherwise drop it with an informational "No routes" line. Mark an event nobody reacts
   to with `[NotPublished]` (Koto.Domain); the unit of work does not publish it, and a marked event that gains a
-  handler stops the start too.
+  handler stops the start too. Events that only event-sourced aggregates (Marten) create stay in their stream and are
+  not checked.
 
 ### Where Wolverine keeps its tables
 

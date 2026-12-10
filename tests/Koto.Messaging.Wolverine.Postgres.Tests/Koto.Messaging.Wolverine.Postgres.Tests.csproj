@@ -28,6 +28,8 @@
     <ProjectReference Include="..\..\src\Koto.Messaging.Wolverine.Postgres\Koto.Messaging.Wolverine.Postgres.csproj" />
     <!-- The outbox is proven end to end: EF Core aggregates, the Koto unit of work, the dispatcher. -->
     <ProjectReference Include="..\..\src\Koto.Infrastructure.EFCore\Koto.Infrastructure.EFCore.csproj" />
+    <!-- A rule over two aggregates through a domain event (ADR-036), in its own assembly. -->
+    <ProjectReference Include="..\Fixtures\Wallets\Wallets.csproj" />
   </ItemGroup>
 
 </Project>
