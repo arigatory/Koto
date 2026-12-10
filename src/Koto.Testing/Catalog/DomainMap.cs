@@ -5,6 +5,7 @@ using System.Xml.Linq;
 using Koto.Application;
 using Koto.Domain;
 using Koto.Testing.Inspection;
+using static Koto.Testing.Inspection.Behavior;
 
 namespace Koto.Testing.Catalog;
 
@@ -368,16 +369,6 @@ public static class DomainMap
 
     // ── What counts as what ────────────────────────────────────────────────────
 
-    private static bool IsAggregate(Type type) => Behavior.IsAggregate(type);
-
-    private static bool IsEventSourced(Type type) => Behavior.IsEventSourced(type);
-
-    private static bool IsValueObject(Type type) => Behavior.IsValueObject(type);
-
-    private static IEnumerable<MethodInfo> Factories(Type type) => Behavior.Factories(type);
-
-    private static IEnumerable<MethodInfo> Operations(Type type) => Behavior.Operations(type);
-
     private static IEnumerable<string> RuleNumbers(Type type, Summaries docs)
     {
         foreach (var field in type.GetFields(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly)
@@ -420,8 +411,6 @@ public static class DomainMap
                                    || contract.GetGenericTypeDefinition() == typeof(IQuery<>)))
             .Select(contract => contract.GetGenericArguments()[0])
             .FirstOrDefault();
-
-    private static bool IsCompilerGenerated(MemberInfo member) => Behavior.IsCompilerGenerated(member);
 
     // ── Rendering ──────────────────────────────────────────────────────────────
 
