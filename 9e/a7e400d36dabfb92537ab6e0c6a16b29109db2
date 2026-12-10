@@ -1,0 +1,32 @@
+src/Koto.Testing/Fakes/InMemoryUnitOfWork.cs
+  s_46a87581d06ae5::t_ea9d8c1204af5d 174-176,178-179,182-183,186,210,212-216,232-240
+samples/Shop/Shop.Tests/ShopScenarioTests.cs
+  s_46a87581d06ae5::t_ea9d8c1204af5d 84
+tests/Koto.Testing.Tests/InMemoryPersistenceTests.cs
+  s_ea2e4a8f87cd2c::t_fac48a477881e5 48,102,120-150
+  s_ea2e4a8f87cd2c::t_06e1559c1be9f0 151-152
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9ea7e400d36dabfb92537ab6e0c6a16b29109db2",
+  "prompts": {},
+  "sessions": {
+    "s_46a87581d06ae5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3c657f20-bdf6-4c70-af6b-2a89ab58b204",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    },
+    "s_ea2e4a8f87cd2c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ec572925-7002-4b86-bb8b-d81595a5ead2",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
