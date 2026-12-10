@@ -33,6 +33,7 @@
     <Project Path="tests/Fixtures/PureDomain/PureDomain.csproj" />
     <Project Path="tests/Fixtures/QueuedEvents/QueuedEvents.csproj" />
     <Project Path="tests/Fixtures/StartupApp/StartupApp.csproj" />
+    <Project Path="tests/Fixtures/Wallets/Wallets.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Koto.Analyzers.Tests/Koto.Analyzers.Tests.csproj" />

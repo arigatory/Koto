@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Test fixture: a rule over two aggregates written the Koto way (ADR-036). A transfer debits the sender and raises
+    CoinsSent; a DomainEventHandler credits the recipient and, when the recipient refuses, returns the coins.
+    Its own assembly, so that the hosts of other tests do not discover its handlers and commands.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\Koto.Messaging.Wolverine\Koto.Messaging.Wolverine.csproj" />
+    <ProjectReference Include="..\..\..\src\Koto.Infrastructure.EFCore\Koto.Infrastructure.EFCore.csproj" />
+  </ItemGroup>
+
+</Project>
