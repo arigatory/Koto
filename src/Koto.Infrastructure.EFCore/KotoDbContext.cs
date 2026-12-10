@@ -17,12 +17,17 @@ namespace Koto.Infrastructure.EFCore;
 ///   <item>refuses a model in which <c>GetByIdAsync</c> would load an aggregate without its parts;</item>
 ///   <item>never drops domain events: a save clears them only after a publisher took them
 ///   (<see cref="EfCoreUnitOfWork{TContext}"/> through the outbox, the only road, ADR-030). Any other save with
-///   pending events throws instead of losing them.</item>
+///   pending events throws instead of losing them; inside a transaction the events may wait for Wolverine's commit
+///   (<c>AutoApplyTransactions()</c>), and a commit that would leave them unpublished throws (ADR-035).</item>
 /// </list>
 /// </summary>
 public abstract class KotoDbContext : DbContext
 {
     private bool _domainEventsTaken;
+
+    // Aggregates saved inside a transaction with their events still on them: Wolverine's commit takes the events
+    // (KotoDomainEventScraper) before it commits; DomainEventsCommitGuard refuses a commit that would leave them behind.
+    private List<IHasDomainEvents>? _awaitingCommit;
 
     /// <summary>Initializes a new <see cref="KotoDbContext"/>.</summary>
     protected KotoDbContext(DbContextOptions options) : base(options) { }
@@ -87,7 +92,8 @@ public abstract class KotoDbContext : DbContext
             .ToList();
         if (holders.Count > 0 && !_domainEventsTaken)
         {
-            // A Wolverine handler whose transaction Wolverine commits: Koto's scraper takes the events at that commit.
+            // A Wolverine handler whose transaction Wolverine commits: Koto's scraper takes the events at that commit,
+            // which the commit guard checks — an explicit transaction nobody scrapes refuses to commit instead.
             if (Database.CurrentTransaction is null || !KotoDomainEventScraper.IsRegistered(ApplicationServices()))
             {
                 var events = holders.SelectMany(h => h.DomainEvents).Select(e => e.GetType().Name).Distinct();
@@ -98,11 +104,45 @@ public abstract class KotoDbContext : DbContext
                     "the events itself and calls ClearDomainEvents() on each aggregate before saving.");
             }
 
+            (_awaitingCommit ??= []).AddRange(holders);
             holders = [];
         }
 
         AggregateVersions.Stamp(entries);
         return holders;
+    }
+
+    /// <summary>
+    /// Called just before the context's transaction commits: the events saved inside it must have been published by
+    /// now (Wolverine's commit runs the scraper first). An explicit transaction that nobody scrapes would commit the
+    /// rows and lose the events, so the commit is refused.
+    /// </summary>
+    internal void EnsureNoDomainEventIsLeftBehind()
+    {
+        var awaiting = _awaitingCommit;
+        _awaitingCommit = null;
+        // Aggregates the context no longer tracks belong to a transaction that ended without a commit.
+        var left = awaiting?.Where(h => Entry(h).State != EntityState.Detached)
+            .SelectMany(h => h.DomainEvents).Select(e => e.GetType().Name).Distinct().ToList();
+        if (left is { Count: > 0 })
+        {
+            throw new InvalidOperationException(
+                $"Koto: this transaction would commit aggregates whose domain events ({string.Join(", ", left)}) nobody " +
+                "published, and they would be lost. An explicit transaction around SaveChanges does not publish domain " +
+                "events: commit through IUnitOfWork.CommitAsync() (the command pipeline does it for you, inside its own " +
+                "transaction, raw SQL of the handler included), or let a Wolverine handler's transaction commit them.");
+        }
+    }
+
+    /// <summary>The context's transaction rolled back: the events saved inside it are still on their aggregates.</summary>
+    internal void ForgetDomainEventsAwaitingCommit() => _awaitingCommit = null;
+
+    /// <inheritdoc/>
+    protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+    {
+        ArgumentNullException.ThrowIfNull(optionsBuilder);
+        base.OnConfiguring(optionsBuilder);
+        optionsBuilder.AddInterceptors(DomainEventsCommitGuard.Instance);
     }
 
     private IServiceProvider? ApplicationServices() =>

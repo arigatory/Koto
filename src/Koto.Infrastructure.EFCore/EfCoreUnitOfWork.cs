@@ -2,8 +2,9 @@ using Koto.Application;
 using Koto.Domain;
 using System.Data;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
+using Microsoft.EntityFrameworkCore.Storage;
 using Wolverine.EntityFrameworkCore;
+using Wolverine.Runtime;
 
 namespace Koto.Infrastructure.EFCore;
 
@@ -29,11 +30,18 @@ namespace Koto.Infrastructure.EFCore;
 /// <see cref="IDbContextOutbox"/> is registered, <see cref="CommitAsync"/> throws instead of losing them silently.
 /// </para>
 /// <para>
-/// No database transaction is held while the handler runs (ADR-029): <see cref="BeginTransactionAsync"/> opens the
-/// unit of work, not a connection, and <see cref="CommitAsync"/> writes everything in one short transaction (the
-/// optimistic concurrency token of each aggregate guards what the handler read). A lost race surfaces as
-/// <see cref="DBConcurrencyException"/>, which <c>TransactionBehavior</c> turns into a repeat of the command.
-/// <see cref="RollbackAsync"/> forgets every change the handler made.
+/// The unit of work is a database transaction (ADR-035): <see cref="BeginTransactionAsync"/> opens it and it is held
+/// while the handler runs, so the handler's reads and its own SQL (<c>ExecuteSqlAsync</c>, <c>ExecuteUpdateAsync</c>)
+/// belong to the command. <see cref="CommitAsync"/> saves the changes and the outbox envelopes in it and commits;
+/// <see cref="RollbackAsync"/> rolls it back and forgets everything the attempt left in memory: tracked changes,
+/// queued integration events and the outbox envelopes (each commit takes a fresh outbox, so a failed one leaves
+/// nothing for the next commit of the scope). A lost race surfaces as <see cref="DBConcurrencyException"/>, which
+/// <c>TransactionBehavior</c> turns into a repeat of the command in the same scope.
+/// </para>
+/// <para>
+/// When the context already runs in a transaction somebody else opened (a Wolverine handler under
+/// <c>AutoApplyTransactions()</c>), <see cref="HasActiveTransaction"/> is <c>true</c>: a command dispatched there
+/// joins that transaction, and its owner commits.
 /// </para>
 /// </summary>
 /// <typeparam name="TContext">The service's <see cref="KotoDbContext"/>.</typeparam>
@@ -41,27 +49,30 @@ public class EfCoreUnitOfWork<TContext> : IUnitOfWork, IIntegrationEventOutbox
     where TContext : KotoDbContext
 {
     private readonly TContext _context;
-    private readonly IDbContextOutbox? _outbox;
-    private bool _open;
+    private readonly IWolverineRuntime? _wolverine;
+    private IDbContextTransaction? _transaction;
 
     /// <summary>Initializes the unit of work.</summary>
     /// <param name="context">The service's context.</param>
-    /// <param name="outboxes">The Wolverine outbox when one is registered; empty otherwise.</param>
+    /// <param name="outboxes">The Wolverine outbox when one is registered; empty otherwise. Each commit with events
+    /// writes them through a fresh outbox of the same Wolverine runtime.</param>
     public EfCoreUnitOfWork(TContext context, IEnumerable<IDbContextOutbox> outboxes)
     {
         ArgumentNullException.ThrowIfNull(outboxes);
         _context = context;
-        _outbox = outboxes.FirstOrDefault();
+        _wolverine = (outboxes.FirstOrDefault() as MessageBus)?.Runtime;
     }
 
     /// <inheritdoc/>
-    public bool HasActiveTransaction => _open;
+    public bool HasActiveTransaction => _transaction is not null || _context.Database.CurrentTransaction is not null;
 
     /// <inheritdoc/>
-    public Task BeginTransactionAsync(CancellationToken ct = default)
+    public async Task BeginTransactionAsync(CancellationToken ct = default)
     {
-        _open = true;
-        return Task.CompletedTask;
+        if (HasActiveTransaction)
+            throw new InvalidOperationException(
+                "The unit of work already runs in a transaction; a nested command joins it instead of beginning another.");
+        _transaction = await _context.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
     }
 
     // An event nobody in the service reacts to is not published (ADR-030); the type check is cached.
@@ -85,16 +96,21 @@ public class EfCoreUnitOfWork<TContext> : IUnitOfWork, IIntegrationEventOutbox
         {
             await SaveAsync(ct).ConfigureAwait(false);
         }
-        catch (Exception failure) when (FindConflict(failure) is { } conflict)
+        catch (Exception failure)
         {
-            var aggregates = conflict.Entries.Select(e => e.Metadata.DisplayName()).Distinct();
-            throw new DBConcurrencyException(
-                $"Another request changed {string.Join(", ", aggregates)} at the same time; the changes were not saved.", conflict);
+            // The transaction is over either way; RollbackAsync forgets what the attempt left in memory.
+            await EndTransactionAsync().ConfigureAwait(false);
+            if (FindConflict(failure) is { } conflict)
+            {
+                var aggregates = conflict.Entries.Select(e => e.Metadata.DisplayName()).Distinct();
+                throw new DBConcurrencyException(
+                    $"Another request changed {string.Join(", ", aggregates)} at the same time; the changes were not saved.", conflict);
+            }
+
+            throw;
         }
-        finally
-        {
-            _open = false;
-        }
+
+        await EndTransactionAsync().ConfigureAwait(false);
     }
 
     private static DbUpdateConcurrencyException? FindConflict(Exception? exception)
@@ -116,22 +132,36 @@ public class EfCoreUnitOfWork<TContext> : IUnitOfWork, IIntegrationEventOutbox
             .Where(e => !NotPublished(e.GetType()))
             .ToList();
 
-        if (domainEvents.Count == 0 && _context.PendingIntegrationEvents.Count == 0)
+        var hasEvents = domainEvents.Count > 0 || _context.PendingIntegrationEvents.Count > 0;
+        if (hasEvents && _wolverine is null)
         {
-            // Whatever events remain are [NotPublished]: nobody reacts to them, so the save may clear them.
-            _context.DomainEventsTaken();
-            await _context.SaveChangesAsync(ct).ConfigureAwait(false);
-            return;
-        }
-
-        var outbox = _outbox
-            ?? throw new InvalidOperationException(
+            throw new InvalidOperationException(
                 $"{domainEvents.Count + _context.PendingIntegrationEvents.Count} event(s) " +
                 $"({string.Join(", ", domainEvents.Cast<object>().Concat(_context.PendingIntegrationEvents).Select(e => e.GetType().Name).Distinct())}) " +
                 "are waiting for this commit, but no Wolverine outbox (IDbContextOutbox) is registered, so they would be lost. " +
                 "Configure Wolverine with the EF Core outbox (UseWolverine + UseKotoDurableOutbox / AddKotoEFCore) " +
                 "or register your own IUnitOfWork that dispatches domain events.");
+        }
 
+        // A commit without BeginTransactionAsync (a Wolverine handler that commits itself) still runs in a transaction
+        // of its own, so a failure leaves nothing open behind it. A transaction somebody else opened is theirs.
+        if (!HasActiveTransaction && (hasEvents || _context.ChangeTracker.HasChanges()))
+            _transaction = await _context.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+
+        if (!hasEvents)
+        {
+            // Whatever events remain are [NotPublished]: nobody reacts to them, so the save may clear them.
+            _context.DomainEventsTaken();
+            await _context.SaveChangesAsync(ct).ConfigureAwait(false);
+            if (_transaction is not null)
+                await _transaction.CommitAsync(ct).ConfigureAwait(false);
+            return;
+        }
+
+        // A fresh outbox for every commit: the envelopes of a commit that failed die with it, and a second commit in
+        // the same scope is flushed like the first (a Wolverine message context flushes once).
+        // No scrapers: the unit of work hands the events over itself.
+        var outbox = new DbContextOutbox(_wolverine!, []);
         outbox.Enroll(_context);
         foreach (var domainEvent in domainEvents)
             await outbox.PublishAsync(domainEvent).ConfigureAwait(false);
@@ -139,19 +169,32 @@ public class EfCoreUnitOfWork<TContext> : IUnitOfWork, IIntegrationEventOutbox
             await outbox.PublishAsync(integrationEvent).ConfigureAwait(false);
         _context.PendingIntegrationEvents.Clear();
 
-        // Message envelopes and entity changes are saved in one transaction, then the messages are sent.
+        // Message envelopes and entity changes are saved in the unit of work's transaction, it is committed, then
+        // the messages are sent.
         _context.DomainEventsTaken();
         await outbox.SaveChangesAndFlushMessagesAsync(ct).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
-    public Task RollbackAsync(CancellationToken ct = default)
+    public async Task RollbackAsync(CancellationToken ct = default)
     {
-        // Nothing reached the database: forgetting the tracked changes and the queued integration events is the
-        // rollback. Without it a later commit in the same scope would save what the failed command left behind.
+        // The database forgets what the attempt wrote (raw SQL included); the scope forgets the tracked changes and
+        // the events that waited for the commit. A later commit — the repeat of the command or the next command of
+        // the scope — starts clean.
         _context.PendingIntegrationEvents.Clear();
         _context.ChangeTracker.Clear();
-        _open = false;
-        return Task.CompletedTask;
+        _context.ForgetDomainEventsAwaitingCommit();
+        await EndTransactionAsync().ConfigureAwait(false);
+    }
+
+    private async Task EndTransactionAsync()
+    {
+        if (_transaction is null)
+            return;
+        var transaction = _transaction;
+        _transaction = null;
+        // Disposing rolls back what was not committed (a broken connection has nothing left to roll back) and does not
+        // throw over a transaction that already completed, so the failure that ended the attempt is what the caller sees.
+        await transaction.DisposeAsync().ConfigureAwait(false);
     }
 }
