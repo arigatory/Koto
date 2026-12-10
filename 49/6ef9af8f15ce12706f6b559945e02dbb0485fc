@@ -1,0 +1,19 @@
+src/Koto.Messaging.Wolverine/Consuming/IntegrationEventConsumerBase.cs
+  s_9ae39fcc5ce5a9::t_853cfb34b6ac71 37-38,57,115-121
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "496ef9af8f15ce12706f6b559945e02dbb0485fc",
+  "prompts": {},
+  "sessions": {
+    "s_9ae39fcc5ce5a9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fd2e0362-378e-4f8d-a0ea-48b287c29fc4",
+        "model": "unknown"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
