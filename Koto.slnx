@@ -33,6 +33,8 @@
     <Project Path="tests/Fixtures/Points/Points.csproj" />
     <Project Path="tests/Fixtures/PureDomain/PureDomain.csproj" />
     <Project Path="tests/Fixtures/EventRules/EventRules.csproj" />
+    <Project Path="tests/Fixtures/EventRules.Domain/EventRules.Domain.csproj" />
+    <Project Path="tests/Fixtures/EventRules.Neighbour/EventRules.Neighbour.csproj" />
     <Project Path="tests/Fixtures/StartupApp/StartupApp.csproj" />
     <Project Path="tests/Fixtures/Parcels/Parcels.csproj" />
     <Project Path="tests/Fixtures/Wallets/Wallets.csproj" />

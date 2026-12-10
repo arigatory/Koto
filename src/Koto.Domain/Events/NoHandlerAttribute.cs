@@ -8,6 +8,12 @@ namespace Koto.Domain;
 /// [NoHandler] // recorded on the aggregate; no reaction in this service yet
 /// public sealed record AccountFrozen(AccountId AccountId) : DomainEvent;
 /// </code>
+/// The mark is inherited: an aggregate whose events record its state (event sourcing) has one base type of events
+/// marked once; an event of it that gains a handler derives from <c>DomainEvent</c> directly.
+/// <code>
+/// [NoHandler] public abstract record LedgerEvent : DomainEvent;
+/// public sealed record LedgerOpened(LedgerId Ledger) : LedgerEvent;
+/// </code>
 /// </summary>
-[AttributeUsage(AttributeTargets.Class, Inherited = false)]
+[AttributeUsage(AttributeTargets.Class, Inherited = true)]
 public sealed class NoHandlerAttribute : Attribute;

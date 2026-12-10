@@ -146,6 +146,7 @@ public sealed class MartenWithWolverineTests : IAsyncLifetime
     {
         var connection = _postgres.GetConnectionString();
         return Host.CreateDefaultBuilder()
+            .UseEnvironment(Environments.Development) // a test host owns its schema, as WebApplicationFactory does
             .UseWolverine(opts =>
             {
                 opts.UseKotoInProcessMessaging(typeof(DepositRequestedConsumer).Assembly);
@@ -206,7 +207,8 @@ public sealed class MartenWithWolverineTests : IAsyncLifetime
     private async Task<DepositRequested> RequestDepositAsync(AccountId account, int coins)
     {
         var requested = new DepositRequested { AccountId = account.Value, Coins = coins, OccurredAt = DateTimeOffset.UnixEpoch };
-        await _host.Services.GetRequiredService<IMessageBus>().PublishAsync(requested);
+        await using (var scope = _host.Services.CreateAsyncScope())
+            await scope.ServiceProvider.GetRequiredService<IMessageBus>().PublishAsync(requested);
         return requested;
     }
 
@@ -257,7 +259,8 @@ public sealed class MartenWithWolverineTests : IAsyncLifetime
 
         var requested = await RequestDepositAsync(account, 10);
         await SettleAsync(account, 10);
-        await _host.Services.GetRequiredService<IMessageBus>().PublishAsync(requested);
+        await using (var scope = _host.Services.CreateAsyncScope())
+            await scope.ServiceProvider.GetRequiredService<IMessageBus>().PublishAsync(requested);
         await Task.Delay(TimeSpan.FromSeconds(2));
 
         (await BalanceAsync(account)).Should().Be(10);

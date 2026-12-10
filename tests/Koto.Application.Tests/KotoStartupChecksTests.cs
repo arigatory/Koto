@@ -281,6 +281,13 @@ public class KotoStartupChecksTests
             .And.Contain("[NoHandler]");
         thrown.Should().Contain("domain event EventRules.ParcelWeighed is marked [NoHandler] but has a handler");
         thrown.Should().NotContain("EventRules.ParcelShipped has no handler").And.NotContain("ParcelLabelled");
+        // Owner's decisions 1 and 2 of round 3: the mark is inherited; the domain is what the handlers mention.
+        thrown.Should().NotContain("LedgerOpened", "it inherits [NoHandler] from its base type");
+        thrown.Should().Contain("domain event EventRules.LedgerClosed inherits [NoHandler] from EventRules.LedgerEvent but has a handler")
+            .And.Contain("derive it from DomainEvent");
+        thrown.Should().Contain("domain event EventRules.Domain.ShelfEmptied has no handler",
+            "a handler works with Shelf, so its assembly is a domain of the service");
+        thrown.Should().NotContain("RackMoved", "a type of another context that no handler or repository mentions is not checked");
     }
 
     [Fact]

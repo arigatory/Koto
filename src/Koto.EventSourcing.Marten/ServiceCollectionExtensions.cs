@@ -4,6 +4,7 @@ using Koto.Application;
 using Marten;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Wolverine;
 using Wolverine.Marten;
 
@@ -21,9 +22,13 @@ public static class ServiceCollectionExtensions
     /// </summary>
     /// <remarks>
     /// <para>
-    /// The schema is created and updated on start, never dropped (<see cref="AutoCreate.CreateOrUpdate"/>). A service
-    /// whose schema is migrated by a deployment step sets <c>opts.AutoCreateSchemaObjects = AutoCreate.None</c> in
-    /// <paramref name="configure"/>.
+    /// The schema (ADR-030 §7): in the <c>Development</c> environment, and without a host environment (a console, a
+    /// test without a host), Marten creates and updates it on first use (<see cref="AutoCreate.CreateOrUpdate"/>).
+    /// Anywhere else it does not touch it (<see cref="AutoCreate.None"/>) and the host checks at start that the
+    /// database matches the configuration (<c>AssertDatabaseMatchesConfigurationOnStartup</c>): a service whose
+    /// migration did not run stops at start with the list of differences, not at its first request. An application that
+    /// owns its schema adds one line: <c>services.AddKotoMarten(…).ApplyAllDatabaseChangesOnStartup();</c>. Wolverine's
+    /// envelope tables are not the application's: Wolverine creates and updates them in every environment.
     /// </para>
     /// <para>
     /// With async projections and more than one replica pass <see cref="DaemonMode.HotCold"/>: one node runs the
@@ -34,13 +39,17 @@ public static class ServiceCollectionExtensions
     /// <param name="connectionString">PostgreSQL connection string.</param>
     /// <param name="configure">Optional additional Marten configuration.</param>
     /// <param name="asyncDaemon">Mode of the async projection daemon (null — do not start it).</param>
-    public static IServiceCollection AddKotoMarten(
+    /// <returns>Marten's configuration, for one more line such as <c>.ApplyAllDatabaseChangesOnStartup()</c>.</returns>
+    public static MartenServiceCollectionExtensions.MartenConfigurationExpression AddKotoMarten(
         this IServiceCollection services,
         string connectionString,
         Action<StoreOptions>? configure = null,
         DaemonMode? asyncDaemon = null)
     {
-        AddMarten(services, connectionString, configure, asyncDaemon).IntegrateWithWolverine();
+        var marten = AddMarten(services, connectionString, configure, asyncDaemon);
+        // Wolverine's envelope tables are Koto's infrastructure, like koto.consumed_messages: Wolverine keeps them
+        // itself in every environment. The application's schema follows the environment (see remarks).
+        marten.IntegrateWithWolverine(wolverine => wolverine.AutoCreate = AutoCreate.CreateOrUpdate);
 
         // Marten registers its sessions with factories, which Wolverine 6 refuses to build in generated handler
         // code. Resolving them from the handler's scope also gives the repository and the unit of work one
@@ -53,7 +62,7 @@ public static class ServiceCollectionExtensions
             opts.CodeGeneration.AlwaysUseServiceLocationFor<IQuerySession>();
         });
 
-        return services;
+        return marten;
     }
 
     /// <summary>
@@ -65,15 +74,13 @@ public static class ServiceCollectionExtensions
     /// <param name="connectionString">PostgreSQL connection string.</param>
     /// <param name="configure">Optional additional Marten configuration.</param>
     /// <param name="asyncDaemon">Mode of the async projection daemon (null — do not start it).</param>
-    public static IServiceCollection AddKotoMartenWithoutOutbox(
+    /// <returns>Marten's configuration, for one more line such as <c>.ApplyAllDatabaseChangesOnStartup()</c>.</returns>
+    public static MartenServiceCollectionExtensions.MartenConfigurationExpression AddKotoMartenWithoutOutbox(
         this IServiceCollection services,
         string connectionString,
         Action<StoreOptions>? configure = null,
-        DaemonMode? asyncDaemon = null)
-    {
+        DaemonMode? asyncDaemon = null) =>
         AddMarten(services, connectionString, configure, asyncDaemon);
-        return services;
-    }
 
     private static MartenServiceCollectionExtensions.MartenConfigurationExpression AddMarten(
         IServiceCollection services,
@@ -83,11 +90,26 @@ public static class ServiceCollectionExtensions
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
 
+        // The host registers its environment before the services are configured.
+        var environment = services.LastOrDefault(d => d.ServiceType == typeof(IHostEnvironment))?.ImplementationInstance
+            as IHostEnvironment;
+        var ownsTheSchema = environment is null || environment.IsDevelopment();
+
         var marten = services.AddMarten(opts =>
         {
             opts.Connection(connectionString);
-            opts.AutoCreateSchemaObjects = AutoCreate.CreateOrUpdate;
+            opts.AutoCreateSchemaObjects = ownsTheSchema ? AutoCreate.CreateOrUpdate : AutoCreate.None;
             configure?.Invoke(opts);
+        });
+        if (!ownsTheSchema)
+            marten.AssertDatabaseMatchesConfigurationOnStartup();
+
+        // Marten learns event types on the first append, too late for the schema check and for applying the schema on
+        // start: the events of the domain's event-sourced aggregates are registered up front.
+        services.ConfigureMarten((provider, opts) =>
+        {
+            if (provider.GetService<KotoApplicationAssemblies>() is { } application)
+                opts.Events.AddEventTypes(EventTypes(application.DomainAssemblies));
         });
 
         // Async projections (ProjectionLifecycle.Async) require a running daemon.
@@ -103,4 +125,14 @@ public static class ServiceCollectionExtensions
         services.TryAddScoped<IUnitOfWork, MartenUnitOfWork>();
         return marten;
     }
+
+    private static IEnumerable<Type> EventTypes(IEnumerable<System.Reflection.Assembly> domain) =>
+        domain
+            .Where(assembly => AssemblyScanning.GetLoadableTypes(assembly).Any(IsEventSourced))
+            .SelectMany(AssemblyScanning.GetLoadableTypes)
+            .Where(t => t is { IsAbstract: false, IsInterface: false, IsGenericTypeDefinition: false }
+                        && typeof(Koto.Domain.IDomainEvent).IsAssignableFrom(t));
+
+    private static bool IsEventSourced(Type type) =>
+        !type.IsAbstract && typeof(Koto.Domain.IEventSourcedAggregate).IsAssignableFrom(type);
 }

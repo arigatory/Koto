@@ -1,0 +1,97 @@
+using AwesomeAssertions;
+using Koto.Application;
+using Koto.Messaging.Wolverine;
+using Koto.Messaging.Wolverine.Postgres;
+using Wolverine;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Npgsql;
+using Testcontainers.PostgreSql;
+
+namespace Koto.EventSourcing.Marten.Tests;
+
+/// <summary>
+/// Owner's decision 4 of round 3 (review3-runtime I13): outside Development Marten does not change the schema; a
+/// service whose database was not migrated stops at start, not at its first request. An application that owns its
+/// schema says so with one line: <c>AddKotoMarten(…).ApplyAllDatabaseChangesOnStartup()</c>.
+/// </summary>
+public sealed class SchemaOnStartupTests : IAsyncLifetime
+{
+    private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:17-alpine").Build();
+
+    public Task InitializeAsync() => _postgres.StartAsync();
+
+    public Task DisposeAsync() => _postgres.DisposeAsync().AsTask();
+
+    private async Task<string> FreshDatabaseAsync()
+    {
+        var name = "schema_" + Guid.NewGuid().ToString("N")[..8];
+        await using var connection = new NpgsqlConnection(_postgres.GetConnectionString());
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand($"CREATE DATABASE {name}", connection);
+        await command.ExecuteNonQueryAsync();
+        return new NpgsqlConnectionStringBuilder(_postgres.GetConnectionString()) { Database = name }.ConnectionString;
+    }
+
+    // The Marten service of MartenWithWolverineTests: Wolverine over Marten, consumers, the application's handlers.
+    private static Task<IHost> StartAsync(string environment, string connectionString, bool applyChanges = false) =>
+        Host.CreateDefaultBuilder()
+            .UseEnvironment(environment)
+            .ConfigureServices(services =>
+            {
+                var marten = services.AddKotoMarten(connectionString);
+                if (applyChanges)
+                    marten.ApplyAllDatabaseChangesOnStartup();
+                services.AddKotoWolverine();
+                services.AddPostgresProcessedMessageStore(connectionString);
+                // The handlers name the event-sourced aggregates whose events Marten registers up front.
+                services.AddKotoApplication(o => o.AddTransactionBehavior(), typeof(DepositRequestedConsumer).Assembly);
+            })
+            .UseWolverine(opts => opts.UseKotoInProcessMessaging(typeof(DepositRequestedConsumer).Assembly))
+            .StartAsync();
+
+    private static async Task OpenAccountAsync(IHost host)
+    {
+        await using var scope = host.Services.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<IEventSourcedRepository<Account, AccountId>>().Append(Account.Open());
+        await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().CommitAsync();
+    }
+
+    [Fact]
+    public async Task Outside_development_a_database_without_the_schema_stops_the_start()
+    {
+        var connectionString = await FreshDatabaseAsync();
+
+        var start = () => StartAsync(Environments.Production, connectionString);
+
+        (await start.Should().ThrowAsync<Exception>("the schema is not there and nobody may create it"))
+            .Which.Message.Should().Contain("Schema Validation", "Marten names what is missing");
+    }
+
+    [Fact]
+    public async Task An_application_that_owns_its_schema_applies_it_on_start_with_one_line()
+    {
+        var connectionString = await FreshDatabaseAsync();
+
+        using (var host = await StartAsync(Environments.Production, connectionString, applyChanges: true))
+        {
+            await OpenAccountAsync(host);
+            await host.StopAsync();
+        }
+
+        // Migrated once, the database matches: the next start needs nothing.
+        using var again = await StartAsync(Environments.Production, connectionString);
+        await OpenAccountAsync(again);
+        await again.StopAsync();
+    }
+
+    [Fact]
+    public async Task In_development_the_schema_is_created_on_first_use()
+    {
+        var connectionString = await FreshDatabaseAsync();
+
+        using var host = await StartAsync(Environments.Development, connectionString);
+        await OpenAccountAsync(host);
+        await host.StopAsync();
+    }
+}
