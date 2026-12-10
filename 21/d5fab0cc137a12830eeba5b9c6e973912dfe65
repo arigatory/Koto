@@ -1,0 +1,45 @@
+src/Koto.Api.AspNetCore/KotoExceptionResponse.cs
+  s_5805063040dce2::t_fa6d62c5e62883 97
+samples/Shop/Shop.Application/Orders/FindOrders.cs
+  s_5805063040dce2::t_fa6d62c5e62883 15-16
+src/Koto.Api.FastEndpoints/ServiceCollectionExtensions.cs
+  s_5805063040dce2::t_fa6d62c5e62883 44
+src/Koto.Infrastructure.Http/ServiceHttpClient.cs
+  s_5805063040dce2::t_fa6d62c5e62883 19-29,43-44,61,102,170-171
+  s_5805063040dce2::t_d22632f2d79d29 172
+tests/Koto.Api.AspNetCore.Tests/ExceptionResponseTests.cs
+  s_5805063040dce2::t_089ac3fa0aaa23 57
+src/Koto.Api.AspNetCore/ServiceCollectionExtensions.cs
+  s_5805063040dce2::t_fa6d62c5e62883 17
+tests/Koto.Infrastructure.Http.Tests/KotoServerAnswersTests.cs
+  s_5805063040dce2::t_089ac3fa0aaa23 50
+  s_5805063040dce2::t_7156e8bb1f3dc5 59,100-102,104,108-110,112-126
+adr/ADR-041-http-success-without-envelope.md
+  s_5805063040dce2::t_50cd43ebb38aae 101-102,123-124,154,222-227
+tests/Koto.Api.AspNetCore.Tests/HttpAnswersTests.cs
+  s_5805063040dce2::t_089ac3fa0aaa23 34,51
+docs/review-fixes/r3-api-answers.md
+  s_5805063040dce2::t_7a465a48795723 318
+  s_5805063040dce2::t_3fc066785fa88e 265-317,319-329
+tests/Koto.Api.AspNetCore.Tests/StrictBindingTests.cs
+  s_5805063040dce2::t_089ac3fa0aaa23 73
+tests/Koto.Infrastructure.Http.Tests/ServiceHttpClientTests.cs
+  s_5805063040dce2::t_130cc8c1df7404 223
+  s_5805063040dce2::t_7156e8bb1f3dc5 215-222,224-231
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "21d5fab0cc137a12830eeba5b9c6e973912dfe65",
+  "prompts": {},
+  "sessions": {
+    "s_5805063040dce2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "53946992-7654-45c6-860e-393cde79ee37",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
