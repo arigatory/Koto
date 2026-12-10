@@ -10,7 +10,15 @@ public sealed record OrderDto(
     Guid CustomerId,
     IReadOnlyList<OrderLineDto> Lines,
     DateTimeOffset PlacedAt,
-    bool IsCancelled);
+    bool IsCancelled)
+{
+    public static OrderDto From(Order order) => new(
+        order.Id.Value,
+        order.CustomerId.Value,
+        [.. order.Lines.Select(line => new OrderLineDto(line.Product, line.Quantity))],
+        order.PlacedAt,
+        order.IsCancelled);
+}
 
 public sealed record OrderLineDto(string Product, int Quantity);
 
@@ -21,11 +29,6 @@ public sealed class GetOrderHandler(IOrderRepository orders) : IQueryHandler<Get
         var order = await orders.GetByIdAsync(new OrderId(query.OrderId), ct);
         if (order is null) return new OrderNotFound(query.OrderId);
 
-        return new OrderDto(
-            order.Id.Value,
-            order.CustomerId.Value,
-            [.. order.Lines.Select(line => new OrderLineDto(line.Product, line.Quantity))],
-            order.PlacedAt,
-            order.IsCancelled);
+        return OrderDto.From(order);
     }
 }

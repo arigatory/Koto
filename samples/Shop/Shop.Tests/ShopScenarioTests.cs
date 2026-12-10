@@ -94,21 +94,50 @@ public class ShopScenarioTests
         await _shop.Succeeds(new PlaceOrderCommand(ann, [new("Black tea", 1)]));
     }
 
-    private sealed class Orders(InMemoryUnitOfWork unitOfWork) : InMemoryRepository<Order, OrderId>(unitOfWork), IOrderRepository;
+    [Fact]
+    public async Task Orders_are_found_page_by_page_and_by_status()
+    {
+        var ann = await _shop.Succeeds(new RegisterCustomerCommand("ann@example.com"));
+        var first = await _shop.Succeeds(new PlaceOrderCommand(ann, [new("Green tea", 1)]));
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        var second = await _shop.Succeeds(new PlaceOrderCommand(ann, [new("Black tea", 1)]));
+        await _shop.Succeeds(new CancelOrderCommand(first, "Changed my mind"));
+
+        var newest = await _shop.Succeeds(new FindOrdersQuery(null, Page: 1, PageSize: 1));
+        var cancelled = await _shop.Succeeds(new FindOrdersQuery(OrderStatus.Cancelled, Page: 1, PageSize: 20));
+
+        newest.Items.Select(order => order.Id).Should().Equal(second);
+        newest.TotalCount.Should().Be(2);
+        newest.HasNextPage.Should().BeTrue();
+        cancelled.Items.Select(order => order.Id).Should().Equal(first);
+        await _shop.Fails(new FindOrdersQuery(null, Page: 0, PageSize: 20), "validation.greater-than-or-equal.failed");
+    }
+
+    private sealed class Orders(InMemoryUnitOfWork unitOfWork) : InMemoryRepository<Order, OrderId>(unitOfWork), IOrderRepository
+    {
+        public Task<PagedList<Order>> FindAsync(bool? cancelled, int page, int pageSize, CancellationToken ct = default)
+        {
+            var found = Where(order => cancelled is null || order.IsCancelled == cancelled).OrderByDescending(order => order.PlacedAt).ToList();
+            return Task.FromResult(new PagedList<Order>([.. found.Skip((page - 1) * pageSize).Take(pageSize)], page, pageSize, found.Count));
+        }
+    }
 
     private sealed class Customers(InMemoryUnitOfWork unitOfWork)
         : InMemoryRepository<Customer, CustomerId>(unitOfWork), ICustomerRepository
     {
         public Task<bool> IsRegisteredAsync(Email email, CancellationToken ct = default) =>
-            Task.FromResult(All.Any(customer => customer.Email == email));
-    }
-
-    private sealed class Clock(DateTimeOffset now) : TimeProvider
-    {
-        private DateTimeOffset _now = now;
-
-        public void Advance(TimeSpan by) => _now += by;
-
-        public override DateTimeOffset GetUtcNow() => _now;
+            Task.FromResult(Where(customer => customer.Email == email).Any());
     }
 }
+
+// The time a test sets: the handlers read it from TimeProvider, and a story moves it on.
+#region snippet:test-clock
+internal sealed class Clock(DateTimeOffset now) : TimeProvider
+{
+    private DateTimeOffset _now = now;
+
+    public void Advance(TimeSpan by) => _now += by;
+
+    public override DateTimeOffset GetUtcNow() => _now;
+}
+#endregion

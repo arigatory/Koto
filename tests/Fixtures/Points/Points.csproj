@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Test fixture: a command whose domain events are handled in its transaction (ADR-040), for the domain map. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\Koto.Domain\Koto.Domain.csproj" />
+    <ProjectReference Include="..\..\..\src\Koto.Application\Koto.Application.csproj" />
+  </ItemGroup>
+
+</Project>

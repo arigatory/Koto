@@ -130,4 +130,11 @@ internal sealed class InMemoryOrders(ShopStore store, ShopUnitOfWork unitOfWork)
     public void Add(Order order) => unitOfWork.OnCommit(order, () => store.Orders[order.Id] = order);
 
     public void Delete(Order order) => unitOfWork.OnCommit(order, () => store.Orders.TryRemove(order.Id, out _));
+
+    public Task<PagedList<Order>> FindAsync(bool? cancelled, int page, int pageSize, CancellationToken ct = default)
+    {
+        var found = store.Orders.Values.Where(order => cancelled is null || order.IsCancelled == cancelled)
+            .OrderByDescending(order => order.PlacedAt).ThenBy(order => order.Id.Value).ToList();
+        return Task.FromResult(new PagedList<Order>([.. found.Skip((page - 1) * pageSize).Take(pageSize)], page, pageSize, found.Count));
+    }
 }

@@ -23,5 +23,8 @@ public sealed class Orders
     public Task<Order?> FindAsync(Guid id, CancellationToken ct) =>
         Task.FromResult(_orders.GetValueOrDefault(id));
 
+    public Task<IReadOnlyList<Order>> FindAllAsync(Func<Order, bool> predicate, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<Order>>([.. _orders.Values.Where(predicate)]);
+
     public void Add(Order order) => _orders[order.Id] = order;
 }

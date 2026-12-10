@@ -118,6 +118,15 @@ Calls `Email.Create`, `Customer.Register`. Raises `CustomerRegisteredDomainEvent
 
 ## Queries
 
+### FindOrdersQuery
+
+`FindOrdersQuery(OrderStatus? Status, int Page, int PageSize)` → `PagedList<OrderDto>` — Finds orders page by page, the newest first; Status left out finds every order.
+
+| Answer | HTTP | Field | Error | From |
+|---|---|---|---|---|
+| `validation.…` | 400 | `page` | rule `GreaterThanOrEqualTo` | validator |
+| `validation.…` | 400 | `pageSize` | rule `InclusiveBetween` | validator |
+
 ### GetOrderQuery
 
 `GetOrderQuery(Guid OrderId)` → `OrderDto`

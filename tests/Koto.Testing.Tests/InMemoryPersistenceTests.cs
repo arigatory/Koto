@@ -68,7 +68,7 @@ public class InMemoryPersistenceTests
 
     private sealed class InMemoryCards(InMemoryUnitOfWork unitOfWork) : InMemoryRepository<Card, Guid>(unitOfWork), ICards
     {
-        public IReadOnlyList<Card> Blocked() => All.Where(card => card.Blocked).ToList();
+        public IReadOnlyList<Card> Blocked() => Where(card => card.Blocked).ToList();
     }
 
     [Fact]
@@ -121,7 +121,7 @@ public class InMemoryPersistenceTests
     }
 
     [Fact]
-    public async Task A_delete_lands_on_commit_and_extra_queries_read_All()
+    public async Task A_delete_lands_on_commit_and_extra_queries_see_it()
     {
         var unitOfWork = new InMemoryUnitOfWork();
         var cards = new InMemoryCards(unitOfWork);
@@ -137,6 +137,39 @@ public class InMemoryPersistenceTests
 
         cards.Blocked().Should().Equal(kept);
         (await cards.GetByIdAsync(removed.Id)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_query_copies_only_what_it_finds_and_works_on_the_copies()
+    {
+        // probe3-a Н2: `All` copied every stored aggregate into each unit of work — a query over a shelf of 1 000
+        // books cost 1.7 ms and 4 MB per command. A query copies only the aggregates it returns.
+        var store = new InMemoryStore();
+        var seed = new InMemoryUnitOfWork(store);
+        var seeding = new InMemoryCards(seed);
+        await seed.BeginTransactionAsync();
+        for (var i = 0; i < 1_000; i++) seeding.Add(Card.Issue());
+        var blocked = Card.Issue();
+        blocked.Block();
+        seeding.Add(blocked);
+        await seed.CommitAsync();
+
+        var unitOfWork = new InMemoryUnitOfWork(store);
+        var cards = new InMemoryCards(unitOfWork);
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var found = cards.Blocked();
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        found.Select(card => card.Id).Should().Equal(blocked.Id);
+        allocated.Should().BeLessThan(200_000, "a query copies what it returns, not the whole store");
+        found[0].Should().BeSameAs(await cards.GetByIdAsync(blocked.Id), "within one unit of work an aggregate is one instance");
+
+        found[0].Share("anna");
+        (await new InMemoryCards(new InMemoryUnitOfWork(store)).GetByIdAsync(blocked.Id))!.Holders.Should().BeEmpty();
+        var mine = Card.Issue();
+        mine.Block();
+        cards.Add(mine);
+        cards.Blocked().Should().HaveCount(2, "a query sees the unit of work's own changes");
     }
 
     [Fact]

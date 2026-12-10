@@ -17,8 +17,10 @@ builder.Services.AddKotoApplication(
 builder.Services.AddKotoValidation(typeof(PlaceOrderHandler).Assembly);
 #endregion
 
-// The sample's own storage in memory (Infrastructure/InMemoryStorage.cs). A real service calls
-// AddKotoEFCore<ShopDbContext>() instead, and registers its repositories the same way.
+// The sample's own storage in memory (Infrastructure/InMemoryStorage.cs), only to run the sample: a command works on
+// the stored aggregate itself. A real service calls AddKotoEFCore<ShopDbContext>() instead and registers its
+// repositories the same way; a prototype without a database takes AddKotoInMemoryPersistence() from Koto.Testing,
+// which behaves like a database (its own copy per unit of work, a rollback leaves nothing).
 builder.Services.AddSingleton<ShopStore>();
 builder.Services.AddScoped<ShopUnitOfWork>();
 builder.Services.AddScoped<IUnitOfWork>(services => services.GetRequiredService<ShopUnitOfWork>());

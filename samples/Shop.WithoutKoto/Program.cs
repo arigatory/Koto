@@ -27,6 +27,9 @@ app.MapPost("/orders/{orderId:guid}/cancel", async (Guid orderId, CancelOrderReq
     return Reply.Ok(http);
 });
 
+app.MapGet("/orders", async (string? status, int? page, int? pageSize, ShopService shop, HttpContext http, CancellationToken ct) =>
+    Reply.Ok(http, await shop.FindOrdersAsync(new FindOrdersRequest(status, page ?? 0, pageSize ?? 0), ct)));
+
 app.MapGet("/orders/{orderId:guid}", async (Guid orderId, ShopService shop, HttpContext http, CancellationToken ct) =>
     Reply.Ok(http, await shop.GetOrderAsync(orderId, ct)));
 #endregion
