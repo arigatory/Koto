@@ -1,0 +1,27 @@
+src/Koto.Testing/README.md
+  s_ea2e4a8f87cd2c::t_a81ac43c344bf6 220-234
+src/Koto.Testing/Koto.Testing.csproj
+  s_ea2e4a8f87cd2c::t_5eaf4312de2369 13
+samples/Shop/Shop.Tests/ShopScenarioTests.cs
+  s_ea2e4a8f87cd2c::t_a81ac43c344bf6 86,88-92,94,96,98
+src/Koto.Testing/build/Koto.Testing.props
+  s_ea2e4a8f87cd2c::t_5eaf4312de2369 1-7
+samples/Shop/Shop.Api/Program.cs
+  s_ea2e4a8f87cd2c::t_5c77a91fcb5993 20-23
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1afbc8258a7f24918d381615a00c65d179163246",
+  "prompts": {},
+  "sessions": {
+    "s_ea2e4a8f87cd2c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ec572925-7002-4b86-bb8b-d81595a5ead2",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
