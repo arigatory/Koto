@@ -50,7 +50,10 @@ public sealed class ParallelCopiesTests(PostgresContainerFixture fixture)
             Run(b.HandleAsync(@event, new Envelope(@event), CancellationToken.None)));
 
         consumed.Value.Should().Be(1);
-        outcomes.Should().ContainSingle(e => e is MessageInProgressException);
+        // The loser either meets the winner at work (MessageInProgressException, so Wolverine retries it) or, when it
+        // arrives after the winner finished, skips the event as done. Under load both happen; neither consumes twice.
+        outcomes.Should().OnlyContain(e => e == null || e is MessageInProgressException);
+        outcomes.Count(e => e is MessageInProgressException).Should().BeLessThanOrEqualTo(1);
 
         // Wolverine's retry of the losing copy finds the event done and skips it.
         await a.HandleAsync(@event, new Envelope(@event), CancellationToken.None);
