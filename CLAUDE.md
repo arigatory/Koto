@@ -1,7 +1,7 @@
 # Koto — .NET DDD/Microservices Library Suite
 
 Open-source набор NuGet-пакетов для DDD, CQRS, Event Sourcing и Kafka в .NET микросервисах.
-Референс-потребитель: **agent-server** (`/Users/ivan/source/sk-agent-demo/koto-agent/apps/agent-server`) — реальный wiring всех слоёв (Domain/Application/Validation/EFCore/FastEndpoints/Observability) через PackageReference.
+Референс-потребитель: **agent-server** (`/Users/ivan/source/koto/repos/sk-agent-demo/koto-agent/apps/agent-server`) — реальный wiring всех слоёв (Domain/Application/Validation/EFCore/FastEndpoints/Observability) через PackageReference.
 
 ## Текущий статус
 - Все **14 пакетов** опубликованы на nuget.org (профиль `arigatory`); стабильная `0.4.0`, актуальная
@@ -19,7 +19,7 @@ Open-source набор NuGet-пакетов для DDD, CQRS, Event Sourcing и 
 - Breaking changes: руководство для потребителей `docs/migrations/<from>-to-<to>.md` (англ., код до/после), на него ссылаются
   README затронутых пакетов («Upgrading from …») и `PackageReleaseNotes` в `src/Directory.Build.props`; `PLAN.md` — русская история релизов.
 - Шаблоны (`Koto.Templates`, Phase 5) — НЕ начаты; новые сервисы скаффолдятся вручную по `samples/Shop`.
-- Лендинг с документацией — отдельный репозиторий (`/Users/ivan/Learn/arch-learn/koto-web`), страницы пакетов там —
+- Лендинг с документацией — отдельный репозиторий (`/Users/ivan/source/koto/repos/koto-web`), страницы пакетов там —
   копии `src/*/README.md`.
 - Детальный индекс фаз: `PLAN.md`
 - Планы пакетов: `docs/packages/`
