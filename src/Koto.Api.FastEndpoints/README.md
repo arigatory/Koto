@@ -102,9 +102,8 @@ public sealed class ApproveSignalEndpoint : CommandEndpoint<ApproveSignalCommand
 
 An endpoint with at least one property that is not a route parameter (in every route of the endpoint) is
 unchanged: a `POST` still needs `Content-Type: application/json`.
-The content-type part is applied through `Config.Endpoints.Configurator`, which holds a single action: a host
-that assigns its own configurator replaces Koto's, so call `KotoFastEndpointsConfig.ApplyKotoDefaults(ep)`
-from it to keep both.
+A host that assigns `Config.Endpoints.Configurator` in `UseKotoFastEndpoints(c => …)` keeps this: its configurator
+runs after Koto's instead of replacing it.
 
 ## Server-derived fields (claims, route, tenant)
 
@@ -132,37 +131,39 @@ fields). `HandleAsync` is sealed on the mapped variants — you only implement `
 
 ## The type of a command is its rule of presence
 
-`UseKotoFastEndpoints()` binds strictly: a non-nullable property — `string Reason`, `int Quantity`, a list — must be
-in the body and must not be `null`; a nullable one (`string? Note`) may be absent. A request that leaves one out is
-answered with 400 before the command is dispatched:
+`UseKotoFastEndpoints()` binds strictly: a non-nullable property — `string Reason`, `int Quantity`, a list, an element
+of `List<string>`, a non-nullable `init` property — must be in the body and must not be `null`; a nullable one
+(`string? Note`, with or without `= null`) may be absent. A request that leaves one out is answered with 400 before
+the command is dispatched:
 
 ```json
 { "success": false, "result": null,
   "errors": [ { "code": "general.value.is-required", "message": "A value is required.", "field": "reason", "details": {} } ], … }
 ```
 
-Nested values are named by their path (`lines[1].sku`). Properties filled from the route
-(`POST /orders/{orderId}/cancel` with `record CancelOrderCommand(Guid OrderId, string Reason)`) and those with a
-FastEndpoints binding attribute (`[FromClaim]`, `[FromHeader]`, `[QueryParam]`, …) are not required in the body.
-So `MustBePresent()` is needed only for what the type cannot say. Responses are not affected. If the host replaces
-`Config.Endpoints.Configurator`, call `KotoFastEndpointsConfig.ApplyKotoDefaults(ep)` from it: it records the route
-parameters.
+Nested values are named by their path (`lines[1].sku`, `tags[1]`). A value the request carries in the route
+(`POST /orders/{orderId}/cancel` with `record CancelOrderCommand(Guid OrderId, string Reason)`) or in the query string
+(`POST /search?dryRun=true` with `record SearchCommand(string Text, bool DryRun)`), and a property with a
+FastEndpoints binding attribute (`[FromClaim]`, `[FromHeader]`, `[QueryParam]`, …), is not required in the body —
+FastEndpoints fills it after the body. So `MustBePresent()` is needed only for what the type cannot say. Responses are
+not affected. The full table of what the type says is in Koto.Api.AspNetCore's README.
 
 ## Binding and validator failures
 
 FastEndpoints' own failures (JSON binding, `Validator<TRequest>` rules) are sent through the same
 envelope with status 400: a failure carrying a Koto `Error` in `CustomState` (`MustBeValueObject`)
-keeps its code, any other rule gets a code of its own — `validation.not-empty.failed`, a value of the wrong type
-`validation.binding.failed` — with `details.rule`. The `field` is camelCased per path segment (`items[0].name`),
-matching the JSON property names.
+keeps its code, any other rule gets a code of its own — `validation.not-empty.failed` — with `details.rule`. A body
+that cannot be read answers as in Minimal APIs and MVC: a value of the wrong type is `general.request.malformed` bound
+to its field, a document that is not JSON is `general.request.malformed` without a field. The `field` is camelCased
+per path segment (`items[0].name`), matching the JSON property names.
 
 ## Vertical slices: `ICommand` is Koto's
 
-FastEndpoints has its own `ICommand` and `ICommandHandler` (its command bus), so a file that imports both
-`FastEndpoints` and `Koto.Application` does not compile (`CS0104: 'ICommand' is an ambiguous reference`). A slice —
-command, validator, handler and endpoint in one file — needs nothing from the `FastEndpoints` namespace: the endpoint
-base classes live in `Koto.Api.FastEndpoints.Endpoints`, and `Configure()` calls their own methods. Import Koto's
-namespaces only, and reach a FastEndpoints type through an alias:
+FastEndpoints has its own `ICommand`, `ICommand<TResult>` and `ICommandHandler<…>` (its command bus), so a file that
+imports both `FastEndpoints` and `Koto.Application` at the same level does not compile (`CS0104: 'ICommand' is an
+ambiguous reference`). A slice — command, validator, handler and endpoint in one file — needs nothing from the
+`FastEndpoints` namespace: the endpoint base classes live in `Koto.Api.FastEndpoints.Endpoints`, and `Configure()`
+calls their own methods. Import Koto's namespaces only, and reach a FastEndpoints type through an alias:
 
 ```csharp
 using Koto.Api.FastEndpoints.Endpoints;
@@ -174,6 +175,16 @@ public sealed class ArchiveNoteEndpoint : CommandEndpoint<ArchiveNoteCommand>
 {
     public override void Configure() { Post("/notes/{noteId}/archive"); AllowAnonymous(); }
 }
+```
+
+A file that needs `using FastEndpoints;` all the same (a project imports it globally) puts Koto's namespace **after**
+the file-scoped namespace: imports inside a namespace win over those of the file, so `ICommand` and
+`ICommandHandler<T>` are Koto's there.
+
+```csharp
+using FastEndpoints;
+namespace Shop.Orders;
+using Koto.Application;              // inside the namespace: wins over FastEndpoints.ICommand
 ```
 
 `Program.cs` keeps `using FastEndpoints;` for `AddFastEndpoints()`; it declares no commands.
@@ -193,12 +204,21 @@ once as an error, details never sent. Two kinds are not faults of the server: a 
 Debug, and an exception mapped with `Map<TException>(e => new SomeError(…))` is answered with that error and the
 status of its code, logged at Information.
 
+## Upgrading from 0.5.0-preview.10
+
+- `string? Note` without `= null` may be absent; `null` elements of `List<string>` and a non-nullable `init` property
+  left `null` are refused (see Koto.Api.AspNetCore).
+- A value from the query string is not required in the body.
+- A value of the wrong type is `general.request.malformed` with `field` (it was `validation.binding.failed`); a document
+  that is not JSON is `general.request.malformed` without a field.
+- `KotoFastEndpointsConfig.ApplyKotoDefaults` is gone: a configurator assigned in `UseKotoFastEndpoints(c => …)` /
+  `MapKotoFastEndpoints(c => …)` runs after Koto's own. Delete the call.
+
 ## Upgrading from 0.5.0-preview.9
 
 - Strict binding (see Koto.Api.AspNetCore): optional request properties become nullable.
 - `GlobalExceptionHandler` and `Koto.Api.FastEndpoints.Middleware.CorrelationContext` / `ICorrelationIdAccessor` are
   gone: `UseKotoApi()` answers exceptions, correlation is `Koto.Application.CorrelationContext.Current`.
-- A host that replaces `Config.Endpoints.Configurator` calls `KotoFastEndpointsConfig.ApplyKotoDefaults(ep)`.
 
 Guide with before/after code: [From 0.5.0-preview.9 to preview.10](https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md#from-050-preview9-to-preview10).
 

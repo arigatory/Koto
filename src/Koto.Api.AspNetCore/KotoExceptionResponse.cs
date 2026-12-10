@@ -18,9 +18,9 @@ namespace Koto.Api.AspNetCore;
 /// is cancelled) — status 499, no body, not logged as an error;</item>
 /// <item>an exception mapped with <see cref="KotoApiOptions.Map{TException}"/> — its catalog error with the status
 /// the classifier gives the error's code;</item>
-/// <item>a request body that failed strict binding (<see cref="KotoJson"/>) — 400 with
-/// <c>general.value.is-required</c> per field; any other unreadable request (<see cref="BadHttpRequestException"/>)
-/// — its status with <see cref="RequestIsMalformed"/>.</item>
+/// <item>a request body that could not be bound — 400 with what <see cref="KotoJson.ErrorsFor(JsonException)"/> says
+/// (<c>general.value.is-required</c> per field, <see cref="RequestIsMalformed"/>); any other unreadable request
+/// (<see cref="BadHttpRequestException"/>) — its status with <see cref="RequestIsMalformed"/>.</item>
 /// </list>
 /// </summary>
 public static class KotoExceptionResponse
@@ -48,11 +48,11 @@ public static class KotoExceptionResponse
         var options = httpContext.GetKotoApiOptions();
         IReadOnlyList<EnrichedError> errors;
         int status;
-        if (MissingValues(exception) is { } missing)
+        if (JsonFailure(exception) is { } json)
         {
-            errors = missing;
+            errors = KotoJson.ErrorsFor(json);
             status = StatusCodes.Status400BadRequest;
-            logger.LogDebug(exception, "The request body is missing required values (CorrelationId: {CorrelationId})", correlationId);
+            logger.LogDebug(exception, "The request body could not be bound (CorrelationId: {CorrelationId})", correlationId);
         }
         else if (exception is BadHttpRequestException badRequest)
         {
@@ -103,12 +103,12 @@ public static class KotoExceptionResponse
     }
 
     // Minimal APIs (ThrowOnBadRequest) wrap the serializer's exception in a BadHttpRequestException.
-    private static IReadOnlyList<EnrichedError>? MissingValues(Exception exception)
+    private static JsonException? JsonFailure(Exception exception)
     {
         for (var current = exception; current is not null; current = current.InnerException)
         {
             if (current is JsonException json)
-                return KotoJson.MissingValues(json);
+                return json;
         }
 
         return null;
