@@ -176,6 +176,23 @@ public class DomainMapBehaviourTests
     }
 
     [Fact]
+    public void Facts_and_rules_outside_the_aggregates_have_a_section_of_their_own()
+    {
+        // reprobe-a Н5: a rule at the seam of two aggregates, or a fact from outside, is part of the domain too.
+        Map.Should().Contain("""
+            ## Domain services and facts
+
+            - `Calendar` — Rules that span meetups.
+              - `Clash(Meetup first, Meetup second)` → `bool` — Two meetups clash when they start at the same time.
+            - `MemberStanding(MemberId Member, bool Banned)` — What the club knows about a member when they join: a fact from outside the meetup.
+              - `MayJoin()` → `Result` — A member in good standing may join; a banned one may not.
+                - refuses: `MemberIsBanned`
+            """);
+        Section("### JoinAsMemberCommand").Should().Contain("Calls `MemberStanding.MayJoin`.")
+            .And.Contain("| `meetups.member.banned` | 422 |  | `MemberIsBanned` | `MemberStanding.MayJoin` |");
+    }
+
+    [Fact]
     public void A_query_has_no_binding_row()
     {
         Section("### GetMeetupTitleQuery").Should().NotContain("binding");

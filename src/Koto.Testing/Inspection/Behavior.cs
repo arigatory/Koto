@@ -48,8 +48,16 @@ internal sealed class Behavior
     {
         _own = [.. assemblies];
         Types = [.. _own.SelectMany(AssemblyScanning.GetLoadableTypes)];
-        _modelTypes = [.. Types.Where(type => IsAggregate(type) || IsValueObject(type))];
+        var domains = Types.Where(IsAggregate).Select(type => type.Assembly).ToHashSet();
+        Services = [.. Types.Where(type => domains.Contains(type.Assembly) && IsService(type)).OrderBy(type => type.Name, StringComparer.Ordinal)];
+        _modelTypes = [.. Types.Where(type => IsAggregate(type) || IsValueObject(type)).Concat(Services)];
     }
+
+    /// <summary>
+    /// The domain services and facts: the other public types of an assembly that holds aggregates, with rules of
+    /// their own — a rule over two aggregates, a fact from outside handed to an operation.
+    /// </summary>
+    public IReadOnlyList<Type> Services { get; }
 
     /// <summary>Every loadable type of the assemblies.</summary>
     public IReadOnlyList<Type> Types { get; }
@@ -66,6 +74,24 @@ internal sealed class Behavior
         !type.IsAbstract
         && (typeof(ValueObject).IsAssignableFrom(type)
             || (!DerivesFrom(type, typeof(Entity<>)) && !typeof(Error).IsAssignableFrom(type) && Factories(type).Any()));
+
+    private static bool IsService(Type type) =>
+        type is { IsPublic: true, IsInterface: false, IsEnum: false }
+        && (!type.IsAbstract || type.IsSealed)   // a static class is abstract and sealed
+        && !typeof(Delegate).IsAssignableFrom(type) && !IsCompilerGenerated(type)
+        && !IsAggregate(type) && !IsValueObject(type) && !typeof(Error).IsAssignableFrom(type)
+        && !typeof(IDomainEvent).IsAssignableFrom(type) && !DerivesFrom(type, typeof(StronglyTypedId<>)) && !DerivesFrom(type, typeof(Entity<>))
+        && !IsApplication(type) && Operations(type).Any();
+
+    // A handler, a request, a validator, a repository: the application layer, even when it shares an assembly with the domain.
+    private static bool IsApplication(Type type)
+    {
+        var application = typeof(ICommandBase).Assembly;
+        return type.GetInterfaces().Any(contract => contract.Assembly == application)
+               || ValidatedRequest(type) is not null
+               || Operations(type).Any(method => method.ReturnType.Assembly == application
+                                                 || method.ReturnType.GetGenericArguments().Any(argument => argument.Assembly == application));
+    }
 
     public static bool IsError(Type? type) =>
         type is { IsAbstract: false } && typeof(Error).IsAssignableFrom(type) && type != typeof(EnrichedError);

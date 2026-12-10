@@ -49,6 +49,7 @@ public static class DomainMap
 
         WriteAggregates(map, types.Where(IsAggregate), docs, behavior);
         WriteValueObjects(map, types.Where(type => !IsAggregate(type) && IsValueObject(type)), docs, behavior);
+        WriteServices(map, behavior.Services, docs, behavior);
         WriteEvents(map, types.Where(type => typeof(IDomainEvent).IsAssignableFrom(type)), docs);
         WriteErrors(map, assemblies);
         WriteUseCases(map, "Commands", types.Where(type => typeof(ICommandBase).IsAssignableFrom(type)), docs, behavior);
@@ -178,6 +179,27 @@ public static class DomainMap
                 WriteOperation(map, factory, "  ", docs, behavior);
             foreach (var number in RuleNumbers(valueObject, docs))
                 map.Append("  - ").Append(number).Append('\n');
+        }
+    }
+
+    // - `Calendar` — summary
+    //   - `Clash(Meetup first, Meetup second)` → `bool`
+    private static void WriteServices(StringBuilder map, IEnumerable<Type> services, Summaries docs, Behavior behavior)
+    {
+        var any = false;
+        foreach (var service in services)
+        {
+            if (!any)
+                map.Append("\n## Domain services and facts\n\n");
+            any = true;
+
+            var data = Data(service);
+            map.Append(data.Length > 0 ? $"- `{service.Name}({data})`" : $"- `{service.Name}`");
+            if (docs.Of(service) is { } summary)
+                map.Append(" — ").Append(summary);
+            map.Append('\n');
+            foreach (var operation in Operations(service))
+                WriteOperation(map, operation, "  ", docs, behavior);
         }
     }
 

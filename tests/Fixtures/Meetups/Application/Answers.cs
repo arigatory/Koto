@@ -76,3 +76,15 @@ public sealed class PlanMeetupsHandler : ICommandHandler<PlanMeetupsCommand>
         return Task.FromResult<AppResult>(titles.IsFailure ? titles.Errors.ForField(nameof(command.Titles)) : AppResult.Ok);
     }
 }
+
+/// <summary>A member joins after the club has said whether they may.</summary>
+public sealed record JoinAsMemberCommand(Guid MeetupId, Guid MemberId, bool Banned) : ICommand;
+
+public sealed class JoinAsMemberHandler : ICommandHandler<JoinAsMemberCommand>
+{
+    public Task<AppResult> HandleAsync(JoinAsMemberCommand command, CancellationToken ct = default)
+    {
+        var standing = new MemberStanding(new MemberId(command.MemberId), command.Banned);
+        return Task.FromResult<AppResult>(standing.MayJoin());
+    }
+}
