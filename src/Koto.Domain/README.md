@@ -187,14 +187,17 @@ nothing to install.
 |---|---|---|
 | `KOTO001` | A result is discarded: `order.Cancel(reason, now);` on a line of its own — with or without `await` or `ConfigureAwait`, also `order?.Cancel(reason, now);` — or kept in a variable nothing reads | Return it or check it. `_ = order.Cancel(reason, now);` says it is dropped on purpose |
 | `KOTO002` | `FirstError` becomes the failure: `return email.FirstError;`, `Result.Failure(email.FirstError)`, `EnrichedError.From(email.FirstError)`, the same in a `?:`, an assignment or through a variable | `return email.Errors;` |
-| `KOTO003` | An error code written in the code does not match the format: `: Error("Shop.OrderNotFound", …)` would throw the moment the rule refuses | Three or more kebab-case segments; the message suggests one: `shop.order.not-found` |
-| `KOTO004` (warning) | A code reads like "not found" but does not end in `.not-found`: `shop.order.missing` answers 422, not 404 | `shop.order.not-found` |
+| `KOTO003` | An error code written in the code does not match the format: `: Error("Shop.OrderNotFound", …)` would throw the moment the rule refuses. Only a constant that reaches `Error(code, …)` is a code — through the constructors of a record too; a provider's code that goes into the message is not | Three or more kebab-case segments; the message suggests one: `shop.order.not-found` |
+| `KOTO004` (warning) | A code says "not found" in other words — its last segment is `missing`, `unknown`, `absent`, `does-not-exist`, `no-such`, or ends in `-not-found` — and so answers 422, not 404: `shop.order.missing`. `shop.address.missing-postcode` names what is missing and is left alone | `shop.order.not-found` |
 | `KOTO005` | `.Value` of a result is read where the code has not made sure it succeeded | `if (email.IsFailure) return email.Errors;` first, or read it in the branch that knows: `email.IsSuccess ? email.Value : …` |
 
 All but `KOTO004` are errors, not warnings: a refusal nobody reads is a bug. A result is anything that implements
 `IResultBase` — `Result`, `Result<T>`, `AppResult`, `AppResult<T>` — also inside a `Task` or a `ValueTask`.
-`KOTO005` accepts a guard that leaves (`return`, `throw`, `continue`, `break`), the branch of an `if` or `?:`, and the
-right side of `&&` / `||`; conditions may combine several results. It does not check test projects (xUnit, NUnit,
+`KOTO005` accepts a guard that leaves (`return`, `throw`, `continue`, `break`), the branch of an `if`, a `?:` or a
+`switch` arm, the right side of `&&` / `||`, a property pattern (`if (email is { IsFailure: true }) …`,
+`if (Email.Create(text) is not { IsSuccess: true, Value: var email }) …`) and a LINQ step after
+`.Where(r => r.IsSuccess)`; conditions may combine several results, and a check of `Result.Combine(a, b, …)` checks
+every part. A value read straight off an expression (`(await send(…)).Value`) is told to go into a variable first. It does not check test projects (xUnit, NUnit,
 MSTest, TUnit): a test reads the value it has just arranged. A project can lower a rule in its `.editorconfig`:
 `dotnet_diagnostic.KOTO001.severity = warning`.
 
