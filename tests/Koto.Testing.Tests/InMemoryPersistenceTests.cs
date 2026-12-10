@@ -1,3 +1,4 @@
+using System.Data;
 using AwesomeAssertions;
 using Koto.Application;
 using Koto.Domain;
@@ -7,8 +8,9 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Koto.Testing.Tests;
 
 /// <summary>
-/// Storage in memory that behaves like a unit of work (probe-a п.4): writes land on commit, a commit releases the
-/// aggregates' domain events, a rollback discards both — so a prototype or a console does not accumulate events.
+/// Storage in memory that behaves like a database (probe-a п.4, reprobe-a Н1): every unit of work works on its own copy
+/// of an aggregate, writes land on commit, a commit releases the aggregates' domain events, a rollback discards the
+/// changes and the events, and a commit over a change another unit of work committed first is a conflict.
 /// </summary>
 public class InMemoryPersistenceTests
 {
@@ -18,7 +20,11 @@ public class InMemoryPersistenceTests
     {
         private Card(Guid id) : base(id) { }
 
+        private readonly List<string> _holders = [];
+
         public bool Blocked { get; private set; }
+
+        public IReadOnlyList<string> Holders => _holders;
 
         public static Card Issue()
         {
@@ -28,6 +34,8 @@ public class InMemoryPersistenceTests
         }
 
         public void Block() => Blocked = true;
+
+        public void Share(string holder) => _holders.Add(holder);
     }
 
     private interface ICards : IRepository<Card, Guid>
@@ -53,7 +61,10 @@ public class InMemoryPersistenceTests
 
         card.DomainEvents.Should().BeEmpty();
         unitOfWork.CommittedEvents.Should().Equal(new CardIssued(card.Id));
-        (await new InMemoryCards(new InMemoryUnitOfWork(unitOfWork.Store)).GetByIdAsync(card.Id)).Should().BeSameAs(card);
+        var loaded = await new InMemoryCards(new InMemoryUnitOfWork(unitOfWork.Store)).GetByIdAsync(card.Id);
+        loaded.Should().NotBeNull().And.NotBeSameAs(card, "another unit of work reads its own copy, as from a database");
+        loaded!.Id.Should().Be(card.Id);
+        loaded.DomainEvents.Should().BeEmpty();
     }
 
     [Fact]
@@ -123,7 +134,149 @@ public class InMemoryPersistenceTests
 
         using (var scope = provider.CreateScope())
         {
-            (await scope.ServiceProvider.GetRequiredService<ICards>().GetByIdAsync(card.Id)).Should().BeSameAs(card);
+            (await scope.ServiceProvider.GetRequiredService<ICards>().GetByIdAsync(card.Id))!.Id.Should().Be(card.Id);
+        }
+    }
+
+    [Fact]
+    public async Task A_rollback_undoes_the_changes_made_to_a_loaded_aggregate()
+    {
+        // reprobe-a Н1: the unit of work that rolled back must not leave its change for the next one.
+        var store = await StoreWith(Card.Issue(), out var id);
+        var failing = new InMemoryUnitOfWork(store);
+
+        await failing.BeginTransactionAsync();
+        var card = await new InMemoryCards(failing).GetByIdAsync(id);
+        card!.Block();
+        card.Share("ann");
+        await failing.RollbackAsync();
+
+        var next = await new InMemoryCards(new InMemoryUnitOfWork(store)).GetByIdAsync(id);
+        next!.Blocked.Should().BeFalse();
+        next.Holders.Should().BeEmpty();
+        (await new InMemoryCards(failing).GetByIdAsync(id))!.Blocked.Should().BeFalse("after a rollback the unit of work reads again");
+    }
+
+    [Fact]
+    public async Task Every_unit_of_work_reads_its_own_copy_and_within_one_the_same_instance()
+    {
+        var store = await StoreWith(Card.Issue(), out var id);
+        var first = new InMemoryUnitOfWork(store);
+        var second = new InMemoryUnitOfWork(store);
+
+        var a = await new InMemoryCards(first).GetByIdAsync(id);
+        var again = await new InMemoryCards(first).GetByIdAsync(id);
+        var b = await new InMemoryCards(second).GetByIdAsync(id);
+        a!.Share("ann");
+
+        again.Should().BeSameAs(a);
+        b.Should().NotBeSameAs(a);
+        b!.Holders.Should().BeEmpty("a change is not seen by another unit of work before it is committed");
+        new InMemoryCards(second).Blocked().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Committing_over_a_change_committed_first_is_a_conflict_like_in_a_database()
+    {
+        var store = await StoreWith(Card.Issue(), out var id);
+        var first = new InMemoryUnitOfWork(store);
+        var second = new InMemoryUnitOfWork(store);
+        (await new InMemoryCards(first).GetByIdAsync(id))!.Share("ann");
+        (await new InMemoryCards(second).GetByIdAsync(id))!.Share("bob");
+
+        await first.CommitAsync();
+        var late = () => second.CommitAsync();
+
+        await late.Should().ThrowAsync<DBConcurrencyException>();
+        (await new InMemoryCards(new InMemoryUnitOfWork(store)).GetByIdAsync(id))!.Holders.Should().Equal("ann");
+    }
+
+    [Fact]
+    public async Task Reading_an_aggregate_another_unit_of_work_changes_is_no_conflict()
+    {
+        var store = await StoreWith(Card.Issue(), out var id);
+        var reading = new InMemoryUnitOfWork(store);
+        var writing = new InMemoryUnitOfWork(store);
+        _ = await new InMemoryCards(reading).GetByIdAsync(id);
+        (await new InMemoryCards(writing).GetByIdAsync(id))!.Block();
+
+        await writing.CommitAsync();
+        var commit = () => reading.CommitAsync();
+
+        await commit.Should().NotThrowAsync();
+        (await new InMemoryCards(new InMemoryUnitOfWork(store)).GetByIdAsync(id))!.Blocked.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Deleting_what_another_unit_of_work_changed_first_is_a_conflict_too()
+    {
+        var store = await StoreWith(Card.Issue(), out var id);
+        var deleting = new InMemoryUnitOfWork(store);
+        var changing = new InMemoryUnitOfWork(store);
+        new InMemoryCards(deleting).Delete((await new InMemoryCards(deleting).GetByIdAsync(id))!);
+        (await new InMemoryCards(changing).GetByIdAsync(id))!.Block();
+
+        await changing.CommitAsync();
+        var delete = () => deleting.CommitAsync();
+
+        await delete.Should().ThrowAsync<DBConcurrencyException>();
+    }
+
+    // ── Under the transaction behavior ─────────────────────────────────────────
+
+    private sealed record ShareCardCommand(Guid CardId, string Holder) : ICommand;
+
+    private sealed class ShareCardHandler(ICards cards) : ICommandHandler<ShareCardCommand>
+    {
+        public async Task<AppResult> HandleAsync(ShareCardCommand command, CancellationToken ct = default)
+        {
+            var card = await cards.GetByIdAsync(command.CardId, ct);
+            card!.Share(command.Holder);
+            await Task.Yield();
+            return AppResult.Ok;
+        }
+    }
+
+    [Fact]
+    public async Task Parallel_commands_on_one_aggregate_are_repeated_after_a_conflict_and_none_is_lost()
+    {
+        var services = new ServiceCollection();
+        services.AddKotoInMemoryPersistence();
+        services.AddScoped<ICards, InMemoryCards>();
+        services.AddScoped<ICommandHandler<ShareCardCommand>, ShareCardHandler>();
+        services.AddKotoApplication(behaviors => behaviors.AddTransactionBehavior(maxAttempts: 50));
+        await using var provider = services.BuildServiceProvider();
+        var card = Card.Issue();
+        using (var scope = provider.CreateScope())
+        {
+            scope.ServiceProvider.GetRequiredService<ICards>().Add(card);
+            await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().CommitAsync();
+        }
+
+        var holders = Enumerable.Range(0, 20).Select(i => $"holder-{i}").ToList();
+        var results = await Task.WhenAll(holders.Select(async holder =>
+        {
+            using var scope = provider.CreateScope();
+            return await scope.ServiceProvider.GetRequiredService<ICqrsDispatcher>().SendAsync(new ShareCardCommand(card.Id, holder));
+        }));
+
+        results.Should().OnlyContain(result => result.IsSuccess);
+        using var reading = provider.CreateScope();
+        var stored = await reading.ServiceProvider.GetRequiredService<ICards>().GetByIdAsync(card.Id);
+        stored!.Holders.Should().BeEquivalentTo(holders);
+    }
+
+    private static Task<InMemoryStore> StoreWith(Card card, out Guid id)
+    {
+        id = card.Id;
+        return Stored(card);
+
+        static async Task<InMemoryStore> Stored(Card card)
+        {
+            var unitOfWork = new InMemoryUnitOfWork();
+            new InMemoryCards(unitOfWork).Add(card);
+            await unitOfWork.CommitAsync();
+            return unitOfWork.Store;
         }
     }
 }

@@ -314,6 +314,8 @@ internal sealed class Behavior
         var held = new Dictionary<object, List<Group>>();
         object? read = null;
         object? readJustNow = null;
+        // How many groups there were when `read` was read: a group built after it (`new X(…).ForField(…)`) is the receiver.
+        var groupsWhenRead = 0;
         foreach (var instruction in MethodBodies.Read(MethodBodies.Body(method)))
         {
             var loaded = justLoaded;
@@ -323,7 +325,10 @@ internal sealed class Behavior
             var copied = readJustNow;
             readJustNow = instruction.Loads;
             if (instruction.Loads is { } slot)
+            {
                 read = slot;
+                groupsWhenRead = trail.Groups.Count;
+            }
             if (called is not null && instruction is { Invokes: true, Member: MethodInfo { Name: "get_Value" } value }
                 && value.DeclaringType is { IsGenericType: true } result && result.GetGenericTypeDefinition() == typeof(Result<>))
             {
@@ -358,7 +363,8 @@ internal sealed class Behavior
 
             if (owner?.FullName == ErrorEnrichment)
             {
-                if (target.Name == "ForField" && loaded is not null) trail.Bind(loaded, read is null ? null : held.GetValueOrDefault(read));
+                if (target.Name == "ForField" && loaded is not null)
+                    trail.Bind(loaded, read is null || trail.Groups.Count > groupsWhenRead ? null : held.GetValueOrDefault(read));
                 else if (target is MethodInfo { Name: "Enrich", IsGenericMethod: true } enrich) trail.Enriched.Add(enrich.GetGenericArguments()[0]);
                 continue;
             }

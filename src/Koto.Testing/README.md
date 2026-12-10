@@ -21,7 +21,7 @@ dotnet add package Koto.Testing --prerelease
 | `DomainMap` | The domain as a specification in Markdown: what each operation refuses with and raises, what each command answers and with which HTTP status — generated from the code and kept current by a test |
 | `Scenario` | A story of commands and queries played through the real pipeline, each outcome checked on the spot |
 | `FakeRepository<TAgg, TId>` / `FakeIntegrationEventPublisher` | In-memory stand-ins for handler tests |
-| `InMemoryUnitOfWork` / `InMemoryRepository<TAgg, TId>` / `AddKotoInMemoryPersistence()` | In-memory storage with a real unit of work: writes land on commit, a commit releases and clears domain events. For scenarios and prototypes (`samples/Shop` runs on it) |
+| `InMemoryUnitOfWork` / `InMemoryRepository<TAgg, TId>` / `AddKotoInMemoryPersistence()` | In-memory storage that behaves like a database: each unit of work reads its own copy of an aggregate, writes land on commit, a commit releases and clears domain events, a rollback leaves nothing, and a commit over a change committed first throws `DBConcurrencyException` — like EF Core, so `TransactionBehavior` repeats the command. For scenarios and tests |
 
 Namespaces: `Koto.Testing.Assertions`, `.Aggregates`, `.Architecture`, `.Catalog`, `.Fakes`, `.Scenarios`.
 
@@ -171,8 +171,10 @@ public void Every_error_reaches_clients_in_its_fullest_form() =>
 <!-- /snippet -->
 
 - `ErrorCatalog.ShouldBeCovered(tests, assemblies…)` — every error of the catalog is named by a test in the test
-  assembly: `.Should().BeFailureWith<T>()`, `.Should().HaveError<T>()` or a scenario step `Fails<T>(…)`. An error no
-  test names is a rule nobody has seen refuse. The failure lists them and the assertion to write.
+  assembly: `.Should().BeFailureWith<T>()`, `.Should().HaveError<T>()`, a scenario step `Fails<T>(…)`, or the same by
+  code (`BeFailureWith("shop.order.not-found")`, `Fails(command, "…")`). Only code a test runs counts: a test method
+  (xUnit, NUnit, MSTest, TUnit — not a skipped one) and what it calls in the test assembly; a helper nobody calls names
+  nothing. An error no test names is a rule nobody has seen refuse. The failure lists them and the assertion to write.
 - `ErrorCatalog.EnrichmentShouldBeComplete(assemblies…)` — when a record such as
   `MeetupFullWithAlternative(MeetupFull Cause, Guid AlternativeId) : EnrichedError(Cause)` exists, every handler that
   can answer `MeetupFull` must build it (`errors.Enrich<MeetupFull>(full => new MeetupFullWithAlternative(full, …))`).
@@ -201,7 +203,7 @@ public async Task A_customer_registers_orders_and_changes_their_mind_in_time()
 <!-- /snippet -->
 
 - `Succeeds(command)` returns the value for the next steps; `Fails<TError>(command)` returns the error, so its data
-  can be checked; `Fails(command, "code")` names it by code.
+  can be checked; `Fails(command, "code")` names it by code. Both look among all the errors of the step.
 - When a step goes differently, the test fails with the whole story so far: every step and how it ended.
 - `new Scenario(serviceProvider)` resolves `ICqrsDispatcher` per step; `new Scenario(dispatcher)` uses the one given.
 
@@ -221,6 +223,13 @@ result.Should().BeSuccess();
 `FakeIntegrationEventPublisher` captures what was published: `publisher.GetPublishedEvent<OrderPlacedV1>()`.
 
 ## Upgrading
+
+From 0.5.0-preview.10: the in-memory unit of work gives each unit of work its own copy of an aggregate —
+a test that compared instances across units of work with `BeSameAs` compares data or ids instead; a rollback leaves
+nothing, and a commit over a change committed first throws `DBConcurrencyException`. `ShouldBeCovered` counts only
+code a test runs. The domain map shows the API's status for every code (`*.rate-limited` 429, `*.upstream-*`
+503/504/502), binds `ForField` to the result it is called on and starts a command's table with its binding row: run
+the tests once and commit the rewritten map.
 
 From 0.5.0-preview.9 to preview.10: the domain map has a new shape — operations list their refusals and events, the
 error table has an HTTP column, every command and query has a table of answers. Run the tests once and commit the

@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using Koto.Application;
 using Koto.Domain;
 using Microsoft.Extensions.DependencyInjection;
@@ -9,29 +8,53 @@ namespace Koto.Testing.Fakes;
 /// <summary>
 /// Aggregates kept in memory, shared by every <see cref="InMemoryUnitOfWork"/> created over it — the "database" of a
 /// prototype, a console or a test. Register it once (singleton): <c>services.AddKotoInMemoryPersistence()</c>.
+/// It keeps a committed copy of each aggregate and its version; nobody outside the store holds that copy.
 /// </summary>
 public sealed class InMemoryStore
 {
-    internal ConcurrentDictionary<(Type Type, object Id), object> Aggregates { get; } = new();
+    private readonly Dictionary<(Type Type, object Id), Row> _rows = [];
+
+    internal object Gate { get; } = new();
+
+    // Call under Gate.
+    internal Dictionary<(Type Type, object Id), Row> Rows => _rows;
+
+    internal Row? Read((Type Type, object Id) key)
+    {
+        lock (Gate)
+            return _rows.GetValueOrDefault(key);
+    }
+
+    internal IReadOnlyList<KeyValuePair<(Type Type, object Id), Row>> ReadAll(Type type)
+    {
+        lock (Gate)
+            return [.. _rows.Where(row => row.Key.Type == type)];
+    }
+
+    /// <summary>A committed aggregate: a copy nobody else holds, and how many commits have changed it.</summary>
+    internal sealed record Row(object Committed, long Version);
 }
 
 /// <summary>
-/// An <see cref="IUnitOfWork"/> over an <see cref="InMemoryStore"/> that behaves like a real one: what
-/// <see cref="InMemoryRepository{TAgg,TId}"/> adds or deletes lands in the store on <see cref="CommitAsync"/>, and only
-/// this unit of work sees it before that; a commit releases the domain events of every aggregate the unit of work
-/// touched (<see cref="CommittedEvents"/>) and clears them, as a real one does after dispatching; a rollback discards
-/// the changes and the events. With <c>AddTransactionBehavior()</c> every command commits or rolls back by itself.
+/// An <see cref="IUnitOfWork"/> over an <see cref="InMemoryStore"/> that behaves like one over a database:
+/// <list type="bullet">
+/// <item><description>it reads its own copy of an aggregate (the same instance for the whole unit of work), so a
+/// change is seen by nobody else before <see cref="CommitAsync"/>;</description></item>
+/// <item><description>a commit writes every added, changed or deleted aggregate at once and releases the domain events
+/// of every aggregate the unit of work touched (<see cref="CommittedEvents"/>);</description></item>
+/// <item><description>a commit over an aggregate another unit of work committed first since it was read throws
+/// <see cref="System.Data.DBConcurrencyException"/> — the same exception as EF Core's and Marten's units of work, so
+/// <c>TransactionBehavior</c> repeats the command — and writes nothing;</description></item>
+/// <item><description>a rollback discards the changes, the copies and the events: the next read starts over.</description></item>
+/// </list>
+/// With <c>AddTransactionBehavior()</c> every command commits or rolls back by itself. An aggregate is copied field
+/// by field (it needs no constructor, setters or serializer contract); a change is what makes the copy differ from
+/// what was read, as a database writes only the rows that changed.
 /// </summary>
-/// <remarks>
-/// There is no change tracking: a change made to a loaded aggregate is visible at once and stays after a rollback.
-/// A failed domain operation leaves the aggregate untouched, so this matters only for code that changes an
-/// aggregate and then fails on purpose.
-/// </remarks>
 public sealed class InMemoryUnitOfWork : IUnitOfWork
 {
-    private readonly Dictionary<(Type Type, object Id), object> _added = [];
-    private readonly HashSet<(Type Type, object Id)> _deleted = [];
-    private readonly List<IHasDomainEvents> _touched = [];
+    // What this unit of work has read or added, by key: its own instance, and what it was when read.
+    private readonly Dictionary<(Type Type, object Id), Tracked> _tracked = [];
     private IReadOnlyList<IDomainEvent> _committedEvents = [];
 
     /// <summary>A unit of work over a store of its own — for a test that needs nothing else.</summary>
@@ -61,79 +84,120 @@ public sealed class InMemoryUnitOfWork : IUnitOfWork
     }
 
     /// <inheritdoc/>
+    /// <exception cref="System.Data.DBConcurrencyException">
+    /// Another unit of work committed one of the changed aggregates after this one read it; nothing is written.
+    /// </exception>
     public Task CommitAsync(CancellationToken ct = default)
     {
-        foreach (var (key, aggregate) in _added)
-            Store.Aggregates[key] = aggregate;
-        foreach (var key in _deleted)
-            Store.Aggregates.TryRemove(key, out _);
-
-        var events = new List<IDomainEvent>();
-        foreach (var aggregate in _touched)
+        lock (Store.Gate)
         {
-            events.AddRange(aggregate.DomainEvents);
-            aggregate.ClearDomainEvents();
+            var writes = _tracked.Where(entry => entry.Value.IsWritten).ToList();
+            foreach (var (key, tracked) in writes)
+            {
+                var row = Store.Rows.GetValueOrDefault(key);
+                if (tracked.Version is null && row is not null)
+                    throw new InvalidOperationException($"{key.Type.Name} {key.Id} is already stored: an aggregate is added once.");
+                if (tracked.Version is { } version && row?.Version != version)
+                    throw Conflict(key);
+            }
+
+            var events = new List<IDomainEvent>();
+            // Clearing an empty list still counts as a change of it: leave the aggregates without events alone.
+            foreach (var tracked in _tracked.Values.Where(tracked => tracked.Aggregate.DomainEvents.Count > 0))
+            {
+                events.AddRange(tracked.Aggregate.DomainEvents);
+                tracked.Aggregate.ClearDomainEvents();
+            }
+
+            foreach (var (key, tracked) in writes)
+            {
+                if (tracked.Deleted)
+                {
+                    Store.Rows.Remove(key);
+                    _tracked.Remove(key);
+                    continue;
+                }
+
+                var row = new InMemoryStore.Row(ObjectGraph.Copy(tracked.Aggregate), (tracked.Version ?? 0) + 1);
+                Store.Rows[key] = row;
+                _tracked[key] = new Tracked(tracked.Aggregate, row);
+            }
+
+            _committedEvents = events;
         }
 
-        _committedEvents = events;
-        Reset();
+        HasActiveTransaction = false;
         return Task.CompletedTask;
     }
 
     /// <inheritdoc/>
     public Task RollbackAsync(CancellationToken ct = default)
     {
-        foreach (var aggregate in _touched)
-            aggregate.ClearDomainEvents();
+        foreach (var tracked in _tracked.Values)
+            tracked.Aggregate.ClearDomainEvents();
+        _tracked.Clear();
         _committedEvents = [];
-        Reset();
+        HasActiveTransaction = false;
         return Task.CompletedTask;
     }
 
-    private void Reset()
-    {
-        _added.Clear();
-        _deleted.Clear();
-        _touched.Clear();
-        HasActiveTransaction = false;
-    }
+    private static System.Data.DBConcurrencyException Conflict((Type Type, object Id) key) =>
+        new($"{key.Type.Name} {key.Id} was changed by another unit of work after this one read it.");
 
     internal void Add(Type type, object id, IHasDomainEvents aggregate)
     {
-        _deleted.Remove((type, id));
-        _added[(type, id)] = aggregate;
-        Touch(aggregate);
+        _tracked[(type, id)] = _tracked.TryGetValue((type, id), out var known) && known.Version is not null
+            ? known with { Aggregate = aggregate, Deleted = false }
+            : new Tracked(aggregate, Read: null);
     }
 
     internal void Delete(Type type, object id, IHasDomainEvents aggregate)
     {
-        _added.Remove((type, id));
-        _deleted.Add((type, id));
-        Touch(aggregate);
+        if (_tracked.TryGetValue((type, id), out var known))
+        {
+            if (known.Version is null) _tracked.Remove((type, id));
+            else _tracked[(type, id)] = known with { Deleted = true };
+            return;
+        }
+
+        if (Store.Read((type, id)) is { } row)
+            _tracked[(type, id)] = new Tracked(aggregate, row) { Deleted = true };
     }
 
     internal object? Find(Type type, object id)
     {
-        if (_deleted.Contains((type, id)))
-            return null;
-        if (_added.TryGetValue((type, id), out var added))
-            return added;
-        if (!Store.Aggregates.TryGetValue((type, id), out var stored))
-            return null;
-        Touch((IHasDomainEvents)stored);
-        return stored;
+        if (_tracked.TryGetValue((type, id), out var known))
+            return known.Deleted ? null : known.Aggregate;
+        return Store.Read((type, id)) is { } row ? Load((type, id), row) : null;
     }
 
-    internal IEnumerable<object> All(Type type) =>
-        Store.Aggregates
-            .Where(entry => entry.Key.Type == type && !_deleted.Contains(entry.Key) && !_added.ContainsKey(entry.Key))
-            .Select(entry => entry.Value)
-            .Concat(_added.Where(entry => entry.Key.Type == type).Select(entry => entry.Value));
-
-    private void Touch(IHasDomainEvents aggregate)
+    internal IEnumerable<object> All(Type type)
     {
-        if (!_touched.Contains(aggregate))
-            _touched.Add(aggregate);
+        foreach (var (key, row) in Store.ReadAll(type))
+        {
+            if (!_tracked.ContainsKey(key))
+                Load(key, row);
+        }
+
+        return _tracked.Where(entry => entry.Key.Type == type && !entry.Value.Deleted).Select(entry => (object)entry.Value.Aggregate).ToList();
+    }
+
+    private IHasDomainEvents Load((Type Type, object Id) key, InMemoryStore.Row row)
+    {
+        var aggregate = (IHasDomainEvents)ObjectGraph.Copy(row.Committed);
+        _tracked[key] = new Tracked(aggregate, row);
+        return aggregate;
+    }
+
+    // An aggregate of this unit of work and the committed row it was read from (null: added here).
+    private sealed record Tracked(IHasDomainEvents Aggregate, InMemoryStore.Row? Read)
+    {
+        public bool Deleted { get; init; }
+
+        public long? Version => Read?.Version;
+
+        // Added, deleted, or different from what was read.
+        public bool IsWritten => Read is null || Deleted || !ObjectGraph.Same(Aggregate, Read.Committed);
     }
 }
 

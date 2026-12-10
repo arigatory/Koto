@@ -156,6 +156,7 @@ public class DomainMapBehaviourTests
             | `meetups.title.too-long` | 400 | `title` | `TitleIsTooLong` | `Title.Create` |
             | `meetups.title.blank` | 400 | `subtitle` | `TitleIsBlank` | `Title.Create` |
             | `meetups.title.too-long` | 400 | `subtitle` | `TitleIsTooLong` | `Title.Create` |
+            | `meetups.slot.already-taken` | 409 | `subtitle` | `SlotAlreadyTaken` | handler |
 
             """);
     }

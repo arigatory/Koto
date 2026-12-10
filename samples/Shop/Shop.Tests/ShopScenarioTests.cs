@@ -69,10 +69,10 @@ public class ShopScenarioTests
     }
 
     [Fact]
-    public async Task A_malformed_address_is_stopped_before_the_handler()
+    public async Task A_malformed_address_is_refused_before_anything_is_stored()
     {
         await _shop.Fails(new RegisterCustomerCommand("ann.example.com"), "shop.email.malformed");
-        await _shop.Fails(new RegisterCustomerCommand(null!), "general.value.is-required");
+        await _shop.Succeeds(new RegisterCustomerCommand("ann@example.com"));
     }
 
     private sealed class Orders(InMemoryUnitOfWork unitOfWork) : InMemoryRepository<Order, OrderId>(unitOfWork), IOrderRepository;

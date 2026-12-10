@@ -60,6 +60,7 @@ public sealed class RetitleMeetupLaterHandler : ICommandHandler<RetitleMeetupLat
         var subtitle = Title.Create(command.Subtitle);
         if (title.IsFailure) return title.Errors.ForField(nameof(command.Title));
         if (subtitle.IsFailure) return subtitle.Errors.ForField(nameof(command.Subtitle));
+        if (title.Value == subtitle.Value) return new SlotAlreadyTaken(DateTimeOffset.UnixEpoch).ForField(nameof(command.Subtitle));
         return AppResult.Ok;
     }
 }
