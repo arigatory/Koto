@@ -1,0 +1,22 @@
+src/Koto.Messaging.Wolverine.Postgres/PostgresProcessedMessageStore.cs
+  s_9ae39fcc5ce5a9::t_658a261555499e 140-148
+tests/Koto.Messaging.Wolverine.Tests/IntegrationEventConsumerBaseTests.cs
+  s_9ae39fcc5ce5a9::t_b0589fffa06a13 26,36,66,121-133
+  s_9ae39fcc5ce5a9::t_4ec699a52be19e 134-135
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5d6a5073c72d186346175043b61f723ee02257cb",
+  "prompts": {},
+  "sessions": {
+    "s_9ae39fcc5ce5a9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fd2e0362-378e-4f8d-a0ea-48b287c29fc4",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
