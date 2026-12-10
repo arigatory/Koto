@@ -210,3 +210,39 @@ hand-written `IUnitOfWork` calls `DomainEventDispatcher.DispatchAsync` in its co
 `Architecture/DomainEvents.cs` (Testing). Добавлены: `DomainEvents/{IDomainEventHandler,DomainEventDispatcher,DomainEventHandlersCheck}.cs`,
 `CQRS/NestedCommandException.cs` (Application), `Consuming/StorageInWolverineHandlersCheck.cs` (Wolverine).
 README пакетов: 10 452 → 9 960 слов. Скилл не трогал.
+
+## Решения владельца 2
+
+Ответы владельца на развилки (`fix3-briefs/owner-decisions-2.md`), решения 1–4. Ветка перемотана на
+`fix/review-2026-12` (`7fe0140`, слиты все потоки раунда 3).
+
+| Решение | Что сделано | Тест (сначала красный) |
+|---|---|---|
+| 1. События Marten без IL, `[NoHandler]` наследуется | `NoHandlerAttribute(Inherited = true)`, проверка читает пометку с базовых типов; событие с обработчиком под помеченной базой останавливает старт: «inherits [NoHandler] from … derive it from DomainEvent directly» | `KotoStartupChecksTests.Domain_events_without_a_handler…` (фикстура `EventRules`: `LedgerEvent`/`LedgerOpened`/`LedgerClosed`) |
+| 2. Доменные сборки — из упомянутых типов | `KotoApplicationAssemblies.DomainAssemblies` (публичное): сканируемые сборки и сборки типов, которые называют их обработчики команд/запросов/событий и репозитории (параметры конструкторов, аргументы типов, агрегаты интерфейса репозитория), собранные против `Koto.Domain`. Явного списка нет | тот же тест: фикстуры `EventRules.Domain` (упомянута репозиторием в хендлере → `ShelfEmptied` без обработчика останавливает старт) и `EventRules.Neighbour` (только ссылка → `RackMoved` не проверяется) |
+| 3. «Ещё рано» | `protected virtual bool IsTooEarly(IReadOnlyList<Error> errors) => false` в `IntegrationEventConsumerBase`; при `true` захват освобождается, отметки нет, исключение уходит в политику повторов Wolverine (DLQ в конце). Ошибки — доменные, без `EnrichedError`. Тот же путь у `general.aggregate.conflict`. Случай уже есть в `review4-briefs/probe4-consumer.md` (п. 6) | `IntegrationEventConsumerBaseTests.A_refusal_the_consumer_calls_too_early_is_retried_and_leaves_no_mark` |
+| 4. Схема Marten вне Development | `AutoCreate.None` + `AssertDatabaseMatchesConfigurationOnStartup()` вне `Development`; в `Development` и без хоста — `CreateOrUpdate`. `AddKotoMarten`/`…WithoutOutbox` возвращают `MartenConfigurationExpression`, отсюда одна строка `.ApplyAllDatabaseChangesOnStartup()`. ADR-030 §8, README Marten (оба пути), README Testing.Integration | `SchemaOnStartupTests` (3: прод без схемы падает на старте с «Schema Validation», прод с `ApplyAll…` стартует и работает, после этого прод без `ApplyAll…` стартует; `Development` создаёт схему сам) |
+
+Что выяснилось по решению 4 (записано в ADR-030 §8):
+- Флаги старта Marten внутренние; окружение читается из регистрации `IHostEnvironment` в момент `AddKotoMarten`.
+- Без зарегистрированных типов событий ни сверка, ни `ApplyAll…` не видят таблиц событий (первый `Append` падал на
+  `mt_quick_append_events`). Koto регистрирует события event-sourced агрегатов `DomainAssemblies` заранее.
+- `ApplyAll…` не создаёт таблицы Wolverine (`wolverine_nodes`), а Wolverine по умолчанию следует `AutoCreate` Marten.
+  Решение реализации: таблицы конвертов — инфраструктура Koto, Wolverine создаёт их сам в любом окружении. Если
+  нужно и их отдать миграциям — развилка для владельца.
+- Тестовый хост: `WebApplicationFactory` (Koto.Testing.Integration) работает в `Development` — ничего не ломается;
+  хосты тестов на `Host.CreateDefaultBuilder()` получили `.UseEnvironment(Environments.Development)` (по умолчанию там
+  `Production`). В `Development` включается проверка scope: два теста Marten брали `IMessageBus` из корня — исправлено.
+
+Ломающие изменения (англ.):
+- `AddKotoMarten(...)` / `AddKotoMartenWithoutOutbox(...)` return `MartenConfigurationExpression`, not `IServiceCollection`:
+  chain other registrations on `services`. Outside `Development` the schema is not changed on start — migrate it or add
+  `.ApplyAllDatabaseChangesOnStartup()`.
+- `[NoHandler]` is inherited: an event derived from a marked base type counts as marked.
+- New `IntegrationEventConsumerBase<T>.IsTooEarly(errors)` (virtual, default `false`).
+
+Для скилла: в `domain-as-spec.md` к `[NoHandler]` — «inherited: mark one base type of an event-sourced aggregate's
+events»; в `dotnet-service.md` пример консьюмера — строка `IsTooEarly`; таблица Marten — оба пути схемы.
+
+Проверки: `dotnet build Koto.slnx` — 0 предупреждений; `dotnet test Koto.slnx` — 17 проектов, 1085 прошли, 1 пропущен
+(прежний в Koto.Testing.Tests), 0 упали; `sync-snippets --check` — актуально.

@@ -24,6 +24,7 @@ public class IntegrationEventConsumerBaseTests
         public bool Throw { get; set; }
         public bool Refuse { get; set; }
         public bool GiveUpOnConflict { get; set; }
+        public bool NotYet { get; set; }
         public TimeSpan Delay { get; set; }
         public string? SeenCorrelationId { get; private set; }
 
@@ -34,6 +35,7 @@ public class IntegrationEventConsumerBaseTests
             if (Throw) throw new InvalidOperationException("consumer failure");
             lock (Sent) Sent.Add(command);
             if (GiveUpOnConflict) return new AggregateConflict(3);
+            if (NotYet) return new UserNotYetKnown();
             return Refuse ? new TestError() : AppResult.Ok;
         }
 
@@ -45,6 +47,17 @@ public class IntegrationEventConsumerBaseTests
     }
 
     private sealed record TestError() : Koto.Domain.Error("tests.welcome.refused", "Refused.");
+
+    private sealed record UserNotYetKnown() : Koto.Domain.Error("tests.user.not-yet-known", "The user has not arrived yet.");
+
+    /// <summary>The event can come before its prerequisite: that refusal means "too early", the others are answers.</summary>
+    private sealed class EarlyConsumer(FakeDispatcher dispatcher, IProcessedMessageStore store)
+        : IntegrationEventConsumerBase<UserRegistered>(dispatcher, store, NullLogger<IntegrationEventConsumerBase<UserRegistered>>.Instance)
+    {
+        protected override ICommandBase ToCommand(UserRegistered @event) => new Welcome(@event.Name);
+
+        protected override bool IsTooEarly(IReadOnlyList<Koto.Domain.Error> errors) => errors.Any(e => e is UserNotYetKnown);
+    }
 
     private sealed class WelcomeMailConsumer : IntegrationEventConsumerBase<UserRegistered>
     {
@@ -116,6 +129,28 @@ public class IntegrationEventConsumerBaseTests
         await consumer.HandleAsync(@event, EnvelopeFor(@event), CancellationToken.None);
 
         consumer.Handled.Should().ContainSingle().Which.Should().Be(new Welcome("ann"));
+    }
+
+    // Owner's decision 3 of round 3: "too early" is retried by Wolverine's policy without a mark; other refusals are final.
+    [Fact]
+    public async Task A_refusal_the_consumer_calls_too_early_is_retried_and_leaves_no_mark()
+    {
+        var dispatcher = new FakeDispatcher { NotYet = true };
+        var store = Store();
+        var consumer = new EarlyConsumer(dispatcher, store);
+        var @event = new UserRegistered("ann") { OccurredAt = DateTimeOffset.UnixEpoch };
+
+        var failure = await Capture(consumer.HandleAsync(@event, EnvelopeFor(@event), CancellationToken.None));
+        failure.Should().BeOfType<InvalidOperationException>().Which.Message.Should().Contain("tests.user.not-yet-known");
+
+        dispatcher.NotYet = false;   // the prerequisite has arrived
+        await consumer.HandleAsync(@event, EnvelopeFor(@event), CancellationToken.None);
+        await consumer.HandleAsync(@event, EnvelopeFor(@event), CancellationToken.None);
+        dispatcher.Sent.Should().HaveCount(2, "the early attempt left no mark; the retry did the work and marked it once");
+
+        var refused = new EarlyConsumer(new FakeDispatcher { Refuse = true }, store);
+        var other = new UserRegistered("bob") { OccurredAt = DateTimeOffset.UnixEpoch };
+        await refused.HandleAsync(other, EnvelopeFor(other), CancellationToken.None);   // an ordinary refusal stays final
     }
 
     // A command that gave up on write conflicts did not answer: the event must come back, not be marked consumed.

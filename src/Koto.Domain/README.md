@@ -212,7 +212,8 @@ MSTest, TUnit): a test reads the value it has just arranged and builds a wrong h
 - New analyzer rules: `KOTO003` (malformed error code, error), `KOTO004` ("not found" that answers 422, warning),
   `KOTO005` (`.Value` without a check, error); `KOTO001` / `KOTO002` catch more cases (`?.`, unread result variables,
   `ConfigureAwait`, `Result.Failure(x.FirstError)`, `?:`).
-- New: `[NoHandler]` for a domain event nothing in the service reacts to.
+- New: `[NoHandler]` for a domain event nothing in the service reacts to; inherited, so one marked base type covers
+  the events of an aggregate.
 
 Guide with before/after code: [From 0.5.0-preview.9 to preview.10](https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md#from-050-preview9-to-preview10).
 

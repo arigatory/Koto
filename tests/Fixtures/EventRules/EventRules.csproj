@@ -11,6 +11,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\..\src\Koto.Application\Koto.Application.csproj" />
+    <ProjectReference Include="..\EventRules.Domain\EventRules.Domain.csproj" />
+    <ProjectReference Include="..\EventRules.Neighbour\EventRules.Neighbour.csproj" />
   </ItemGroup>
 
 </Project>

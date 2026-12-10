@@ -144,6 +144,7 @@ public sealed class CommandRepeatTests : IAsyncLifetime
         await _postgres.StartAsync();
 
         _host = await Host.CreateDefaultBuilder()
+            .UseEnvironment(Environments.Development) // a test host owns its schema, as WebApplicationFactory does
             .UseWolverine(opts => opts.Discovery.IncludeAssembly(typeof(PurseWithdrawnHandler).Assembly))
             .ConfigureServices(services =>
             {

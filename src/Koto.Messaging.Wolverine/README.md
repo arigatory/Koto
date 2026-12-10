@@ -134,7 +134,14 @@ leaves the event to Wolverine's retry. The store's table must be in the command'
 the mark follows the commit (at least once). The mark is never written before the commit.
 
 A command that refuses is an answer: the event is marked consumed and the refusal logged at `Warning`, without a
-retry. An exception releases the claim and goes to the retry policy below. The consumer's full type name is part of
+retry. A refusal that means "too early" — the event came before its prerequisite — is not an answer yet: say so by
+overriding `IsTooEarly(errors)`, and the event is retried by the policy below (dead letter queue after the last
+attempt) without a mark. A command that gave up on write conflicts is retried the same way.
+
+```csharp
+protected override bool IsTooEarly(IReadOnlyList<Error> errors) => errors.Any(e => e is OrderNotFound);
+```
+ An exception releases the claim and goes to the retry policy below. The consumer's full type name is part of
 the key: renaming or moving the class starts its deduplication over.
 
 **Testing a consumer.** `HandleAsync(event, context, ct)` takes Wolverine's `IMessageContext`, so consumer code never
