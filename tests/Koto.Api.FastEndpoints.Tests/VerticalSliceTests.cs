@@ -60,7 +60,6 @@ public sealed class VerticalSliceTests
         var response = await host.GetTestClient().PostAsJsonAsync($"/notes/{Guid.NewGuid()}/archive", new { reason = "done" });
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
-        var envelope = await response.Content.ReadFromJsonAsync<Envelope<string>>(new JsonSerializerOptions(JsonSerializerDefaults.Web));
-        envelope!.Result.Should().Be("archived: done");
+        (await response.Content.ReadFromJsonAsync<string>()).Should().Be("archived: done");
     }
 }

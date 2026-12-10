@@ -229,6 +229,18 @@ public class StrictBindingTests
             .Notes.Should().Equal([null]);
     }
 
+    [Fact]
+    public void A_null_value_of_a_dictionary_of_non_nullable_values_is_named_by_its_key()
+    {
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web).UseStrictBinding();
+
+        var nulls = Read<Attributes>("""{"values":{"a":"1","b":null},"labels":{"c":null}}""", options);
+
+        nulls.Select(e => (e.Code, e.Field)).Should().Equal(("general.value.is-required", "values[b]"));
+    }
+
+    private sealed record Attributes(Dictionary<string, string> Values, IReadOnlyDictionary<string, string?> Labels);
+
     private sealed record Basket(IReadOnlyList<Item> Items, string[] Codes, List<string?>? Notes);
 
     private sealed record Item(IEnumerable<string> Tags);

@@ -4,7 +4,8 @@ using Shop.Application.Orders;
 
 namespace Shop.Api.Endpoints;
 
-// An endpoint names the route. Binding, dispatching, the response envelope and the HTTP status are Koto's job.
+// An endpoint names the route. Binding, dispatching, the answer (the result itself, 204 without a value, the envelope of a
+// refusal) and the HTTP status are Koto's job.
 
 public sealed class RegisterCustomerEndpoint : CommandEndpoint<RegisterCustomerCommand, Guid>
 {

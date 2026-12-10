@@ -82,14 +82,22 @@ public static class KotoExceptionResponse
     }
 
     /// <summary>
-    /// <c>UseExceptionHandler</c> answering with <see cref="WriteAsync"/> — for Minimal APIs and MVC (FastEndpoints
-    /// hosts get it from <c>UseKotoApi()</c>). The middleware's own error log is suppressed: Koto logs each
-    /// exception once, at the level it deserves.
+    /// Every failure the endpoint did not write gets the envelope — for Minimal APIs and MVC (FastEndpoints hosts get
+    /// it from <c>UseKotoApi()</c>); call it before <c>UseRouting()</c> and authentication:
+    /// <list type="bullet">
+    /// <item><c>UseExceptionHandler</c> answering with <see cref="WriteAsync"/>. The middleware's own error log is
+    /// suppressed: Koto logs each exception once, at the level it deserves;</item>
+    /// <item><c>UseStatusCodePages</c> for a 4xx or 5xx without a body: 401 <see cref="NotSignedIn"/>, 403
+    /// <see cref="NotAllowed"/>, 404 <see cref="NoSuchRoute"/>, 405 <see cref="MethodNotAllowed"/>, 415
+    /// <see cref="MediaTypeNotSupported"/>, 429 <see cref="TooManyRequests"/>, another 4xx <see cref="RequestRefused"/>,
+    /// a 5xx <see cref="ServerError"/>. A <c>HEAD</c> request gets no body.</item>
+    /// </list>
     /// The envelope carries <see cref="CorrelationContext.Current"/> — the library's one correlation id.
     /// </summary>
     public static IApplicationBuilder UseKotoExceptionHandler(this IApplicationBuilder app)
     {
         ArgumentNullException.ThrowIfNull(app);
+        app.UseStatusCodePages(KotoStatusCodeResponse.WriteAsync);
         return app.UseExceptionHandler(new ExceptionHandlerOptions
         {
             // A mapped not-found answers 404; without this the middleware would rethrow it.

@@ -118,26 +118,6 @@ public class EnvelopeEndpointTests
     }
 
     [Fact]
-    public async Task Command_success_returns_200_envelope()
-    {
-        var dispatcher = Substitute.For<ICqrsDispatcher>();
-        dispatcher.SendAsync<string>(Arg.Any<App.ICommand<string>>(), Arg.Any<CancellationToken>())
-            .Returns(AppResult<string>.Success("pong"));
-        using var host = await StartAsync(dispatcher);
-        var client = host.GetTestClient();
-
-        var response = await client.PostAsJsonAsync("/ping", new { name = "x" });
-
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
-        var envelope = await response.Content.ReadFromJsonAsync<Envelope<string>>(Web);
-        envelope!.Success.Should().BeTrue();
-        envelope.Result.Should().Be("pong");
-        envelope.Errors.Should().BeEmpty();
-        envelope.CorrelationId.Should().NotBeNullOrEmpty();
-        envelope.Timestamp.Should().Be(FixedTimeProvider.Default);
-    }
-
-    [Fact]
     public async Task Command_failure_returns_classified_status_and_envelope()
     {
         var dispatcher = Substitute.For<ICqrsDispatcher>();
@@ -153,21 +133,6 @@ public class EnvelopeEndpointTests
         envelope!.Success.Should().BeFalse();
         envelope.Result.Should().BeNull();
         envelope.Errors.Should().ContainSingle().Which.Code.Should().Be("things.thing.not-found");
-    }
-
-    [Fact]
-    public async Task Void_command_success_returns_200_envelope_with_null_result()
-    {
-        var dispatcher = Substitute.For<ICqrsDispatcher>();
-        dispatcher.SendAsync(Arg.Any<App.ICommand>(), Arg.Any<CancellationToken>()).Returns(AppResult.Ok);
-        using var host = await StartAsync(dispatcher);
-        var client = host.GetTestClient();
-
-        var response = await client.PostAsJsonAsync("/drop", new { id = Guid.NewGuid() });
-
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
-        var json = await response.Content.ReadAsStringAsync();
-        json.Should().Contain("\"success\":true").And.Contain("\"result\":null");
     }
 
     [Fact]
@@ -189,7 +154,7 @@ public class EnvelopeEndpointTests
     }
 
     [Fact]
-    public async Task Parameterless_query_is_dispatched_and_returns_200_envelope()
+    public async Task Parameterless_query_is_dispatched_and_answers_its_result()
     {
         var dispatcher = Substitute.For<ICqrsDispatcher>();
         dispatcher.QueryAsync<int>(Arg.Any<IQuery<int>>(), Arg.Any<CancellationToken>())
@@ -200,13 +165,11 @@ public class EnvelopeEndpointTests
         var response = await client.GetAsync("/boom");
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
-        var envelope = await response.Content.ReadFromJsonAsync<Envelope<int>>(Web);
-        envelope!.Success.Should().BeTrue();
-        envelope.Result.Should().Be(42);
+        (await response.Content.ReadFromJsonAsync<int>(Web)).Should().Be(42);
     }
 
     [Fact]
-    public async Task Parameterless_command_is_dispatched_and_returns_200_envelope()
+    public async Task Parameterless_command_is_dispatched_and_answers_204()
     {
         var dispatcher = Substitute.For<ICqrsDispatcher>();
         dispatcher.SendAsync(Arg.Any<App.ICommand>(), Arg.Any<CancellationToken>())
@@ -216,9 +179,7 @@ public class EnvelopeEndpointTests
 
         var response = await client.PostAsync("/reset", content: null);
 
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
-        var envelope = await response.Content.ReadFromJsonAsync<Envelope<object?>>(Web);
-        envelope!.Success.Should().BeTrue();
+        response.StatusCode.Should().Be(HttpStatusCode.NoContent);
         await dispatcher.Received(1).SendAsync(Arg.Any<ResetCommand>(), Arg.Any<CancellationToken>());
     }
 
@@ -232,7 +193,7 @@ public class EnvelopeEndpointTests
 
         var response = await host.GetTestClient().PostAsync($"/things/{id}/archive", content: null);
 
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        response.StatusCode.Should().Be(HttpStatusCode.NoContent);
         await dispatcher.Received(1).SendAsync(Arg.Is<ArchiveCommand>(c => c.Id == id), Arg.Any<CancellationToken>());
     }
 

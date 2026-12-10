@@ -4,13 +4,13 @@ using App = Koto.Application;
 namespace Koto.Api.FastEndpoints.Endpoints;
 
 /// <summary>
-/// Base endpoint for void commands. The command type is the request model; the response is the Koto
-/// <see cref="App.Envelope{T}"/> with a <c>null</c> result (200 on success, classified status on failure).
+/// Base endpoint for void commands. The command type is the request model; success answers 204 without a body, a
+/// failure the classified status with the Koto <see cref="App.Envelope{T}"/>.
 /// Subclasses only implement <c>Configure</c>. Use <see cref="MappedCommandEndpoint{TRequest,TCommand}"/>
 /// when the command carries server-derived fields that must not be bound from the request.
 /// </summary>
 /// <typeparam name="TCommand">The command type; also used as the HTTP request model.</typeparam>
-public abstract class CommandEndpoint<TCommand> : Endpoint<TCommand, App.Envelope<object?>>
+public abstract class CommandEndpoint<TCommand> : Endpoint<TCommand>
     where TCommand : notnull, App.ICommand
 {
     /// <summary>Dispatches the bound command; subclasses only implement <c>Configure</c>.</summary>
@@ -19,14 +19,14 @@ public abstract class CommandEndpoint<TCommand> : Endpoint<TCommand, App.Envelop
 }
 
 /// <summary>
-/// Base endpoint for commands that return a result: responds with <see cref="App.Envelope{T}"/> of
-/// <typeparamref name="TResult"/> (200 on success, classified status on failure).
+/// Base endpoint for commands that return a result: success answers 200 with the <typeparamref name="TResult"/>
+/// itself, a failure the classified status with the Koto <see cref="App.Envelope{T}"/>.
 /// Subclasses only implement <c>Configure</c>. Use <see cref="MappedCommandEndpoint{TRequest,TCommand,TResult}"/>
 /// when the command carries server-derived fields that must not be bound from the request.
 /// </summary>
 /// <typeparam name="TCommand">The command type; also used as the HTTP request model.</typeparam>
-/// <typeparam name="TResult">The success result type inside the envelope.</typeparam>
-public abstract class CommandEndpoint<TCommand, TResult> : Endpoint<TCommand, App.Envelope<TResult>>
+/// <typeparam name="TResult">The result type, the body of a success.</typeparam>
+public abstract class CommandEndpoint<TCommand, TResult> : Endpoint<TCommand, TResult>
     where TCommand : notnull, App.ICommand<TResult>
 {
     /// <summary>Dispatches the bound command; subclasses only implement <c>Configure</c>.</summary>

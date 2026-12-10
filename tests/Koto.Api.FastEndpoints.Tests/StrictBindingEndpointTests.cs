@@ -88,6 +88,32 @@ public sealed class SearchEndpoint : CommandEndpoint<SearchCommand>
     }
 }
 
+public sealed record AttributesCommand(Dictionary<string, string> Attrs) : App.ICommand;
+
+public sealed class AttributesEndpoint : CommandEndpoint<AttributesCommand>
+{
+    public override void Configure()
+    {
+        Post("/attributes");
+        AllowAnonymous();
+    }
+}
+
+public sealed record FindThingsQuery(string Status, int Page, string? Tag, int Size = 20) : IQuery<int>
+{
+    [BindFrom("q")]
+    public string Text { get; init; } = "";
+}
+
+public sealed class FindThingsEndpoint : QueryEndpoint<FindThingsQuery, int>
+{
+    public override void Configure()
+    {
+        Get("/things");
+        AllowAnonymous();
+    }
+}
+
 /// <summary>
 /// The type of a command is its rule of presence (review-core Ф1): a non-nullable property left out of the body or
 /// sent as <c>null</c> is answered with <c>general.value.is-required</c> bound to the field, and the command never
@@ -159,7 +185,7 @@ public class StrictBindingEndpointTests
 
         var response = await host.GetTestClient().PostAsync($"/things/{id}/rename", Json("""{"name":"Chair"}"""));
 
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        response.StatusCode.Should().Be(HttpStatusCode.NoContent);
         await dispatcher.Received(1).SendAsync(Arg.Is<RenameCommand>(c => c.Id == id && c.Name == "Chair"), Arg.Any<CancellationToken>());
     }
 
@@ -186,7 +212,7 @@ public class StrictBindingEndpointTests
         var present = await client.PostAsync($"/things/{Guid.NewGuid()}/quantity", Json("""{"quantity":3}"""));
 
         (await ErrorsOf(missing)).Select(e => (e.Code, e.Field)).Should().Equal(("general.value.is-required", "quantity"));
-        present.StatusCode.Should().Be(HttpStatusCode.OK);
+        present.StatusCode.Should().Be(HttpStatusCode.NoContent);
     }
 
     [Fact]
@@ -207,7 +233,7 @@ public class StrictBindingEndpointTests
 
         var response = await host.GetTestClient().PostAsync("/notes", Json($$"""{"id":"{{Guid.NewGuid()}}"}"""));
 
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        response.StatusCode.Should().Be(HttpStatusCode.NoContent);
         await dispatcher.Received(1).SendAsync(Arg.Is<NoteCommand>(c => c.Note == null), Arg.Any<CancellationToken>());
     }
 
@@ -234,7 +260,7 @@ public class StrictBindingEndpointTests
         var present = await client.PostAsync("/retitle", Json("""{"name":"n"}"""));
 
         (await ErrorsOf(missing)).Select(e => (e.Code, e.Field)).Should().Equal(("general.value.is-required", "name"));
-        present.StatusCode.Should().Be(HttpStatusCode.OK);
+        present.StatusCode.Should().Be(HttpStatusCode.NoContent);
     }
 
     [Fact]
@@ -247,7 +273,7 @@ public class StrictBindingEndpointTests
         var fromQuery = await client.PostAsync("/search?dryRun=true", Json("""{"text":"tea"}"""));
         var nowhere = await client.PostAsync("/search", Json("""{"text":"tea"}"""));
 
-        fromQuery.StatusCode.Should().Be(HttpStatusCode.OK);
+        fromQuery.StatusCode.Should().Be(HttpStatusCode.NoContent);
         await dispatcher.Received(1).SendAsync(Arg.Is<SearchCommand>(c => c.Text == "tea" && c.DryRun), Arg.Any<CancellationToken>());
         (await ErrorsOf(nowhere)).Select(e => (e.Code, e.Field)).Should().Equal(("general.value.is-required", "dryRun"));
     }
@@ -264,8 +290,8 @@ public class StrictBindingEndpointTests
         var routeAndBody = await client.PostAsync($"/things/{id}/rename", Json("""{"name":"Chair"}"""));
         var routeOnly = await client.PostAsync($"/things/{id}/archive", content: null);
 
-        routeAndBody.StatusCode.Should().Be(HttpStatusCode.OK);
-        routeOnly.StatusCode.Should().Be(HttpStatusCode.OK);
+        routeAndBody.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        routeOnly.StatusCode.Should().Be(HttpStatusCode.NoContent);
         configured.Should().BePositive("the host's own configurator still runs");
     }
 
@@ -289,6 +315,97 @@ public class StrictBindingEndpointTests
 
         var error = (await ErrorsOf(response)).Should().ContainSingle().Subject;
         (error.Code, error.Field).Should().Be(("general.request.malformed", null));
+    }
+
+    // ── review3-core Н-1: a body that is the JSON literal null ─────────────────
+
+    [Theory]
+    [InlineData("/ping")]
+    [InlineData("/things/{0}/rename")]
+    [InlineData("/retitle")]
+    public async Task A_null_body_is_a_malformed_request_and_never_reaches_the_handler(string route)
+    {
+        var dispatcher = Accepting();
+        using var host = await StartAsync(dispatcher);
+
+        var response = await host.GetTestClient().PostAsync(string.Format(route, Guid.NewGuid()), Json("null"));
+
+        (await ErrorsOf(response)).Select(e => (e.Code, e.Field)).Should().Equal(("general.request.malformed", (string?)null));
+        dispatcher.ReceivedCalls().Should().BeEmpty();
+    }
+
+    // ── review3-core Н-3: a route or query value of the wrong type ─────────────
+
+    [Fact]
+    public async Task A_route_value_of_the_wrong_type_is_a_malformed_request_bound_to_its_field()
+    {
+        var dispatcher = Accepting();
+        using var host = await StartAsync(dispatcher);
+
+        var response = await host.GetTestClient().PostAsync("/things/not-a-guid/quantity", Json("""{"quantity":1}"""));
+
+        var error = (await ErrorsOf(response)).Should().ContainSingle().Subject;
+        (error.Code, error.Field).Should().Be(("general.request.malformed", "id"));
+        error.Message.Should().NotContain("not-a-guid", "the reader's own text does not go to the client");
+        dispatcher.ReceivedCalls().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_query_value_of_the_wrong_type_is_a_malformed_request_bound_to_its_field()
+    {
+        var dispatcher = Substitute.For<ICqrsDispatcher>();
+        using var host = await StartAsync(dispatcher);
+
+        var response = await host.GetTestClient().GetAsync("/things?status=new&page=x");
+
+        var error = (await ErrorsOf(response)).Should().ContainSingle().Subject;
+        (error.Code, error.Field).Should().Be(("general.request.malformed", "page"));
+        dispatcher.ReceivedCalls().Should().BeEmpty();
+    }
+
+    // ── review3-core Н-4: values of a dictionary, a GET's query string ─────────
+
+    [Fact]
+    public async Task A_null_value_of_a_dictionary_of_non_nullable_values_is_required_with_its_key()
+    {
+        var dispatcher = Accepting();
+        using var host = await StartAsync(dispatcher);
+
+        var response = await host.GetTestClient().PostAsync("/attributes", Json("""{"attrs":{"a":"1","b":null}}"""));
+
+        (await ErrorsOf(response)).Select(e => (e.Code, e.Field)).Should().Equal(("general.value.is-required", "attrs[b]"));
+        dispatcher.ReceivedCalls().Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("/things?page=2", "status")]
+    [InlineData("/things?status=new", "page")]
+    [InlineData("/things", "status,page")]
+    public async Task A_query_value_a_get_must_carry_is_required(string uri, string fields)
+    {
+        var dispatcher = Substitute.For<ICqrsDispatcher>();
+        using var host = await StartAsync(dispatcher);
+
+        var response = await host.GetTestClient().GetAsync(uri);
+
+        (await ErrorsOf(response)).Select(e => (e.Code, e.Field)).Should()
+            .Equal(fields.Split(',').Select(field => ("general.value.is-required", (string?)field)));
+        dispatcher.ReceivedCalls().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_get_with_every_value_it_must_carry_is_dispatched_and_the_optional_ones_may_be_absent()
+    {
+        var dispatcher = Substitute.For<ICqrsDispatcher>();
+        dispatcher.QueryAsync<int>(Arg.Any<IQuery<int>>(), Arg.Any<CancellationToken>()).Returns(AppResult<int>.Success(3));
+        using var host = await StartAsync(dispatcher);
+
+        var response = await host.GetTestClient().GetAsync("/things?status=new&page=2&q=tea");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        await dispatcher.Received(1).QueryAsync<int>(
+            Arg.Is<FindThingsQuery>(q => q.Status == "new" && q.Page == 2 && q.Tag == null && q.Size == 20 && q.Text == "tea"),
+            Arg.Any<CancellationToken>());
     }
 }
 
