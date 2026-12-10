@@ -6,8 +6,11 @@ public sealed class PostgresProcessedMessageStoreOptions
     /// <summary>PostgreSQL schema for the deduplication table. Defaults to <c>koto</c>.</summary>
     public string Schema { get; set; } = "koto";
 
-    /// <summary>Deduplication table name. Defaults to <c>processed_messages</c>.</summary>
-    public string Table { get; set; } = "processed_messages";
+    /// <summary>
+    /// Deduplication table name. Defaults to <c>consumed_messages</c>: the table <c>processed_messages</c> of
+    /// 0.5.0-preview.9 has another shape and stays for replicas of that version during a rolling deploy.
+    /// </summary>
+    public string Table { get; set; } = "consumed_messages";
 
     /// <summary>
     /// When <c>true</c> (default), the schema, table, and index are created on first use

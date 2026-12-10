@@ -11,13 +11,9 @@ public class IntegrationEventSerializationTests
     private sealed record OrderPlacedIntegrationEvent(Guid OrderId, decimal Total) : IntegrationEvent;
 
     [Fact]
-    public void EventId_OccurredAt_and_CorrelationId_survive_json_round_trip()
+    public void EventId_and_OccurredAt_survive_json_round_trip()
     {
-        var original = new OrderPlacedIntegrationEvent(Guid.NewGuid(), 99.5m)
-        {
-            OccurredAt = Noon,
-            CorrelationId = "corr-42",
-        };
+        var original = new OrderPlacedIntegrationEvent(Guid.NewGuid(), 99.5m) { OccurredAt = Noon };
 
         var json = JsonSerializer.Serialize(original);
         var restored = JsonSerializer.Deserialize<OrderPlacedIntegrationEvent>(json)!;
@@ -25,8 +21,18 @@ public class IntegrationEventSerializationTests
         // Consumers deduplicate by EventId — it must be the producer's id, not a fresh one.
         restored.EventId.Should().Be(original.EventId);
         restored.OccurredAt.Should().Be(Noon);
-        restored.CorrelationId.Should().Be("corr-42");
         restored.Total.Should().Be(99.5m);
+    }
+
+    // rereview-runtime N13: the body said "correlationId":null while the correlation went in a header. The contract has
+    // no such field: the correlation is transport metadata.
+    [Fact]
+    public void The_body_of_an_event_carries_no_correlation_field()
+    {
+        var json = JsonSerializer.Serialize(new OrderPlacedIntegrationEvent(Guid.NewGuid(), 1m) { OccurredAt = Noon },
+            new JsonSerializerOptions(JsonSerializerDefaults.Web));
+
+        json.Should().NotContainEquivalentOf("correlation");
     }
 
     // The time comes from the producer's TimeProvider (or the domain's now): the base reads no clock, and the

@@ -4,8 +4,8 @@ using Koto.Messaging.Wolverine.Consuming;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using NSubstitute;
 using Wolverine;
-using Envelope = Wolverine.Envelope;
 
 namespace Koto.Messaging.Wolverine.Tests;
 
@@ -55,10 +55,16 @@ public class IntegrationEventConsumerBaseTests
         }
     }
 
-    private static InMemoryProcessedMessageStore Store() => new(Options.Create(new KotoWolverineOptions()));
+    private static InMemoryProcessedMessageStore Store(TimeSpan? claimTimeout = null) =>
+        new(Options.Create(new KotoWolverineOptions { IdempotencyClaimTimeout = claimTimeout ?? TimeSpan.FromMinutes(1) }));
 
-    private static Envelope EnvelopeFor(UserRegistered e, string? correlationId = null) =>
-        new(e) { CorrelationId = correlationId };
+    // One delivered copy: Wolverine hands the consumer the message context of its envelope.
+    private static IMessageContext EnvelopeFor(UserRegistered e, string? correlationId = null)
+    {
+        var context = Substitute.For<IMessageContext>();
+        context.Envelope.Returns(new global::Wolverine.Envelope(e) { CorrelationId = correlationId });
+        return context;
+    }
 
     // ── Tests ──────────────────────────────────────────────────────────────────
 
@@ -91,10 +97,13 @@ public class IntegrationEventConsumerBaseTests
     }
 
     // runtime I8, probe-b I6: "check → consume → mark" let two parallel copies both through.
+    // reprobe-b N7: the copy cut off by deduplication was a `fail:` in Wolverine's log; now it waits for the other copy
+    // and is skipped quietly.
     [Fact]
-    public async Task Two_parallel_copies_of_one_event_are_consumed_once()
+    public async Task Two_parallel_copies_of_one_event_are_consumed_once_and_the_second_is_skipped_quietly()
     {
-        var consumer = new WelcomeMailConsumer(Store()) { Delay = TimeSpan.FromMilliseconds(200) };
+        var logger = new RecordingLogger<IntegrationEventConsumerBase<UserRegistered>>();
+        var consumer = new WelcomeMailConsumer(Store(), logger) { Delay = TimeSpan.FromMilliseconds(200) };
         var @event = new UserRegistered("ann") { OccurredAt = DateTimeOffset.UnixEpoch };
 
         var first = consumer.HandleAsync(@event, EnvelopeFor(@event), CancellationToken.None);
@@ -102,9 +111,25 @@ public class IntegrationEventConsumerBaseTests
         var outcomes = await Task.WhenAll(Capture(first), Capture(second));
 
         consumer.Handled.Should().ContainSingle();
-        // The copy that found the event in progress throws, so Wolverine retries it later
-        // instead of dropping it: if the first copy fails, the retry does the work.
-        outcomes.Should().ContainSingle(e => e is MessageInProgressException);
+        outcomes.Should().OnlyContain(e => e == null);
+        logger.Entries.Should().NotContain(e => e.Level >= LogLevel.Warning);
+    }
+
+    // A copy that keeps meeting the other one at work gives up after its wait and goes back to Wolverine's retry.
+    [Fact]
+    public async Task A_copy_that_waits_longer_than_the_claim_timeout_is_handed_back_for_a_retry()
+    {
+        var store = Store(claimTimeout: TimeSpan.FromMilliseconds(300));
+        var slow = new WelcomeMailConsumer(store) { Delay = TimeSpan.FromSeconds(1) };
+        var @event = new UserRegistered("ann") { OccurredAt = DateTimeOffset.UnixEpoch };
+
+        var first = slow.HandleAsync(@event, EnvelopeFor(@event), CancellationToken.None);
+        await Task.Delay(50);
+        var second = await Capture(slow.HandleAsync(@event, EnvelopeFor(@event), CancellationToken.None));
+        await first;
+
+        second.Should().BeOfType<MessageInProgressException>();
+        slow.Handled.Should().ContainSingle();
     }
 
     [Fact]
@@ -136,8 +161,9 @@ public class IntegrationEventConsumerBaseTests
         consumer.SeenCorrelationId.Should().Be("corr-from-envelope");
     }
 
+    // reprobe-b N7: every failure of a consumer was logged twice, a Koto `warn` and Wolverine's `fail`. Wolverine logs it.
     [Fact]
-    public async Task A_skipped_duplicate_is_information_and_a_failure_is_a_warning()
+    public async Task A_skipped_duplicate_is_information_and_a_failure_is_left_to_wolverines_log()
     {
         var logger = new RecordingLogger<IntegrationEventConsumerBase<UserRegistered>>();
         var consumer = new WelcomeMailConsumer(Store(), logger) { ThrowOnConsume = true };
@@ -145,13 +171,118 @@ public class IntegrationEventConsumerBaseTests
 
         var act = () => consumer.HandleAsync(@event, EnvelopeFor(@event), CancellationToken.None);
         await act.Should().ThrowAsync<InvalidOperationException>();
-        logger.Entries.Should().ContainSingle(e => e.Level == LogLevel.Warning);
+        logger.Entries.Should().OnlyContain(e => e.Level == LogLevel.Debug);
 
         consumer.ThrowOnConsume = false;
         await consumer.HandleAsync(@event, EnvelopeFor(@event), CancellationToken.None);
         await consumer.HandleAsync(@event, EnvelopeFor(@event), CancellationToken.None);
         logger.Entries.Should().ContainSingle(e => e.Level == LogLevel.Information)
             .Which.Message.Should().Contain(@event.EventId.ToString());
+    }
+
+    // ── Trouble with the deduplication state (rereview-runtime N14, N15) ──
+
+    private sealed class FlakyStore(InMemoryProcessedMessageStore inner) : IProcessedMessageStore
+    {
+        public bool FailCompletion { get; set; }
+        public bool FailRelease { get; set; }
+        public int Completions;
+        public int Releases;
+        public int Renewals;
+
+        public TimeSpan ClaimTimeout => inner.ClaimTimeout;
+        public Task<MessageClaim> TryClaimAsync(string consumer, Guid messageId, Guid holder, CancellationToken ct = default) =>
+            inner.TryClaimAsync(consumer, messageId, holder, ct);
+        public Task RenewAsync(string consumer, Guid messageId, Guid holder, CancellationToken ct = default)
+        {
+            Interlocked.Increment(ref Renewals);
+            return inner.RenewAsync(consumer, messageId, holder, ct);
+        }
+        public System.Data.Common.DbTransaction? TransactionOf(IMessageContext context) => null;
+        public Task<bool> TryCompleteInTransactionAsync(string consumer, Guid messageId, Guid holder,
+            System.Data.Common.DbTransaction transaction, CancellationToken ct = default) => Task.FromResult(false);
+        public Task CompleteAsync(string consumer, Guid messageId, Guid holder, CancellationToken ct = default)
+        {
+            Interlocked.Increment(ref Completions);
+            return FailCompletion
+                ? throw new InvalidOperationException("the database is gone")
+                : inner.CompleteAsync(consumer, messageId, holder, ct);
+        }
+        public Task ReleaseAsync(string consumer, Guid messageId, Guid holder, CancellationToken ct = default)
+        {
+            Interlocked.Increment(ref Releases);
+            return FailRelease
+                ? throw new InvalidOperationException("the database is gone")
+                : inner.ReleaseAsync(consumer, messageId, holder, ct);
+        }
+    }
+
+    // N14: a failed completion released the claim and Wolverine's retry did the work again.
+    [Fact]
+    public async Task A_completion_that_fails_after_the_work_does_not_make_the_work_run_again()
+    {
+        var logger = new RecordingLogger<IntegrationEventConsumerBase<UserRegistered>>();
+        var store = new FlakyStore(Store()) { FailCompletion = true };
+        var consumer = new WelcomeMailConsumer(store, logger);
+        var @event = new UserRegistered("ann") { OccurredAt = DateTimeOffset.UnixEpoch };
+
+        var act = () => consumer.HandleAsync(@event, EnvelopeFor(@event), CancellationToken.None);
+
+        await act.Should().NotThrowAsync();
+        consumer.Handled.Should().ContainSingle();
+        store.Completions.Should().Be(3);
+        store.Releases.Should().Be(0);
+        logger.Entries.Should().ContainSingle(e => e.Level == LogLevel.Error);
+    }
+
+    // N14: a release that failed as well replaced the consumer's exception.
+    [Fact]
+    public async Task A_release_that_fails_keeps_the_exception_of_the_consumer()
+    {
+        var store = new FlakyStore(Store()) { FailRelease = true };
+        var consumer = new WelcomeMailConsumer(store) { ThrowOnConsume = true };
+        var @event = new UserRegistered("ann") { OccurredAt = DateTimeOffset.UnixEpoch };
+
+        var act = () => consumer.HandleAsync(@event, EnvelopeFor(@event), CancellationToken.None);
+
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("consumer failure");
+    }
+
+    // N15: a consumer slower than IdempotencyClaimTimeout handed the event to a parallel copy.
+    [Fact]
+    public async Task A_long_consumer_renews_its_claim_and_a_parallel_copy_does_not_take_it()
+    {
+        var store = new FlakyStore(Store(claimTimeout: TimeSpan.FromMilliseconds(300)));
+        var slow = new WelcomeMailConsumer(store) { Delay = TimeSpan.FromSeconds(1) };
+        var @event = new UserRegistered("ann") { OccurredAt = DateTimeOffset.UnixEpoch };
+
+        var first = slow.HandleAsync(@event, EnvelopeFor(@event), CancellationToken.None);
+        await Task.Delay(500);
+        (await store.TryClaimAsync(slow.GetType().FullName!, @event.EventId, Guid.NewGuid()))
+            .Should().Be(MessageClaim.InProgress);
+        await first;
+
+        store.Renewals.Should().BeGreaterThanOrEqualTo(2);
+        slow.Handled.Should().ContainSingle();
+    }
+
+    // Wolverine runs the attempts of one copy one after another: the retry of a copy whose commit failed (its mark was
+    // rolled back with the work) takes the claim over at once instead of waiting for it to expire.
+    [Fact]
+    public async Task The_retry_of_the_same_copy_takes_its_unfinished_claim_over()
+    {
+        var store = Store();
+        var consumer = new WelcomeMailConsumer(store);
+        var @event = new UserRegistered("ann") { OccurredAt = DateTimeOffset.UnixEpoch };
+        var copy = EnvelopeFor(@event);
+        (await store.TryClaimAsync(consumer.GetType().FullName!, @event.EventId, copy.Envelope!.Id))
+            .Should().Be(MessageClaim.Claimed);
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        await consumer.HandleAsync(@event, copy, CancellationToken.None);
+
+        consumer.Handled.Should().ContainSingle();
+        watch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(1));
     }
 
     private static async Task<Exception?> Capture(Task task)

@@ -138,7 +138,7 @@ public static class WolverineOptionsExtensions
             return;
 
         envelope.PartitionKey = integrationEvent.PartitionKey;
-        if ((integrationEvent.CorrelationId ?? CorrelationContext.Current) is { } correlationId)
+        if (CorrelationContext.Current is { } correlationId)
             envelope.CorrelationId = correlationId;
     }
 

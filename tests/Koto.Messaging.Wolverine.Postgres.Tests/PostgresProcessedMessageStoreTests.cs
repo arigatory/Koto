@@ -49,6 +49,9 @@ public sealed class PostgresProcessedMessageStoreTests
             Options.Create(wolverineOptions));
     }
 
+    // The copy being handled: IntegrationEventConsumerBase passes the Wolverine envelope id.
+    private static readonly Guid Holder = Guid.NewGuid();
+
     private Npgsql.NpgsqlDataSource DataSource() => Npgsql.NpgsqlDataSource.Create(_fixture.Container.GetConnectionString());
 
     [Fact]
@@ -58,12 +61,12 @@ public sealed class PostgresProcessedMessageStoreTests
         var messageId = Guid.NewGuid();
 
         var writer = CreateStore(dataSource);
-        (await writer.TryClaimAsync("mail", messageId)).Should().Be(MessageClaim.Claimed);
-        await writer.CompleteAsync("mail", messageId);
+        (await writer.TryClaimAsync("mail", messageId, Holder)).Should().Be(MessageClaim.Claimed);
+        await writer.CompleteAsync("mail", messageId, Holder);
 
         // A new store instance stands for a restart: the in-memory store would have forgotten.
         var reader = CreateStore(dataSource);
-        (await reader.TryClaimAsync("mail", messageId)).Should().Be(MessageClaim.AlreadyProcessed);
+        (await reader.TryClaimAsync("mail", messageId, Holder)).Should().Be(MessageClaim.AlreadyProcessed);
     }
 
     // runtime B4: one table for the service, key = EventId only — the second consumer was skipped as a duplicate.
@@ -74,10 +77,10 @@ public sealed class PostgresProcessedMessageStoreTests
         var store = CreateStore(dataSource);
         var messageId = Guid.NewGuid();
 
-        (await store.TryClaimAsync("mail", messageId)).Should().Be(MessageClaim.Claimed);
-        await store.CompleteAsync("mail", messageId);
+        (await store.TryClaimAsync("mail", messageId, Holder)).Should().Be(MessageClaim.Claimed);
+        await store.CompleteAsync("mail", messageId, Holder);
 
-        (await store.TryClaimAsync("wallet", messageId)).Should().Be(MessageClaim.Claimed);
+        (await store.TryClaimAsync("wallet", messageId, Holder)).Should().Be(MessageClaim.Claimed);
     }
 
     // runtime I8, probe-b I6: two parallel copies were both processed (received 55, processed_messages 54).
@@ -91,7 +94,7 @@ public sealed class PostgresProcessedMessageStoreTests
         var messageId = Guid.NewGuid();
 
         var claims = await Task.WhenAll(Enumerable.Range(0, 20)
-            .Select(i => (i % 2 == 0 ? a : b).TryClaimAsync("mail", messageId)));
+            .Select(i => (i % 2 == 0 ? a : b).TryClaimAsync("mail", messageId, Guid.NewGuid())));
 
         claims.Count(c => c == MessageClaim.Claimed).Should().Be(1);
         claims.Where(c => c != MessageClaim.Claimed).Should().OnlyContain(c => c == MessageClaim.InProgress);
@@ -104,10 +107,10 @@ public sealed class PostgresProcessedMessageStoreTests
         var store = CreateStore(dataSource);
         var messageId = Guid.NewGuid();
 
-        await store.TryClaimAsync("mail", messageId);
-        await store.ReleaseAsync("mail", messageId);
+        await store.TryClaimAsync("mail", messageId, Holder);
+        await store.ReleaseAsync("mail", messageId, Holder);
 
-        (await store.TryClaimAsync("mail", messageId)).Should().Be(MessageClaim.Claimed);
+        (await store.TryClaimAsync("mail", messageId, Holder)).Should().Be(MessageClaim.Claimed);
     }
 
     [Fact]
@@ -117,11 +120,11 @@ public sealed class PostgresProcessedMessageStoreTests
         var store = CreateStore(dataSource);
         var messageId = Guid.NewGuid();
 
-        await store.TryClaimAsync("mail", messageId);
-        await store.CompleteAsync("mail", messageId);
-        await store.ReleaseAsync("mail", messageId);
+        await store.TryClaimAsync("mail", messageId, Holder);
+        await store.CompleteAsync("mail", messageId, Holder);
+        await store.ReleaseAsync("mail", messageId, Holder);
 
-        (await store.TryClaimAsync("mail", messageId)).Should().Be(MessageClaim.AlreadyProcessed);
+        (await store.TryClaimAsync("mail", messageId, Holder)).Should().Be(MessageClaim.AlreadyProcessed);
     }
 
     [Fact]
@@ -131,10 +134,10 @@ public sealed class PostgresProcessedMessageStoreTests
         var store = CreateStore(dataSource, claimTimeout: TimeSpan.FromMilliseconds(100));
         var messageId = Guid.NewGuid();
 
-        await store.TryClaimAsync("mail", messageId);
+        await store.TryClaimAsync("mail", messageId, Holder);
         await Task.Delay(300);
 
-        (await store.TryClaimAsync("mail", messageId)).Should().Be(MessageClaim.Claimed);
+        (await store.TryClaimAsync("mail", messageId, Holder)).Should().Be(MessageClaim.Claimed);
     }
 
     [Fact]
@@ -144,11 +147,11 @@ public sealed class PostgresProcessedMessageStoreTests
         var store = CreateStore(dataSource, window: TimeSpan.FromMilliseconds(50));
         var messageId = Guid.NewGuid();
 
-        await store.TryClaimAsync("mail", messageId);
-        await store.CompleteAsync("mail", messageId);
+        await store.TryClaimAsync("mail", messageId, Holder);
+        await store.CompleteAsync("mail", messageId, Holder);
         await Task.Delay(200);
 
-        (await store.TryClaimAsync("mail", messageId)).Should().Be(MessageClaim.Claimed);
+        (await store.TryClaimAsync("mail", messageId, Holder)).Should().Be(MessageClaim.Claimed);
     }
 
     [Fact]
@@ -158,18 +161,18 @@ public sealed class PostgresProcessedMessageStoreTests
         var store = CreateStore(dataSource, window: TimeSpan.FromSeconds(2),
             configure: o => o.Table = "cleanup_test");
         var expired = Guid.NewGuid();
-        await store.TryClaimAsync("mail", expired);
-        await store.CompleteAsync("mail", expired);
+        await store.TryClaimAsync("mail", expired, Holder);
+        await store.CompleteAsync("mail", expired, Holder);
         await Task.Delay(2500);
 
         var fresh = Guid.NewGuid();
-        await store.TryClaimAsync("mail", fresh);
-        await store.CompleteAsync("mail", fresh);
+        await store.TryClaimAsync("mail", fresh, Holder);
+        await store.CompleteAsync("mail", fresh, Holder);
 
         var deleted = await store.DeleteExpiredAsync();
 
         deleted.Should().Be(1);
-        (await store.TryClaimAsync("mail", fresh)).Should().Be(MessageClaim.AlreadyProcessed);
+        (await store.TryClaimAsync("mail", fresh, Holder)).Should().Be(MessageClaim.AlreadyProcessed);
     }
 
     [Fact]
@@ -183,22 +186,20 @@ public sealed class PostgresProcessedMessageStoreTests
         });
         var messageId = Guid.NewGuid();
 
-        await store.TryClaimAsync("mail", messageId);
-        await store.CompleteAsync("mail", messageId);
+        await store.TryClaimAsync("mail", messageId, Holder);
+        await store.CompleteAsync("mail", messageId, Holder);
 
-        (await store.TryClaimAsync("mail", messageId)).Should().Be(MessageClaim.AlreadyProcessed);
+        (await store.TryClaimAsync("mail", messageId, Holder)).Should().Be(MessageClaim.AlreadyProcessed);
     }
 
-    // The table of 0.5.0-preview.9 and earlier: (message_id PK, processed_at). Its rows carry no consumer, so they
-    // cannot be kept; the table is replaced by the new one on first use.
+    // rereview-runtime N10: the new version dropped the preview.9 table while old replicas still used it (42703).
     [Fact]
-    public async Task The_table_of_the_previous_version_is_replaced_on_first_use()
+    public async Task The_table_of_the_previous_version_is_left_for_its_replicas()
     {
         await using var dataSource = DataSource();
         await using (var create = dataSource.CreateCommand("""
             CREATE SCHEMA IF NOT EXISTS legacy;
             CREATE TABLE legacy.processed_messages (message_id uuid PRIMARY KEY, processed_at timestamptz NOT NULL DEFAULT now());
-            CREATE INDEX ix_processed_messages_processed_at ON legacy.processed_messages (processed_at);
             INSERT INTO legacy.processed_messages (message_id) VALUES (gen_random_uuid());
             """))
         {
@@ -208,14 +209,137 @@ public sealed class PostgresProcessedMessageStoreTests
         var store = CreateStore(dataSource, configure: o => o.Schema = "legacy");
         var messageId = Guid.NewGuid();
 
-        (await store.TryClaimAsync("mail", messageId)).Should().Be(MessageClaim.Claimed);
-        await store.CompleteAsync("mail", messageId);
-        (await store.TryClaimAsync("mail", messageId)).Should().Be(MessageClaim.AlreadyProcessed);
+        (await store.TryClaimAsync("mail", messageId, Holder)).Should().Be(MessageClaim.Claimed);
+        await store.CompleteAsync("mail", messageId, Holder);
+        (await store.TryClaimAsync("mail", messageId, Guid.NewGuid())).Should().Be(MessageClaim.AlreadyProcessed);
 
-        await using var columns = dataSource.CreateCommand(
-            "SELECT string_agg(column_name, ',' ORDER BY column_name) FROM information_schema.columns " +
-            "WHERE table_schema = 'legacy' AND table_name = 'processed_messages'");
-        (await columns.ExecuteScalarAsync()).Should().Be("claimed_at,completed_at,consumer,message_id");
+        // What an old replica does keeps working: its table, its columns, its rows.
+        await using var old = dataSource.CreateCommand(
+            "INSERT INTO legacy.processed_messages (message_id, processed_at) VALUES (gen_random_uuid(), now()); " +
+            "SELECT count(*) FROM legacy.processed_messages WHERE processed_at IS NOT NULL");
+        (await old.ExecuteScalarAsync()).Should().Be(2L);
+    }
+
+    [Fact]
+    public async Task A_configured_table_with_the_previous_shape_stops_the_store_instead_of_being_dropped()
+    {
+        await using var dataSource = DataSource();
+        await using (var create = dataSource.CreateCommand("""
+            CREATE SCHEMA IF NOT EXISTS legacy_named;
+            CREATE TABLE legacy_named.processed_messages (message_id uuid PRIMARY KEY, processed_at timestamptz NOT NULL DEFAULT now());
+            """))
+        {
+            await create.ExecuteNonQueryAsync();
+        }
+
+        var store = CreateStore(dataSource, configure: o => { o.Schema = "legacy_named"; o.Table = "processed_messages"; });
+
+        var act = () => store.TryClaimAsync("mail", Guid.NewGuid(), Holder);
+
+        (await act.Should().ThrowAsync<PostgresException>()).Which.MessageText.Should().Contain("preview.9");
+    }
+
+    // ── Holder, renewal, completion in the consumer's transaction (ADR-037) ──
+
+    [Fact]
+    public async Task The_next_attempt_of_the_same_copy_takes_its_claim_over_and_another_copy_waits()
+    {
+        await using var dataSource = DataSource();
+        var store = CreateStore(dataSource);
+        var messageId = Guid.NewGuid();
+
+        (await store.TryClaimAsync("mail", messageId, Holder)).Should().Be(MessageClaim.Claimed);
+
+        (await store.TryClaimAsync("mail", messageId, Guid.NewGuid())).Should().Be(MessageClaim.InProgress);
+        (await store.TryClaimAsync("mail", messageId, Holder)).Should().Be(MessageClaim.Claimed);
+    }
+
+    // rereview-runtime N15: a consumer slower than the claim timeout lost its claim to a parallel copy.
+    [Fact]
+    public async Task A_renewed_claim_outlives_the_claim_timeout()
+    {
+        await using var dataSource = DataSource();
+        var store = CreateStore(dataSource, claimTimeout: TimeSpan.FromMilliseconds(600));
+        var messageId = Guid.NewGuid();
+
+        await store.TryClaimAsync("mail", messageId, Holder);
+        for (var i = 0; i < 4; i++)
+        {
+            await Task.Delay(300);
+            await store.RenewAsync("mail", messageId, Holder);
+        }
+
+        (await store.TryClaimAsync("mail", messageId, Guid.NewGuid())).Should().Be(MessageClaim.InProgress);
+    }
+
+    [Fact]
+    public async Task A_completion_in_a_committed_transaction_marks_the_message_processed()
+    {
+        await using var dataSource = DataSource();
+        var store = CreateStore(dataSource);
+        var messageId = Guid.NewGuid();
+        await store.TryClaimAsync("mail", messageId, Holder);
+
+        await using (var connection = await dataSource.OpenConnectionAsync())
+        await using (var transaction = await connection.BeginTransactionAsync())
+        {
+            (await store.TryCompleteInTransactionAsync("mail", messageId, Holder, transaction)).Should().BeTrue();
+            await transaction.CommitAsync();
+        }
+
+        (await store.TryClaimAsync("mail", messageId, Guid.NewGuid())).Should().Be(MessageClaim.AlreadyProcessed);
+    }
+
+    // rereview-runtime N2: the work rolled back, the mark stayed, and Wolverine's retry was skipped as a duplicate.
+    [Fact]
+    public async Task A_completion_in_a_rolled_back_transaction_leaves_the_message_to_the_retry()
+    {
+        await using var dataSource = DataSource();
+        var store = CreateStore(dataSource);
+        var messageId = Guid.NewGuid();
+        await store.TryClaimAsync("mail", messageId, Holder);
+
+        await using (var connection = await dataSource.OpenConnectionAsync())
+        await using (var transaction = await connection.BeginTransactionAsync())
+        {
+            (await store.TryCompleteInTransactionAsync("mail", messageId, Holder, transaction)).Should().BeTrue();
+            await transaction.RollbackAsync();
+        }
+
+        (await store.TryClaimAsync("mail", messageId, Holder)).Should().Be(MessageClaim.Claimed);
+    }
+
+    [Fact]
+    public async Task A_completion_whose_claim_was_taken_over_refuses_the_transaction()
+    {
+        await using var dataSource = DataSource();
+        var store = CreateStore(dataSource, claimTimeout: TimeSpan.FromMilliseconds(100));
+        var messageId = Guid.NewGuid();
+        await store.TryClaimAsync("mail", messageId, Holder);
+        await Task.Delay(300);
+        (await store.TryClaimAsync("mail", messageId, Guid.NewGuid())).Should().Be(MessageClaim.Claimed);
+
+        await using var connection = await dataSource.OpenConnectionAsync();
+        await using var transaction = await connection.BeginTransactionAsync();
+        var act = () => store.TryCompleteInTransactionAsync("mail", messageId, Holder, transaction);
+
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*taken over*");
+    }
+
+    [Fact]
+    public async Task A_transaction_on_another_database_is_not_joined()
+    {
+        await using var dataSource = DataSource();
+        await using (var create = dataSource.CreateCommand("CREATE DATABASE other_db"))
+            await create.ExecuteNonQueryAsync();
+        var store = CreateStore(dataSource);
+        var other = new NpgsqlConnectionStringBuilder(_fixture.Container.GetConnectionString()) { Database = "other_db" };
+        await using var otherSource = NpgsqlDataSource.Create(other.ConnectionString);
+
+        await using var connection = await otherSource.OpenConnectionAsync();
+        await using var transaction = await connection.BeginTransactionAsync();
+
+        (await store.TryCompleteInTransactionAsync("mail", Guid.NewGuid(), Holder, transaction)).Should().BeFalse();
     }
 
     [Fact]
@@ -226,7 +350,7 @@ public sealed class PostgresProcessedMessageStoreTests
         var a = CreateStore(replicaA, configure: o => o.Schema = "race");
         var b = CreateStore(replicaB, configure: o => o.Schema = "race");
 
-        var act = () => Task.WhenAll(a.TryClaimAsync("mail", Guid.NewGuid()), b.TryClaimAsync("mail", Guid.NewGuid()));
+        var act = () => Task.WhenAll(a.TryClaimAsync("mail", Guid.NewGuid(), Holder), b.TryClaimAsync("mail", Guid.NewGuid(), Holder));
 
         await act.Should().NotThrowAsync();
     }

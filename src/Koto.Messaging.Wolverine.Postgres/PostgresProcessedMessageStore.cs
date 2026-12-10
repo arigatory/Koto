@@ -1,6 +1,11 @@
+using System.Data.Common;
 using Koto.Messaging.Wolverine.Consuming;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Options;
 using Npgsql;
+using Wolverine;
+using Wolverine.EntityFrameworkCore.Internals;
+using Wolverine.Runtime;
 
 namespace Koto.Messaging.Wolverine.Postgres;
 
@@ -12,22 +17,26 @@ namespace Koto.Messaging.Wolverine.Postgres;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Semantics stay at-least-once: completion is written after the consumer's work, outside its transaction. For strict
-/// business-level deduplication use a deterministic operation id with a unique constraint in the consumer's own storage.
+/// The mark "processed" goes into the consumer's own transaction when Wolverine holds one around the handler over EF Core
+/// (<c>AutoApplyTransactions()</c>, <c>[Transactional]</c>) and it is a connection to this store's database
+/// (<see cref="TransactionOf"/>): the work and the mark commit together (ADR-037). A Marten session, another database
+/// or no transaction at all: the mark is written after the work, at least once.
 /// </para>
 /// <para>
 /// The table (created on first use unless <see cref="PostgresProcessedMessageStoreOptions.AutoCreateSchema"/> is off):
 /// <code>
-/// CREATE TABLE koto.processed_messages (
+/// CREATE TABLE koto.consumed_messages (
 ///     consumer     text        NOT NULL,
 ///     message_id   uuid        NOT NULL,
+///     holder       uuid,
 ///     claimed_at   timestamptz NOT NULL DEFAULT now(),
 ///     completed_at timestamptz,
 ///     PRIMARY KEY (consumer, message_id));
-/// CREATE INDEX ix_processed_messages_claimed_at ON koto.processed_messages (claimed_at);
+/// CREATE INDEX ix_consumed_messages_claimed_at ON koto.consumed_messages (claimed_at);
 /// </code>
-/// The table of 0.5.0-preview.9 and earlier (<c>message_id</c> as the key, <c>processed_at</c>) is dropped and recreated
-/// on first use: its rows have no consumer and cannot be attributed.
+/// The table of 0.5.0-preview.9 and earlier (<c>koto.processed_messages</c>, keyed by <c>message_id</c>) is left as it
+/// is, so replicas of the old version keep working during a rolling deploy; drop it once they are gone. A table with
+/// the old shape under the configured name stops the store with an explanation instead of being dropped.
 /// </para>
 /// </remarks>
 public sealed class PostgresProcessedMessageStore : IProcessedMessageStore
@@ -60,25 +69,30 @@ public sealed class PostgresProcessedMessageStore : IProcessedMessageStore
     private string QualifiedTable => $"\"{_options.Schema}\".\"{_options.Table}\"";
 
     /// <inheritdoc/>
-    public async Task<MessageClaim> TryClaimAsync(string consumer, Guid messageId, CancellationToken ct = default)
+    public TimeSpan ClaimTimeout => _claimTimeout;
+
+    /// <inheritdoc/>
+    public async Task<MessageClaim> TryClaimAsync(string consumer, Guid messageId, Guid holder, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(consumer);
         await EnsureSchemaAsync(ct).ConfigureAwait(false);
 
-        // A new row, or an existing one whose claim was abandoned or whose completion left the window.
+        // A new row, or an existing one left by an earlier attempt of the same copy, abandoned past its timeout, or
+        // completed longer ago than the window.
         var claim = _dataSource.CreateCommand(
             $"""
-             INSERT INTO {QualifiedTable} AS p (consumer, message_id, claimed_at, completed_at)
-             VALUES ($1, $2, now(), NULL)
-             ON CONFLICT (consumer, message_id) DO UPDATE SET claimed_at = now(), completed_at = NULL
-             WHERE (p.completed_at IS NULL AND p.claimed_at < now() - $3)
-                OR (p.completed_at IS NOT NULL AND p.completed_at < now() - $4)
+             INSERT INTO {QualifiedTable} AS p (consumer, message_id, holder, claimed_at, completed_at)
+             VALUES ($1, $2, $3, now(), NULL)
+             ON CONFLICT (consumer, message_id) DO UPDATE SET holder = $3, claimed_at = now(), completed_at = NULL
+             WHERE (p.completed_at IS NULL AND (p.holder = $3 OR p.claimed_at < now() - $4))
+                OR (p.completed_at IS NOT NULL AND p.completed_at < now() - $5)
              RETURNING 1
              """);
         await using (claim.ConfigureAwait(false))
         {
             claim.Parameters.AddWithValue(consumer);
             claim.Parameters.AddWithValue(messageId);
+            claim.Parameters.AddWithValue(holder);
             claim.Parameters.AddWithValue(_claimTimeout);
             claim.Parameters.AddWithValue(_window);
             if (await claim.ExecuteScalarAsync(ct).ConfigureAwait(false) is not null)
@@ -92,7 +106,7 @@ public sealed class PostgresProcessedMessageStore : IProcessedMessageStore
             state.Parameters.AddWithValue(consumer);
             state.Parameters.AddWithValue(messageId);
 
-            // A row that disappeared in between (a release) counts as in progress: the copy is retried.
+            // A row that disappeared in between (a release) counts as in progress: the copy tries again.
             return await state.ExecuteScalarAsync(ct).ConfigureAwait(false) is true
                 ? MessageClaim.AlreadyProcessed
                 : MessageClaim.InProgress;
@@ -100,31 +114,89 @@ public sealed class PostgresProcessedMessageStore : IProcessedMessageStore
     }
 
     /// <inheritdoc/>
-    public async Task CompleteAsync(string consumer, Guid messageId, CancellationToken ct = default)
+    public async Task RenewAsync(string consumer, Guid messageId, Guid holder, CancellationToken ct = default)
     {
         await EnsureSchemaAsync(ct).ConfigureAwait(false);
-
-        var cmd = _dataSource.CreateCommand(
-            $"UPDATE {QualifiedTable} SET completed_at = now() WHERE consumer = $1 AND message_id = $2");
-        await using var cmdGuard = cmd.ConfigureAwait(false);
-        cmd.Parameters.AddWithValue(consumer);
-        cmd.Parameters.AddWithValue(messageId);
-
-        await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        await ExecuteAsync(
+            $"UPDATE {QualifiedTable} SET claimed_at = now() WHERE consumer = $1 AND message_id = $2 AND holder = $3 AND completed_at IS NULL",
+            consumer, messageId, holder, ct).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
-    public async Task ReleaseAsync(string consumer, Guid messageId, CancellationToken ct = default)
+    /// <remarks>
+    /// The transaction Wolverine's EF Core middleware holds around the handler, when it is open on this store's
+    /// database. A Marten session is not joined: its transaction opens only when Wolverine saves it.
+    /// </remarks>
+    public DbTransaction? TransactionOf(IMessageContext context) =>
+        (context as MessageContext)?.Transaction is EfCoreEnvelopeTransaction { DbContext: var dbContext }
+        && dbContext.Database.CurrentTransaction?.GetDbTransaction() is NpgsqlTransaction { Connection: { } connection } transaction
+        && IsThisDatabase(connection)
+            ? transaction
+            : null;
+
+    /// <inheritdoc/>
+    public async Task<bool> TryCompleteInTransactionAsync(
+        string consumer, Guid messageId, Guid holder, DbTransaction transaction, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+        if (transaction is not NpgsqlTransaction { Connection: { } connection } npgsqlTransaction || !IsThisDatabase(connection))
+            return false;
+
+        await EnsureSchemaAsync(ct).ConfigureAwait(false);
+        var cmd = new NpgsqlCommand(
+            $"UPDATE {QualifiedTable} SET completed_at = now() WHERE consumer = $1 AND message_id = $2 AND holder = $3 AND completed_at IS NULL",
+            connection,
+            npgsqlTransaction);
+        await using (cmd.ConfigureAwait(false))
+        {
+            cmd.Parameters.AddWithValue(consumer);
+            cmd.Parameters.AddWithValue(messageId);
+            cmd.Parameters.AddWithValue(holder);
+            if (await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false) == 1)
+                return true;
+        }
+
+        throw new InvalidOperationException(
+            $"Koto: the claim of {consumer} on message {messageId} was taken over by another copy while this one worked " +
+            "(it outlived IdempotencyClaimTimeout without a renewal). This copy's transaction must not commit; Wolverine " +
+            "retries the message and finds it processed or claims it again.");
+    }
+
+    /// <inheritdoc/>
+    public async Task CompleteAsync(string consumer, Guid messageId, Guid holder, CancellationToken ct = default)
     {
         await EnsureSchemaAsync(ct).ConfigureAwait(false);
+        await ExecuteAsync(
+            $"UPDATE {QualifiedTable} SET completed_at = now() WHERE consumer = $1 AND message_id = $2 AND holder = $3 AND completed_at IS NULL",
+            consumer, messageId, holder, ct).ConfigureAwait(false);
+    }
 
-        var cmd = _dataSource.CreateCommand(
-            $"DELETE FROM {QualifiedTable} WHERE consumer = $1 AND message_id = $2 AND completed_at IS NULL");
+    /// <inheritdoc/>
+    public async Task ReleaseAsync(string consumer, Guid messageId, Guid holder, CancellationToken ct = default)
+    {
+        await EnsureSchemaAsync(ct).ConfigureAwait(false);
+        await ExecuteAsync(
+            $"DELETE FROM {QualifiedTable} WHERE consumer = $1 AND message_id = $2 AND holder = $3 AND completed_at IS NULL",
+            consumer, messageId, holder, ct).ConfigureAwait(false);
+    }
+
+    private async Task ExecuteAsync(string sql, string consumer, Guid messageId, Guid holder, CancellationToken ct)
+    {
+        var cmd = _dataSource.CreateCommand(sql);
         await using var cmdGuard = cmd.ConfigureAwait(false);
         cmd.Parameters.AddWithValue(consumer);
         cmd.Parameters.AddWithValue(messageId);
-
+        cmd.Parameters.AddWithValue(holder);
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+    }
+
+    // The consumer's connection reaches the same database as the store: same host, port and database name.
+    private bool IsThisDatabase(NpgsqlConnection connection)
+    {
+        var store = new NpgsqlConnectionStringBuilder(_dataSource.ConnectionString);
+        return string.Equals(store.Host, connection.Host, StringComparison.OrdinalIgnoreCase)
+            && store.Port == connection.Port
+            && string.Equals(store.Database ?? store.Username, connection.Database, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -180,16 +252,17 @@ public sealed class PostgresProcessedMessageStore : IProcessedMessageStore
              CREATE SCHEMA IF NOT EXISTS "{_options.Schema}";
              DO $$
              BEGIN
-                 -- 0.5.0-preview.9 and earlier: key = message_id only. Rows without a consumer cannot be attributed.
+                 -- 0.5.0-preview.9 and earlier: key = message_id only. Old replicas may still use it, so it is not dropped.
                  IF EXISTS (SELECT 1 FROM information_schema.columns
                             WHERE table_schema = '{_options.Schema}' AND table_name = '{_options.Table}'
                               AND column_name = 'processed_at') THEN
-                     DROP TABLE {QualifiedTable};
+                     RAISE EXCEPTION 'Koto: {_options.Schema}.{_options.Table} has the shape of Koto 0.5.0-preview.9 (message_id, processed_at). Replicas of that version may still use it, so Koto does not change it. Leave PostgresProcessedMessageStoreOptions.Table at its default (consumed_messages) or name a new table; drop the old one once no old replica runs.';
                  END IF;
              END $$;
              CREATE TABLE IF NOT EXISTS {QualifiedTable} (
                  consumer     text        NOT NULL,
                  message_id   uuid        NOT NULL,
+                 holder       uuid,
                  claimed_at   timestamptz NOT NULL DEFAULT now(),
                  completed_at timestamptz,
                  PRIMARY KEY (consumer, message_id)

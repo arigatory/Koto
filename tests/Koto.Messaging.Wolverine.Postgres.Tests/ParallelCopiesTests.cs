@@ -4,8 +4,9 @@ using Koto.Messaging.Wolverine.Consuming;
 using Koto.Messaging.Wolverine.Postgres;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using NSubstitute;
 using Npgsql;
-using Envelope = Wolverine.Envelope;
+using Wolverine;
 
 namespace Koto.Messaging.Wolverine.Postgres.Tests;
 
@@ -46,18 +47,24 @@ public sealed class ParallelCopiesTests(PostgresContainerFixture fixture)
         var @event = new PointsTransferred(Guid.NewGuid()) { OccurredAt = DateTimeOffset.UnixEpoch };
 
         var outcomes = await Task.WhenAll(
-            Run(a.HandleAsync(@event, new Envelope(@event), CancellationToken.None)),
-            Run(b.HandleAsync(@event, new Envelope(@event), CancellationToken.None)));
+            Run(a.HandleAsync(@event, Copy(@event), CancellationToken.None)),
+            Run(b.HandleAsync(@event, Copy(@event), CancellationToken.None)));
 
         consumed.Value.Should().Be(1);
-        // The loser either meets the winner at work (MessageInProgressException, so Wolverine retries it) or, when it
-        // arrives after the winner finished, skips the event as done. Under load both happen; neither consumes twice.
-        outcomes.Should().OnlyContain(e => e == null || e is MessageInProgressException);
-        outcomes.Count(e => e is MessageInProgressException).Should().BeLessThanOrEqualTo(1);
+        // The loser meets the winner at work, waits for its outcome and skips the event as done (reprobe-b N7: no
+        // exception for Wolverine to log as a failure).
+        outcomes.Should().OnlyContain(e => e == null);
 
-        // Wolverine's retry of the losing copy finds the event done and skips it.
-        await a.HandleAsync(@event, new Envelope(@event), CancellationToken.None);
+        // A later copy finds the event done and skips it.
+        await a.HandleAsync(@event, Copy(@event), CancellationToken.None);
         consumed.Value.Should().Be(1);
+    }
+
+    private static IMessageContext Copy(PointsTransferred @event)
+    {
+        var context = Substitute.For<IMessageContext>();
+        context.Envelope.Returns(new global::Wolverine.Envelope(@event));
+        return context;
     }
 
     private static async Task<Exception?> Run(Task task)
