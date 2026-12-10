@@ -17,7 +17,8 @@
 | probe3-a Н5: `using AwesomeAssertions;` без `using Koto.Testing.Assertions;` → `does not contain a definition for 'BeSuccess'` | **Исправлено.** Пакет кладёт `build/Koto.Testing.props` с `<Using Include="Koto.Testing.Assertions" />`: при включённых implicit usings (скилл их требует) пространство подключено само | пакет `0.0.0-maptest1` в изолированном `globalPackagesFolder`, потребитель с одним `using AwesomeAssertions;` и `Result.Ok.Should().BeSuccess()` собирается и работает |
 | probe3-a Н5: пример `Entity<TId>`, VO в `details`, хендлер без `await` | В скилле (см. ниже); код не нужен. Сущности теперь видны в карте | — |
 | review3-core Н-8: своё хранилище `Shop.Api` | **Исправлено одной строкой**, как предложил ревьюер: комментарий в `Program.cs` говорит, что хранилище только для запуска примера (команда работает с самим хранимым агрегатом), и называет `AddKotoInMemoryPersistence()` для прототипа | — |
-| review3-core Н-7 | **Не решено — развилка владельца**, ниже | — |
+| review3-core Н-7, часть 1 | **Сделано по решению владельца** (после первого отчёта): `PlaceOrderValidator` удалён; новый запрос `FindOrdersQuery(OrderStatus? Status, int Page, int PageSize) → PagedList<OrderDto>` (`PagedList` из `Koto.Application`), хендлер на `IOrderRepository.FindAsync(bool? cancelled, page, pageSize)`, `FindOrdersValidator` (`Page >= 1`, `PageSize` 1…100), регион `snippet:validator` на нём; GET `/orders` — новый файл `Shop.Api/Endpoints/FindOrdersEndpoint.cs`. Это и пример к Н-4: query string GET привязка не проверяет, страницу без `page` (0) отвечает валидатор. `Shop.WithoutKoto` отвечает так же (тот же код и поле), поэтому поведенческие тесты идут против обеих реализаций | `Shop.Tests/FindOrdersTests.cs` (правила валидатора), `ShopScenarioTests.Orders_are_found_page_by_page_and_by_status` (через конвейер), `ShopBehaviour`: `Orders_are_found_page_by_page_the_newest_first`, `A_page_out_of_range_names_the_parameter` ×4 (400, одна ошибка, поле `page`/`pageSize`, коды `validation.greater-than-or-equal.failed` / `validation.inclusive-between.failed`) для обеих реализаций; карта Shop: раздел `FindOrdersQuery` с двумя строками валидатора |
+| review3-core Н-7, часть 2 (`ForField` на отказе агрегата → 400) | **Не решено — развилка владельца**, ниже | — |
 | review3-runtime мелочь 11: одинаковый `InstanceId` у двух планировщиков | **Исправлено.** `SchedulerId` = имя хоста + случайная часть (`{MachineName}-{Guid:N}`) вместо `AUTO` (имя хоста + тики). Кластер Quartz по-прежнему видит узел по имени хоста | `InstanceIdTests.Two_clustered_schedulers_of_one_process_get_their_own_instance_ids` (без БД, детерминированно); `ClusteredJobStoreTests` на Postgres зелёные |
 
 ## Ломающие изменения
@@ -64,7 +65,19 @@ cluster recovers a stopped node the same way.
   reader, …) : base(reader) … }`); VO в `details` ошибки — свойство ошибки примитивного типа (`decimal Rubles`), потому что
   `details` — это JSON для клиента; хендлер без `await` — тело в синхронном методе и `Task.FromResult(Decide(command))`,
   а не `Task.FromResult<AppResult<Guid>>` в каждой ветке.
-- Решение 5(г) — не моё (интегратор). Н-7 — по решению владельца (ниже).
+- Валидатор (`dotnet-service.md:115-125`, конвенция 11 в `SKILL.md:120`, строка `MustBePresent()` в `error-model.md:63`).
+  Сниппет `koto/validator` теперь `FindOrdersValidator`; блок кода в `dotnet-service.md:119-123` заменить им (там он
+  скопирован без маркеров). Предлагаемый текст вокруг:
+  «A value the domain checks is parsed once, in the handler (`Email.Create(command.Email)` + `.ForField`): the
+  application layer creates the value object and returns its refusal. A validator is only for what never reaches the
+  domain — the paging or the filter of a query. A GET's query string is not checked by binding (a `page` left out is
+  `0`), so a query with paging has a validator:» + сниппет. Конвенция 11: «A validator is for what never reaches the
+  domain: paging and filters of a query (`GreaterThanOrEqualTo`, `InclusiveBetween`), an optional value the handler
+  does not parse (`MustBeValueObjectOrNull`), `Must(…).WithErrorCode(…)`»; `MustBePresent()` из примеров конвенции убрать
+  (тип выражает обязательность, строгая привязка отвечает раньше; правило остаётся в пакете для запросов не из HTTP).
+- Корневой `README.md`: абзац перед сниппетом валидатора я поправил сам (одна фраза: «A validator checks only what never
+  reaches the domain, such as the paging of a query (a GET's query string is not checked by binding)»).
+- Решение 5(г) — не моё (интегратор).
 
 ## Расхождения
 
@@ -86,21 +99,9 @@ cluster recovers a stopped node the same way.
 
 ## Развилки для владельца
 
-### Н-7 (review3-core). Мёртвое правило `PlaceOrderValidator.MustBePresent()` и `ForField` на отказе агрегата
+### Н-7 (review3-core), часть 2. `ForField` на отказе агрегата меняет статус
 
-**Часть 1.** Единственное правило `PlaceOrderValidator` (`samples/Shop/Shop.Application/Orders/PlaceOrder.cs:16-21`,
-сниппет `koto/validator` в README и в `dotnet-service.md`) — `RuleFor(c => c.Lines).MustBePresent()` на ненулевом
-`IReadOnlyList<PlaceOrderLine> Lines`. Строгая привязка отвечает 400 `lines` раньше, правило срабатывает только в обход
-привязки (тело `null` в FastEndpoints — Н-1, его закрывает api-answers). Эталон учит дублировать то, что выражает тип.
-
-| Вариант | Что меняется | Плюсы | Минусы |
-|---|---|---|---|
-| А. Убрать `PlaceOrderValidator` и сниппет `koto/validator` | Shop без валидатора; `AddValidationBehavior()`/`AddKotoValidation` в эталоне остаются для примера wiring или тоже уходят | Эталон не учит лишнему; вычитающий раунд; «необязательность нигде не спрятана» — тип говорит сам | Нет живого примера валидатора: скилл описывает валидатор словами без кода из компилируемого примера; таблица правил валидации в `error-model.md` без сниппета |
-| Б. Заменить правилом, которое тип выразить не может | Например, `RuleFor(c => c.Lines).Must(lines => lines.Select(l => l.Product).Distinct().Count() == lines.Count).WithErrorCode("shop.order.duplicate-product")` или `ListMustContainNumberOfItems(max: …)`; правило «сколько строк в заказе» — правило заказа, поэтому лучше то, что нужно только запросу | Пример валидатора живой и честный; карта показывает строку валидатора | Нужна новая ошибка/код в каталоге Shop, тест на неё (`ShouldBeCovered`), правка сниппета и карты; надо придумать правило, которое правда принадлежит запросу, а не домену |
-| В. Оставить и сказать, что `MustBePresent` — для команд не из HTTP (консьюмер, задача) | Одна строка в скилле | Ничего не ломает | Эталон по-прежнему показывает правило, которое в HTTP не срабатывает; противоречит конвенции 11 («presence the type cannot express») |
-
-Моя рекомендация — Б с правилом про повтор товара в строках: это то, что нужно только запросу, тип его не выражает,
-домен о нём молчит. Но решение за владельцем; код не менял.
+**Часть 1** решена владельцем (см. таблицу выше).
 
 **Часть 2.** `RegisterCustomer.cs:24`: `registered.Errors.ForField(nameof(command.Email))` на отказе агрегата
 превращает `shop.customer.staff-address` из 422 (правило) в 400 (плохой запрос) — карта показывает `| 400 | email |`.
@@ -118,17 +119,26 @@ cluster recovers a stopped node the same way.
   отдаёт мне. Правка локальна (два метода и XML-док класса); при слиянии с раздачей событий в `CommitAsync` конфликтов по
   строкам не жду.
 - `Koto.slnx`: добавлен проект фикстуры `tests/Fixtures/Points`.
+- `samples/Shop.Behaviour.Tests/ShopBehaviour.cs` (ответы в тестах Shop — api-answers): добавлен раздел «Finding orders»
+  перед «Helpers». Успешный ответ читается через `reply.Result` (конверт) — после ADR-041 (успех без конверта) api-answers
+  поправит этот тест вместе с остальными; ошибки читаются так же, как в соседних тестах.
+- `samples/Shop.WithoutKoto/**` (владельца в раунде нет): GET `/orders` с той же пагинацией, `PagingRuleBrokenException`,
+  `Orders.FindAllAsync` — чтобы общие поведенческие тесты шли против обеих реализаций.
+- `README.md` (корень): сниппет `koto/validator` (sync-snippets) и одна фраза перед ним.
 - `tests/Fixtures/Points/IDomainEventHandler.cs` — временная заглушка контракта events-one-road (см. «Расхождения»).
 - Предложение для владельца `Fakes/**`: `FakeRepository<TAgg, TId>` (38 строк) — второй способ сделать то же, что
   `InMemoryRepository` над `new InMemoryUnitOfWork()`: в одной единице работы добавленный агрегат находится и без коммита.
   По правилу «второй способ — повод удалить один» его стоит удалить (тест хендлера:
-  `sealed class Orders(InMemoryUnitOfWork u) : InMemoryRepository<Order, OrderId>(u), IOrderRepository;`). Решать
-  events-one-road или владельцу; эталон (`CancelOrderTests`) пока на `FakeRepository`.
+  наследник `InMemoryRepository<Order, OrderId>` над `new InMemoryUnitOfWork()`, как `Orders` в `ShopScenarioTests`). Решать
+  events-one-road или владельцу; эталон (`CancelOrderTests`) пока на `FakeRepository` — его `FindAsync` бросает
+  `NotSupportedException` («Cancelling an order finds no orders»): у `IOrderRepository` появился запрос, а `FakeRepository`
+  `Where` не умеет.
 
 ## Что удалено
 
 - `InMemoryRepository.All` (заменён `Where`), `InMemoryUnitOfWork.All`.
 - Дубль тестовых часов в `samples/Shop/Shop.Tests/CancelOrderTests.cs`.
+- `PlaceOrderValidator` (и его `MustBePresent()` на ненулевом списке) из `samples/Shop`.
 - Шесть пересылок `DomainMap` → `Behavior` (`IsAggregate`, `IsEventSourced`, `IsValueObject`, `Factories`, `Operations`,
   `IsCompilerGenerated`) — теперь `using static`.
 - Методы, возвращающие ошибку, больше не считаются операциями (строки карты для фабрик ошибок).
@@ -144,7 +154,7 @@ cluster recovers a stopped node the same way.
 
 - `dotnet build Koto.slnx` — 0 предупреждений, 0 ошибок.
 - `Koto.Testing.Tests` 153/153 (+1 пропущенный, как было), `Koto.Scheduling.Tests` 17/17 (Postgres в Testcontainers),
-  `Shop.Tests` 36/36, `Shop.Behaviour.Tests` 41/41, `Koto.Testing.Integration.Tests` 9/9.
+  `Shop.Tests` 44/44, `Shop.Behaviour.Tests` 51/51, `Koto.Testing.Integration.Tests` 9/9.
 - `python3 scripts/sync-snippets.py --check` — чисто.
 - Пакеты для проверки props собраны с версией `0.0.0-maptest1` в изолированный `globalPackagesFolder` (scratchpad).
   Контейнеры Testcontainers сняты (Ryuk); чужие контейнеры не трогал.
