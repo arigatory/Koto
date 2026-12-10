@@ -28,6 +28,7 @@
     <ProjectReference Include="..\Fixtures\Meetups\Meetups.csproj" />
     <ProjectReference Include="..\Fixtures\ClockDomain\ClockDomain.csproj" />
     <ProjectReference Include="..\Fixtures\QueuedEvents\QueuedEvents.csproj" />
+    <ProjectReference Include="..\Fixtures\Points\Points.csproj" />
     <!-- Only to keep the map's HTTP statuses in step with KotoApiOptions. -->
     <ProjectReference Include="..\..\src\Koto.Api.AspNetCore\Koto.Api.AspNetCore.csproj" />
   </ItemGroup>

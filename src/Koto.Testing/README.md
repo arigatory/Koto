@@ -142,14 +142,19 @@ The test writes `docs/domain-map.md` from the code. It is a specification, not a
 
 - every operation of an aggregate or a value object with the errors it **refuses** with, in the order the code
   checks them, and the events it **raises**; the numbers its rules use (`CancellationWindow` = 30 minutes);
-- the domain services and facts — the other public types of the domain with rules of their own, such as a fact
-  from outside handed to an operation (`ReaderStanding`) or a rule over two aggregates — with what they refuse;
+- the entities inside aggregates (`Loan` inside `Book`) with their rules;
+- the domain services and facts — the other public types of the domain with rules of their own or handed to an
+  operation, such as a fact from outside (`ReaderStanding(ReaderId Reader, …)`, built from its constructor) or a rule
+  over two aggregates — with their conditions (`HasUnpaidFines` → `bool`) and what they refuse;
 - the error catalog with the **HTTP status** each code answers by default — the same classifier the API uses
   (`ErrorHttpStatus`), so a code that should be a 404 and is not shows up as 422 right there;
 - every command and query with the operations it **calls** and a table of every **answer** it can give: code,
   HTTP status, the request field it is bound to, and where it comes from (binding, the validator, the handler or
   `Order.Cancel`). A command's table starts with the fields binding requires; `ForField` binds the result it is
-  called on; an answer is listed once. An error the handler enriches is shown in its fuller form.
+  called on; an answer is listed once. An error the handler enriches is shown in its fuller form;
+- what a command's domain events set off in its transaction: each event's handlers (`IDomainEventHandler<T>`), the
+  aggregates they change, the events they raise in turn and the integration events they publish. A handler's
+  refusal is the command's answer, so it is in the command's table.
 
 The map does not show the conditions of a refusal (the `if` before it): a changed condition shows up in the diff of
 the code, a changed number in the numbers of the rules.

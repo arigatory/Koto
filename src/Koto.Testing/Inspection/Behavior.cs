@@ -18,7 +18,7 @@ internal sealed record Answer(Type? Error, string? Rule, string? Field, string O
 
 /// <summary>
 /// What a command or query does: the request fields binding requires (<see cref="Required"/>), the operations it
-/// calls, its possible answers, the events it causes.
+/// calls, its possible answers, the events it causes and what their handlers do in the same transaction.
 /// </summary>
 internal sealed record UseCaseFacts(
     IReadOnlyList<string> Required,
@@ -26,7 +26,16 @@ internal sealed record UseCaseFacts(
     IReadOnlyList<Answer> Answers,
     IReadOnlyList<Type> Events,
     IReadOnlyList<Type> Published,
-    IReadOnlyList<Type> Enriched);
+    IReadOnlyList<Type> Enriched,
+    IReadOnlyList<Reaction> Reactions);
+
+/// <summary>
+/// A handler of a domain event at <see cref="Depth"/> of a command's chain: the operations it calls, the aggregates
+/// they change, the events they raise (<see cref="Loops"/>: already on the chain) and what it publishes.
+/// </summary>
+internal sealed record Reaction(
+    Type Event, Type Handler, int Depth, IReadOnlyList<MethodBase> Calls, IReadOnlyList<Type> Events, IReadOnlyList<Type> Loops,
+    IReadOnlyList<Type> Published);
 
 /// <summary>
 /// Reads the behaviour of a domain and its use cases from compiled code: which errors each operation constructs,
@@ -39,6 +48,8 @@ internal sealed class Behavior
     private const string KotoValidation = "Koto.Validation";
     private const string FluentValidatorRules = "FluentValidation.DefaultValidatorExtensions";
     private const string FluentValidator = "FluentValidation.AbstractValidator`1";
+    // ADR-040's contract, found by name: the map does not need the version of Koto.Application that declares it.
+    private const string DomainEventHandler = "Koto.Application.IDomainEventHandler`1";
 
     private readonly HashSet<Assembly> _own;
     private readonly HashSet<Type> _modelTypes;
@@ -48,16 +59,24 @@ internal sealed class Behavior
     {
         _own = [.. assemblies];
         Types = [.. _own.SelectMany(AssemblyScanning.GetLoadableTypes)];
-        var domains = Types.Where(IsAggregate).Select(type => type.Assembly).ToHashSet();
-        Services = [.. Types.Where(type => domains.Contains(type.Assembly) && IsService(type)).OrderBy(type => type.Name, StringComparer.Ordinal)];
-        _modelTypes = [.. Types.Where(type => IsAggregate(type) || IsValueObject(type)).Concat(Services)];
+        var domain = Types.Where(type => Types.Where(IsAggregate).Any(aggregate => aggregate.Assembly == type.Assembly)).ToArray();
+        var handedIn = domain.Where(IsAggregate).SelectMany(Operations)
+            .SelectMany(operation => operation.GetParameters()).Select(parameter => parameter.ParameterType).ToHashSet();
+        Services = [.. domain.Where(type => IsService(type) && (Operations(type).Any() || Conditions(type).Any() || handedIn.Contains(type)))
+            .OrderBy(type => type.Name, StringComparer.Ordinal)];
+        Entities = [.. domain.Where(type => !type.IsAbstract && !IsAggregate(type) && DerivesFrom(type, typeof(Entity<>)))
+            .OrderBy(type => type.Name, StringComparer.Ordinal)];
+        _modelTypes = [.. Types.Where(type => IsAggregate(type) || IsValueObject(type)).Concat(Services).Concat(Entities)];
     }
 
     /// <summary>
     /// The domain services and facts: the other public types of an assembly that holds aggregates, with rules of
-    /// their own — a rule over two aggregates, a fact from outside handed to an operation.
+    /// their own or handed to an operation — a rule over two aggregates, a fact from outside.
     /// </summary>
     public IReadOnlyList<Type> Services { get; }
+
+    /// <summary>The entities that live inside aggregates.</summary>
+    public IReadOnlyList<Type> Entities { get; }
 
     /// <summary>Every loadable type of the assemblies.</summary>
     public IReadOnlyList<Type> Types { get; }
@@ -81,7 +100,7 @@ internal sealed class Behavior
         && !typeof(Delegate).IsAssignableFrom(type) && !IsCompilerGenerated(type)
         && !IsAggregate(type) && !IsValueObject(type) && !typeof(Error).IsAssignableFrom(type)
         && !typeof(IDomainEvent).IsAssignableFrom(type) && !DerivesFrom(type, typeof(StronglyTypedId<>)) && !DerivesFrom(type, typeof(Entity<>))
-        && !IsApplication(type) && Operations(type).Any();
+        && !IsApplication(type);
 
     // A handler, a request, a validator, a repository: the application layer, even when it shares an assembly with the domain.
     private static bool IsApplication(Type type)
@@ -101,12 +120,22 @@ internal sealed class Behavior
             .Where(method => method.ReturnType == typeof(Result<>).MakeGenericType(type))
             .OrderBy(method => method.MetadataToken);
 
-    /// <summary>The public methods a type declares itself (no accessors, overrides or compiler-generated members).</summary>
+    /// <summary>
+    /// The public methods a type declares itself (no accessors, overrides or compiler-generated members); a method
+    /// that only builds an error (<c>BasketErrors.Closed()</c>) is no rule.
+    /// </summary>
     public static IEnumerable<MethodInfo> Operations(Type type) =>
         type.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly)
             .Where(method => !method.IsSpecialName && !IsCompilerGenerated(method)
-                             && method.GetBaseDefinition().DeclaringType == type)
+                             && method.GetBaseDefinition().DeclaringType == type && !typeof(Error).IsAssignableFrom(method.ReturnType))
             .OrderBy(method => method.MetadataToken);
+
+    /// <summary>The conditions a type answers: its public computed <c>bool</c> properties (<c>HasUnpaidFines</c>).</summary>
+    public static IEnumerable<PropertyInfo> Conditions(Type type) =>
+        type.GetProperties(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
+            // The getter of an auto-property is compiler-generated: that is data, not a condition.
+            .Where(property => property.PropertyType == typeof(bool) && property.GetMethod is { } getter && !IsCompilerGenerated(getter))
+            .OrderBy(property => property.MetadataToken);
 
     public static bool DerivesFrom(Type type, Type openGenericBase)
     {
@@ -190,6 +219,9 @@ internal sealed class Behavior
 
         foreach (var (_, handle) in HandlersOf(request))
             Trace(handle, trail, [handle]);
+        List<Type> raised = [.. trail.Events.Distinct()];
+        var reactions = new List<Reaction>();
+        React(raised, [], reactions, trail);
 
         var answers = new List<Answer>();
         foreach (var group in trail.Groups)
@@ -207,11 +239,42 @@ internal sealed class Behavior
 
         return new UseCaseFacts(
             required,
-            [.. trail.Calls.Distinct()],
+            [.. trail.Calls.Select(NameOf).Distinct()],
             [.. Enrich(Once(answers))],
-            [.. trail.Events.Distinct()],
+            raised,
             [.. trail.Published.Distinct()],
-            [.. trail.Enriched.Distinct()]);
+            [.. trail.Enriched.Distinct()],
+            reactions);
+    }
+
+    /// <summary>The handlers of a domain event (ADR-040), by name.</summary>
+    public IEnumerable<(Type Handler, MethodInfo Handle)> EventHandlersOf(Type @event) =>
+        from type in Types
+        where type is { IsAbstract: false, IsInterface: false }
+        from contract in type.GetInterfaces()
+        where contract.IsGenericType && contract.GetGenericTypeDefinition().FullName == DomainEventHandler
+              && contract.GetGenericArguments()[0].IsAssignableFrom(@event)
+        orderby type.Name
+        select (type, type.GetInterfaceMap(contract).TargetMethods[0]);
+
+    // The handlers of each event, in the command's transaction, and the handlers of the events they raise in turn,
+    // until an event comes round again. Their refusals join the command's trail: they are the command's answers.
+    private void React(IEnumerable<Type> events, List<Type> chain, List<Reaction> reactions, Trail command)
+    {
+        foreach (var @event in events)
+        {
+            List<Type> path = [.. chain, @event];
+            foreach (var (handler, handle) in EventHandlersOf(@event))
+            {
+                var trail = new Trail(handler.Name);
+                Trace(handle, trail, [handle]);
+                command.Groups.AddRange(trail.Groups);
+                List<Type> raised = [.. trail.Events.Distinct()];
+                var loops = raised.Where(path.Contains).ToList();
+                reactions.Add(new Reaction(@event, handler, chain.Count, [.. trail.Calls.Distinct()], raised, loops, [.. trail.Published.Distinct()]));
+                React(raised.Except(loops), path, reactions, command);
+            }
+        }
     }
 
     // A field binding requires: a parameter of the command's constructor that is neither nullable nor optional
@@ -299,7 +362,7 @@ internal sealed class Behavior
     {
         public string Origin { get; } = origin;
         public List<Group> Groups { get; } = [];
-        public List<string> Calls { get; } = [];
+        public List<MethodBase> Calls { get; } = [];
         public List<Type> Events { get; } = [];
         public List<Type> Published { get; } = [];
         public List<Type> Enriched { get; } = [];
@@ -398,7 +461,7 @@ internal sealed class Behavior
             if (IsOperation(target) && !visited.Contains(MethodBodies.Definition(target)))
             {
                 var facts = Of(target);
-                trail.Calls.Add(NameOf(target));
+                trail.Calls.Add(MethodBodies.Definition(target));
                 var groups = trail.Groups.Count;
                 trail.Add(NameOf(target), facts.Refusals);
                 justCalled = trail.Groups.Count > groups ? trail.Groups[^1] : null;

@@ -30,6 +30,7 @@
     <Project Path="tests/Fixtures/Meetups/Meetups.csproj" />
     <Project Path="tests/Fixtures/MisplacedValidator/MisplacedValidator.csproj" />
     <Project Path="tests/Fixtures/ParcelContracts/ParcelContracts.csproj" />
+    <Project Path="tests/Fixtures/Points/Points.csproj" />
     <Project Path="tests/Fixtures/PureDomain/PureDomain.csproj" />
     <Project Path="tests/Fixtures/QueuedEvents/QueuedEvents.csproj" />
     <Project Path="tests/Fixtures/StartupApp/StartupApp.csproj" />

@@ -48,9 +48,10 @@ public static class DomainMap
         map.Append("answers in the route instead).\n");
 
         WriteAggregates(map, types.Where(IsAggregate), docs, behavior);
+        WriteEntities(map, behavior.Entities, types.Where(IsAggregate).ToArray(), docs, behavior);
         WriteValueObjects(map, types.Where(type => !IsAggregate(type) && IsValueObject(type)), docs, behavior);
         WriteServices(map, behavior.Services, docs, behavior);
-        WriteEvents(map, types.Where(type => typeof(IDomainEvent).IsAssignableFrom(type)), docs);
+        WriteEvents(map, types.Where(type => typeof(IDomainEvent).IsAssignableFrom(type)), docs, behavior);
         WriteErrors(map, assemblies);
         WriteUseCases(map, "Commands", types.Where(type => typeof(ICommandBase).IsAssignableFrom(type)), docs, behavior);
         WriteUseCases(map, "Queries", types.Where(type => typeof(IQueryBase).IsAssignableFrom(type)), docs, behavior);
@@ -182,6 +183,24 @@ public static class DomainMap
         }
     }
 
+    // - `Receipt` (inside `Ledger`) — summary
+    //   - `IsLarge(int threshold)` → `bool`
+    private static void WriteEntities(StringBuilder map, IEnumerable<Type> entities, Type[] aggregates, Summaries docs, Behavior behavior)
+    {
+        var any = false;
+        foreach (var entity in entities)
+        {
+            if (!any)
+                map.Append("\n## Entities\n\n");
+            any = true;
+
+            var owners = aggregates.Where(aggregate => aggregate.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+                .Any(field => field.FieldType == entity || field.FieldType.GetGenericArguments().Contains(entity)));
+            var inside = string.Join(", ", owners.Select(owner => $"`{owner.Name}`"));
+            WriteRules(map, entity, inside.Length > 0 ? $"- `{entity.Name}` (inside {inside})" : $"- `{entity.Name}`", docs, behavior);
+        }
+    }
+
     // - `Calendar` — summary
     //   - `Clash(Meetup first, Meetup second)` → `bool`
     private static void WriteServices(StringBuilder map, IEnumerable<Type> services, Summaries docs, Behavior behavior)
@@ -193,17 +212,33 @@ public static class DomainMap
                 map.Append("\n## Domain services and facts\n\n");
             any = true;
 
-            var data = Data(service);
-            map.Append(data.Length > 0 ? $"- `{service.Name}({data})`" : $"- `{service.Name}`");
-            if (docs.Of(service) is { } summary)
-                map.Append(" — ").Append(summary);
-            map.Append('\n');
-            foreach (var operation in Operations(service))
-                WriteOperation(map, operation, "  ", docs, behavior);
+            // What it is built from: the parameters of its public constructor, not every property it shows.
+            var constructor = service.GetConstructors().MaxBy(constructor => constructor.GetParameters().Length);
+            var data = string.Join(", ", constructor?.GetParameters().Select(parameter => $"{Name(Nullability.Create(parameter))} {parameter.Name}") ?? []);
+            WriteRules(map, service, data.Length > 0 ? $"- `{service.Name}({data})`" : $"- `{service.Name}`", docs, behavior);
         }
     }
 
-    private static void WriteEvents(StringBuilder map, IEnumerable<Type> events, Summaries docs)
+    // A type with its summary, then its conditions (`HasUnpaidFines` → `bool`) and its operations.
+    private static void WriteRules(StringBuilder map, Type type, string line, Summaries docs, Behavior behavior)
+    {
+        map.Append(line);
+        if (docs.Of(type) is { } summary)
+            map.Append(" — ").Append(summary);
+        map.Append('\n');
+        foreach (var condition in Behavior.Conditions(type))
+        {
+            map.Append($"  - `{condition.Name}` → `bool`");
+            if (docs.Of(condition) is { } said)
+                map.Append(" — ").Append(said);
+            map.Append('\n');
+        }
+
+        foreach (var operation in Operations(type))
+            WriteOperation(map, operation, "  ", docs, behavior);
+    }
+
+    private static void WriteEvents(StringBuilder map, IEnumerable<Type> events, Summaries docs, Behavior behavior)
     {
         var any = false;
         foreach (var @event in events)
@@ -215,6 +250,9 @@ public static class DomainMap
             if (docs.Of(@event) is { } summary)
                 map.Append(" — ").Append(summary);
             map.Append('\n');
+            var handlers = behavior.EventHandlersOf(@event).Select(handler => $"`{handler.Handler.Name}`").ToArray();
+            if (handlers.Length > 0)
+                map.Append($"  - handled by {string.Join(", ", handlers)}\n");
         }
     }
 
@@ -270,6 +308,7 @@ public static class DomainMap
                 does.Add("Publishes " + string.Join(", ", facts.Published.Select(@event => $"`{@event.Name}`")) + ".");
             if (does.Count > 0)
                 map.Append('\n').Append(string.Join(" ", does)).Append('\n');
+            WriteReactions(map, facts.Reactions);
 
             if (facts.Answers.Count == 0 && facts.Required.Count == 0)
                 continue;
@@ -293,6 +332,37 @@ public static class DomainMap
                 var origin = answer.Origin is "validator" or "handler" ? answer.Origin : $"`{answer.Origin}`";
                 map.Append($"| `{code}` | {status} | {field} | {error} | {origin} |\n");
             }
+        }
+    }
+
+    // In the same transaction:
+    //
+    // - `PointsSent` → `CreditTheRecipient`: changes `Account` (`Account.Receive`); raises `PointsReceived`
+    //   - `PointsReceived` → `RecordTheReceipt`: …
+    private static void WriteReactions(StringBuilder map, IReadOnlyList<Reaction> reactions)
+    {
+        if (reactions.Count == 0)
+            return;
+
+        map.Append("\nIn the same transaction:\n\n");
+        foreach (var reaction in reactions)
+        {
+            var does = new List<string>();
+            var changes = reaction.Calls.Where(call => !call.IsStatic && IsAggregate(call.DeclaringType!)).GroupBy(call => call.DeclaringType!)
+                .Select(owner => $"`{owner.Key.Name}` ({string.Join(", ", owner.Select(call => $"`{Behavior.NameOf(call)}`"))})").ToArray();
+            var calls = reaction.Calls.Where(call => call.IsStatic || !IsAggregate(call.DeclaringType!)).Select(call => $"`{Behavior.NameOf(call)}`").ToArray();
+            if (calls.Length > 0)
+                does.Add("calls " + string.Join(", ", calls));
+            if (changes.Length > 0)
+                does.Add("changes " + string.Join(", ", changes));
+            if (reaction.Events.Count > 0)
+                does.Add("raises " + string.Join(", ", reaction.Events.Select(@event =>
+                    reaction.Loops.Contains(@event) ? $"`{@event.Name}` (a loop: the commit stops it)" : $"`{@event.Name}`")));
+            if (reaction.Published.Count > 0)
+                does.Add("publishes " + string.Join(", ", reaction.Published.Select(@event => $"`{@event.Name}`")));
+
+            map.Append(new string(' ', 2 * reaction.Depth)).Append($"- `{reaction.Event.Name}` → `{reaction.Handler.Name}`");
+            map.Append(does.Count > 0 ? ": " + string.Join("; ", does) : "").Append('\n');
         }
     }
 
@@ -447,6 +517,8 @@ public static class DomainMap
         }
 
         public string? Of(Type type) => _byMember.GetValueOrDefault("T:" + type.FullName);
+
+        public string? Of(PropertyInfo property) => _byMember.GetValueOrDefault($"P:{TypeId(property.DeclaringType!)}.{property.Name}");
 
         public string? Of(FieldInfo field) => _byMember.GetValueOrDefault($"F:{field.DeclaringType!.FullName}.{field.Name}");
 
