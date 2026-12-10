@@ -1,0 +1,19 @@
+src/Koto.Application/DomainEvents/DomainEventHandlersCheck.cs
+  s_9ae39fcc5ce5a9::t_137d03cda39fd6 15-16,47,50-51
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "97adcffec1d09a4dc2021c14f36626ac96ea41c2",
+  "prompts": {},
+  "sessions": {
+    "s_9ae39fcc5ce5a9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fd2e0362-378e-4f8d-a0ea-48b287c29fc4",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
