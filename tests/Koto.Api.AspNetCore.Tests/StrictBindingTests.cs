@@ -70,7 +70,7 @@ public class StrictBindingTests
                 })
                 .Configure(app =>
                 {
-                    app.UseKotoExceptionHandler();
+                    app.UseKotoErrorResponses();
                     app.UseRouting();
                     app.UseEndpoints(endpoints =>
                     {

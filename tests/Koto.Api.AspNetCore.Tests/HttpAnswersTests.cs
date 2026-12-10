@@ -31,7 +31,7 @@ public sealed class ShelvesController : ControllerBase
 
 /// <summary>
 /// ADR-041 for Minimal APIs and MVC: a success is the result itself (204 without a value); every failure, the ones no
-/// endpoint wrote included, is the envelope — <c>UseKotoExceptionHandler()</c> puts both in the pipeline.
+/// endpoint wrote included, is the envelope — <c>UseKotoErrorResponses()</c> puts both in the pipeline.
 /// </summary>
 public class HttpAnswersTests
 {
@@ -48,7 +48,7 @@ public class HttpAnswersTests
                 })
                 .Configure(app =>
                 {
-                    app.UseKotoExceptionHandler();
+                    app.UseKotoErrorResponses();
                     app.UseRouting();
                     app.UseEndpoints(endpoints =>
                     {

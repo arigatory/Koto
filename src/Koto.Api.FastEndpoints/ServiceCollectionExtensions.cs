@@ -41,7 +41,7 @@ public static class ServiceCollectionExtensions
     public static IApplicationBuilder UseKotoApi(this IApplicationBuilder app)
     {
         app.UseMiddleware<CorrelationIdMiddleware>();
-        app.UseKotoExceptionHandler();
+        app.UseKotoErrorResponses();
         return app;
     }
 }

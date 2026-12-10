@@ -212,6 +212,23 @@ public sealed class ServiceHttpClientTests
         new Koto.Api.AspNetCore.KotoApiOptions().StatusCodeFor(error).Should().Be(502);
     }
 
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized, "general.request.unauthorized", "general.remote.upstream-failed")]
+    [InlineData(HttpStatusCode.Forbidden, "general.request.forbidden", "general.remote.upstream-failed")]
+    [InlineData(HttpStatusCode.UnsupportedMediaType, "general.media-type.unsupported", "general.remote.upstream-failed")]
+    [InlineData(HttpStatusCode.TooManyRequests, "general.request.rate-limited", "general.remote.rate-limited")]
+    public async Task An_envelope_no_endpoint_wrote_maps_by_its_status(HttpStatusCode status, string remote, string code)
+    {
+        var client = new WeatherClient(DummyClient());
+        var body = $$$"""{"success":false,"result":null,"errors":[{"code":"{{{remote}}}","message":"m","field":null,"details":{}}],"correlationId":null,"timestamp":"2026-12-11T00:00:00+00:00"}""";
+
+        var withValue = await client.ReadAsync(Json(status, body));
+        var withoutValue = await client.ReadWithoutValueAsync(Json(status, body));
+
+        withValue.FirstError.Code.Should().Be(code);
+        withoutValue.FirstError.Code.Should().Be(code);
+    }
+
     [Fact]
     public async Task Non_envelope_404_maps_to_resource_not_found()
     {

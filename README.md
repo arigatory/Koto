@@ -325,7 +325,7 @@ public sealed class ErrorHandlingMiddleware(RequestDelegate next, ILogger<ErrorH
     {
         CustomerNotFoundException or OrderNotFoundException => StatusCodes.Status404NotFound,
         OrderAlreadyCancelledException or EmailAlreadyRegisteredException => StatusCodes.Status409Conflict,
-        { Field: not null } => StatusCodes.Status400BadRequest,
+        _ when error.Code.StartsWith("general.") || error.Code.StartsWith("validation.") => StatusCodes.Status400BadRequest,
         _ => StatusCodes.Status422UnprocessableEntity,
     };
 

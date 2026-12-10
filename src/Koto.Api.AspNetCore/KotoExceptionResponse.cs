@@ -94,7 +94,7 @@ public static class KotoExceptionResponse
     /// </list>
     /// The envelope carries <see cref="CorrelationContext.Current"/> — the library's one correlation id.
     /// </summary>
-    public static IApplicationBuilder UseKotoExceptionHandler(this IApplicationBuilder app)
+    public static IApplicationBuilder UseKotoErrorResponses(this IApplicationBuilder app)
     {
         ArgumentNullException.ThrowIfNull(app);
         app.UseStatusCodePages(KotoStatusCodeResponse.WriteAsync);

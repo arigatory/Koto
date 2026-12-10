@@ -262,3 +262,68 @@ public sealed record FindOrdersQuery(string Status, int Page, string? Tag, int S
 - Карта домена `samples/Shop/docs/domain-map.md`, перегенерированная тестом, сверена с кодом (`CountTheOpenOrder`,
   `FreeTheOrderSlot`, `AnnounceTheCancellation`, `Customer.TakeOrder`/`ReleaseOrder`, `CustomerHasTooManyOpenOrders`) и
   закоммичена.
+
+## Решения владельца 2 (2026-12-11): 5, 6, 7, 9
+
+Ветка `fix/rv3-api-answers`, перемотана на `fix/review-2026-12` (`7fe0140`). Решения 1–4 делает events-one-road;
+Application/Startup, Marten и консьюмеры не трогались.
+
+### 5. `ServiceHttpClient`: конверт ответа не от эндпоинта — по статусу
+
+Конверт, единственная ошибка которого — код из `ServiceHttpClient.CodesReadByStatus`, обрабатывается через
+`MapErrorResponse` по статусу, как раньше ответ без тела (оба `ReadResultAsync`). Набор — коды, которые пишет
+`UseKotoErrorResponses()`: `general.request.unauthorized`, `general.request.forbidden`, `general.route.not-found`,
+`general.method.not-allowed`, `general.media-type.unsupported`, `general.request.rate-limited`, `general.request.refused`
+и `general.server.internal-error` (его пишут и обработчик статусов для 5xx, и обработчик исключений; раньше сосед с 500
+доходил до своего клиента как `RemoteError` с кодом `general.*`, то есть 400). `Koto.Infrastructure.Http` не ссылается на
+`Koto.Api.AspNetCore`, поэтому коды записаны строками; тест сверяет набор с типами ошибок пакета API.
+Тесты: `ServiceHttpClientTests.An_envelope_no_endpoint_wrote_maps_by_its_status` (401, 403, 415 → `upstream-failed`,
+429 → `general.remote.rate-limited`; с значением и без), `KotoServerAnswersTests.The_envelope_of_a_refusal_no_endpoint_wrote_is_an_error_by_its_status`
+(хост Koto: маршрут → `ResourceNotFound`, 405 и исключение 500 → `UpstreamFailed`),
+`.The_codes_read_by_status_are_the_codes_Koto_writes_for_answers_no_endpoint_wrote`.
+Наблюдение, не исправлялось: `general.request.malformed` и `general.value.is-required` соседа (этот сервис собрал неверный
+запрос) по-прежнему доходят до своего клиента как 400 — это ответы эндпоинта, решение 5 их не покрывает.
+
+### 6. Строгая привязка GET остаётся
+
+`FindOrdersValidator` проверок присутствия не содержал — только пределы `Page >= 1`, `1 <= PageSize <= 100`; они
+остались. Исправлен устаревший комментарий над ним («A GET's query string is not checked by binding: a page left out is 0»).
+Текст для скилла: в `references/dotnet-service.md:168` убрать «a GET's query string is not checked that way — validate it»,
+вместо неё: «a request without a body (a GET) is bound from the route and the query string the same way: a value its type
+requires and left out is `general.value.is-required` with its field». В таблице SKILL.md строку «Presence of request values»
+дополнить «— in the body, the route and the query string».
+
+### 7. `UseKotoExceptionHandler()` → `UseKotoErrorResponses()`
+
+Переименовано без синонима (`KotoExceptionResponse.cs`, вызов в `UseKotoApi()`, XML-документация, тесты, ADR-041).
+Править у интегратора: `src/Koto.Api.AspNetCore/README.md`, `docs/migrations/0.4-to-0.5.md`, `docs/principles/errors-and-results.md`,
+`skills/koto/references/error-model.md`, `skills/koto/references/dotnet-service.md` (там старое имя). Для руководства:
+```csharp
+// before
+app.UseKotoExceptionHandler();
+// after: the exception handler and the envelope for answers no endpoint wrote (401, 403, 404, 405, 415, 429)
+app.UseKotoErrorResponses();
+```
+
+### 9. Статус — только по коду
+
+`ErrorHttpStatus.Of(code, fallback)` без `boundToField`; `KotoApiOptions.StatusCodeFor` и `DomainMap` вызывают его так же.
+400 — `general.*`, `validation.*`; отказ домена с полем — 422. Записано в ADR-026 §3.5 (ревизия) и в шапке ADR-026.
+Тесты: `ErrorHttpStatusTests.A_refusal_of_the_domain_is_422_and_a_request_not_understood_is_400`,
+`KotoApiOptionsTests.A_field_does_not_change_the_status_only_the_code_does`, `.Status_for_list_is_status_of_first_error` (422);
+ожидания карты в `DomainMapBehaviourTests` (`meetups.title.*`, `meetups.capacity.negative` с полем → 422).
+Карта Shop перегенерирована тестом и сверена: `shop.order-line.no-product`, `shop.order-line.quantity-not-positive`,
+`shop.email.malformed`, `shop.customer.staff-address` — 422 (поле осталось), вводный абзац больше не говорит о 400 для поля.
+Сценарии `Shop.Behaviour.Tests`: невалидный адрес, адрес сотрудника и плохие строки заказа — 422 в обеих реализациях;
+`Shop.WithoutKoto` (`ErrorHandlingMiddleware.StatusOf`, сниппет `plain/error-handling` в README обновлён) решает по коду: `general.*`
+и `validation.*` — 400, остальное — 422.
+
+Строка для руководства по миграции:
+> **Statuses: only the code decides.** A refusal of the domain bound to a field (`ForField`, a value object's error from a
+> validator) answers 422, not 400: `shop.email.malformed` with `field: "email"` was 400 and is 422. 400 is left for a
+> request that was not understood (`general.*`, `validation.*`). `ErrorHttpStatus.Of(code, boundToField)` is now
+> `ErrorHttpStatus.Of(code)`.
+
+Также у интегратора: README `Koto.Api.AspNetCore` и `Koto.Api.FastEndpoints` («field-bound 400»), таблица статусов в
+`skills/koto/references/error-model.md` (строка «…or the error is bound to a `field` | 400» → «code starts with `general.`
+or `validation.` | 400»; «a field does not change the status»).

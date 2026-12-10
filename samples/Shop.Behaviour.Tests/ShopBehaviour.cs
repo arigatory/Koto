@@ -66,7 +66,7 @@ public abstract class ShopBehaviour<TApp> : IDisposable
     {
         var reply = await Post("/customers", new { email = text });
 
-        reply.Status.Should().Be(HttpStatusCode.BadRequest);
+        reply.Status.Should().Be(HttpStatusCode.UnprocessableEntity);
         reply.Errors.Should().ContainSingle();
         reply.Errors[0].Code.Should().Be("shop.email.malformed");
         reply.Errors[0].Field.Should().Be("email");
@@ -90,7 +90,7 @@ public abstract class ShopBehaviour<TApp> : IDisposable
     {
         var reply = await Post("/customers", new { email = "kate@shop.example" });
 
-        reply.Status.Should().Be(HttpStatusCode.BadRequest);
+        reply.Status.Should().Be(HttpStatusCode.UnprocessableEntity);
         reply.Errors.Should().ContainSingle();
         reply.Errors[0].Code.Should().Be("shop.customer.staff-address");
         reply.Errors[0].Field.Should().Be("email");
@@ -163,7 +163,7 @@ public abstract class ShopBehaviour<TApp> : IDisposable
             lines = new[] { new { product = "", quantity = 1 }, new { product = "Green tea", quantity = 0 } },
         });
 
-        reply.Status.Should().Be(HttpStatusCode.BadRequest);
+        reply.Status.Should().Be(HttpStatusCode.UnprocessableEntity);
         reply.Errors.Select(error => error.Code)
             .Should().Equal("shop.order-line.no-product", "shop.order-line.quantity-not-positive");
         reply.Errors.Should().OnlyContain(error => error.Field == "lines");

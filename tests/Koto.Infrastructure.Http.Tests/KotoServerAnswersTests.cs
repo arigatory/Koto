@@ -47,7 +47,7 @@ public sealed class KotoServerAnswersTests
                 })
                 .Configure(app =>
                 {
-                    app.UseKotoExceptionHandler();
+                    app.UseKotoErrorResponses();
                     app.UseRouting();
                     app.UseEndpoints(endpoints =>
                     {
@@ -56,6 +56,7 @@ public sealed class KotoServerAnswersTests
                                 ? AppResult<ForecastDto>.Success(new ForecastDto("London", 22.5))
                                 : AppResult<ForecastDto>.Failure(EnrichedError.From(new ForecastNotFound(city)))).ToHttpResult(http));
                         endpoints.MapPost("/forecasts/{city}/refresh", (string city, HttpContext http) => AppResult.Ok.ToHttpResult(http));
+                        endpoints.MapGet("/crash", string () => throw new InvalidOperationException("boom"));
                         endpoints.MapGet("/gateway", () => Results.Content("<html>Bad gateway</html>", "text/html", statusCode: 502));
                     });
                 }))
@@ -96,14 +97,33 @@ public sealed class KotoServerAnswersTests
         error.Details.Should().ContainKey("city");
     }
 
+    // Owner decision 5 (2026-12-11): a refusal no endpoint of the other service wrote — its authentication, routing, rate
+    // limiter, exception handler — says something about this service's call, not about this service's client. It goes
+    // through MapErrorResponse by its status, as a body-less answer did before ADR-041, and is never passed on as is.
     [Fact]
-    public async Task The_envelope_of_a_refusal_no_endpoint_wrote_is_read_too()
+    public async Task The_envelope_of_a_refusal_no_endpoint_wrote_is_an_error_by_its_status()
     {
         using var host = await StartAsync();
 
-        var result = await ClientOf(host).ReadAsync("/nowhere", CancellationToken.None);
+        var route = await ClientOf(host).ReadAsync("/nowhere", CancellationToken.None);
+        var method = await ClientOf(host).ReadAsync("/forecasts/london/refresh", CancellationToken.None);
+        var crash = await ClientOf(host).ReadAsync("/crash", CancellationToken.None);
 
-        result.FirstError.Should().BeOfType<RemoteError>().Which.Code.Should().Be("general.route.not-found");
+        route.FirstError.Should().BeOfType<HttpErrors.ResourceNotFound>();
+        method.FirstError.Should().BeOfType<HttpErrors.UpstreamFailed>().Which.StatusCode.Should().Be(405);
+        crash.FirstError.Should().BeOfType<HttpErrors.UpstreamFailed>().Which.StatusCode.Should().Be(500);
+    }
+
+    [Fact]
+    public void The_codes_read_by_status_are_the_codes_Koto_writes_for_answers_no_endpoint_wrote()
+    {
+        Error[] written =
+        [
+            new NotSignedIn(), new NotAllowed(), new NoSuchRoute(), new MethodNotAllowed(), new MediaTypeNotSupported(),
+            new TooManyRequests(), new RequestRefused(418), new ServerError(),
+        ];
+
+        ServiceHttpClient.CodesReadByStatus.Should().BeEquivalentTo(written.Select(error => error.Code));
     }
 
     [Fact]

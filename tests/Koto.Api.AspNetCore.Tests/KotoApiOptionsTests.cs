@@ -30,11 +30,13 @@ public class KotoApiOptionsTests
         StatusFor(code).Should().Be(422);
 
     [Fact]
-    public void Field_bound_errors_default_to_400()
+    public void A_field_does_not_change_the_status_only_the_code_does()
     {
-        var error = new TestError("users.email.custom-rule", "msg").ForField("Email");
+        var rule = new TestError("users.email.custom-rule", "msg").ForField("Email");
+        var missing = new TestError("general.value.is-required", "msg").ForField("Email");
 
-        new KotoApiOptions().StatusCodeFor(error).Should().Be(400);
+        new KotoApiOptions().StatusCodeFor(rule).Should().Be(422);
+        new KotoApiOptions().StatusCodeFor(missing).Should().Be(400);
     }
 
     [Fact]
@@ -66,11 +68,11 @@ public class KotoApiOptionsTests
     {
         var errors = new Error[]
         {
-            new TestError("orders.order.payment-failed", "first").ForField("payment"),   // field-bound → 400
+            new TestError("orders.order.payment-failed", "first").ForField("payment"),   // a rule → 422, field or not
             new TestError("orders.order.not-found", "second"),                           // would be 404 on its own
         };
 
-        new KotoApiOptions().StatusCodeFor(errors).Should().Be(400);
+        new KotoApiOptions().StatusCodeFor(errors).Should().Be(422);
     }
 
     [Fact]
