@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Test fixture: a parcel service written the way a Koto service is written (ADR-040, ADR-042): an EF Core aggregate,
+    a domain event handler that publishes an integration event, Wolverine subscribers that only record what arrived, and
+    a consumer that turns an integration event into a command. Its own assembly, so that a host scanning it does not
+    see the domain events of other fixtures the tests reference.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\Koto.Messaging.Wolverine\Koto.Messaging.Wolverine.csproj" />
+    <ProjectReference Include="..\..\..\src\Koto.Infrastructure.EFCore\Koto.Infrastructure.EFCore.csproj" />
+  </ItemGroup>
+
+</Project>

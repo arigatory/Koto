@@ -19,7 +19,7 @@ public sealed record Coins
 {
     private Coins(int amount) => Amount = amount;
 
-    public int Amount { get; private init; }
+    public int Amount { get; }
 
     public static Result<Coins> Create(int amount) => amount < 0 ? new CoinsCannotBeNegative(amount) : new Coins(amount);
 }
@@ -29,8 +29,14 @@ public sealed record NotEnoughCoins(WalletId Wallet, int Balance, int Wanted)
 
 public sealed record WalletFrozen(WalletId Wallet) : Error("wallets.wallet.frozen", "The wallet is frozen.");
 
-/// <summary>Coins left the sender; the recipient gets them in a handler of this event.</summary>
+/// <summary>Coins left the sender; the recipient gets them in a handler of this event, in the same transaction.</summary>
 public sealed record CoinsSent(TransferId TransferId, WalletId From, WalletId To, Coins Coins, DateTimeOffset SentAt) : DomainEvent;
+
+/// <summary>Coins arrived. Raised by the recipient, so a chain of handlers continues from it.</summary>
+public sealed record CoinsReceived(TransferId TransferId, WalletId To, Coins Coins) : DomainEvent;
+
+[NoHandler]
+public sealed record WalletFrozenDomainEvent(WalletId Wallet) : DomainEvent;
 
 public sealed class Wallet : AggregateRoot<WalletId>
 {
@@ -56,17 +62,19 @@ public sealed class Wallet : AggregateRoot<WalletId>
         return Result.Ok;
     }
 
-    public Result Receive(Coins coins)
+    public Result Receive(TransferId transfer, Coins coins)
     {
         if (IsFrozen)
             return new WalletFrozen(Id);
 
         Balance += coins.Amount;
+        AddDomainEvent(new CoinsReceived(transfer, Id, coins));
         return Result.Ok;
     }
 
-    /// <summary>The coins of a transfer the recipient refused come back, frozen or not.</summary>
-    public void TakeBack(Coins coins) => Balance += coins.Amount;
-
-    public void Freeze() => IsFrozen = true;
+    public void Freeze()
+    {
+        IsFrozen = true;
+        AddDomainEvent(new WalletFrozenDomainEvent(Id));
+    }
 }

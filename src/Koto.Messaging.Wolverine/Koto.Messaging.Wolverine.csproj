@@ -21,10 +21,6 @@
     <PackageReference Include="Microsoft.Extensions.Options" Version="10.0.7" />
   </ItemGroup>
 
-  <ItemGroup>
-    <!-- The startup checks of the Postgres package read compiled code with the same reader (Inspection/CompiledCode). -->
-    <InternalsVisibleTo Include="Koto.Messaging.Wolverine.Postgres" />
-  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\Koto.Application\Koto.Application.csproj" />

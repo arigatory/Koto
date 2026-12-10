@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Npgsql;
+using Parcels;
 using Testcontainers.PostgreSql;
 using Wolverine;
 
@@ -42,13 +43,13 @@ public static class OutboxHost
             .UseWolverine(opts =>
             {
                 opts.UseKotoDurableOutbox(connectionString);
-                opts.UseKotoInProcessMessaging(typeof(ParcelShippedHandler).Assembly);
+                opts.UseKotoInProcessMessaging(typeof(ParcelAnnouncedHandler).Assembly);
                 extra?.Invoke(opts);
             })
             .ConfigureServices(services =>
             {
                 services.AddKotoEFCore<ParcelDb>(o => o.UseNpgsql(connectionString));
-                services.AddKotoWolverine(o => o.AllowInMemoryProcessedMessageStore = true); // a test host: no consumers to deduplicate
+                services.AddKotoWolverine(o => o.AllowInMemoryProcessedMessageStore = true); // a test host
                 services.AddKotoApplication(o => o.AddTransactionBehavior(), typeof(ShipParcelCommandHandler).Assembly);
             })
             .StartAsync();

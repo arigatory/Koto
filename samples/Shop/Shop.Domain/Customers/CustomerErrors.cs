@@ -9,3 +9,6 @@ public sealed record EmailIsMalformed()
 
 public sealed record StaffCannotRegisterAsCustomers()
     : Error("shop.customer.staff-address", "A staff address cannot be used to register as a customer.");
+
+public sealed record CustomerHasTooManyOpenOrders(int MaxOpenOrders)
+    : Error("shop.customer.too-many-open-orders", "This customer already has as many open orders as allowed.");

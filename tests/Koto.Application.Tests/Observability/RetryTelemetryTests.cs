@@ -33,10 +33,9 @@ public sealed class RetryTelemetryTests
 
     private sealed class Uow : IUnitOfWork
     {
-        public bool HasActiveTransaction { get; private set; }
-        public Task BeginTransactionAsync(CancellationToken ct = default) { HasActiveTransaction = true; return Task.CompletedTask; }
-        public Task CommitAsync(CancellationToken ct = default) { HasActiveTransaction = false; return Task.CompletedTask; }
-        public Task RollbackAsync(CancellationToken ct = default) { HasActiveTransaction = false; return Task.CompletedTask; }
+        public Task BeginTransactionAsync(CancellationToken ct = default) => Task.CompletedTask;
+        public Task CommitAsync(CancellationToken ct = default) => Task.CompletedTask;
+        public Task RollbackAsync(CancellationToken ct = default) => Task.CompletedTask;
     }
 
     private static async Task<AppResult> SendAsync(Bump command, int maxAttempts = 3)

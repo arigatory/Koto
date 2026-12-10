@@ -31,8 +31,9 @@
     <Project Path="tests/Fixtures/MisplacedValidator/MisplacedValidator.csproj" />
     <Project Path="tests/Fixtures/ParcelContracts/ParcelContracts.csproj" />
     <Project Path="tests/Fixtures/PureDomain/PureDomain.csproj" />
-    <Project Path="tests/Fixtures/QueuedEvents/QueuedEvents.csproj" />
+    <Project Path="tests/Fixtures/EventRules/EventRules.csproj" />
     <Project Path="tests/Fixtures/StartupApp/StartupApp.csproj" />
+    <Project Path="tests/Fixtures/Parcels/Parcels.csproj" />
     <Project Path="tests/Fixtures/Wallets/Wallets.csproj" />
   </Folder>
   <Folder Name="/tests/">

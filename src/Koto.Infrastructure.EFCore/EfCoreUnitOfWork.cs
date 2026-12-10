@@ -9,39 +9,31 @@ using Wolverine.Runtime;
 namespace Koto.Infrastructure.EFCore;
 
 /// <summary>
-/// Default <see cref="IUnitOfWork"/> over a <see cref="KotoDbContext"/>.
-/// <para>
-/// On commit, uncommitted domain events from all tracked aggregates are published through
-/// Wolverine's EF Core outbox (<see cref="IDbContextOutbox"/>) in the same transaction as the
-/// entity changes — this is what makes the README flow
-/// (<c>aggregate.DoSomething() → CommitAsync() → outbox → in-process handler</c>) work from
-/// plain HTTP endpoints, not only inside Wolverine message handlers.
-/// </para>
-/// <para>
-/// It is the only road domain events take (ADR-030): Wolverine's own scraping is not switched on, so an event is
-/// published once, whether the commit runs in <c>TransactionBehavior</c> or in a Wolverine handler.
-/// </para>
-/// <para>
-/// Integration events handed over by <see cref="IIntegrationEventPublisher"/> (<see cref="IIntegrationEventOutbox"/>)
-/// travel the same way: written with the commit, sent after it, dropped by <see cref="RollbackAsync"/>.
-/// </para>
-/// <para>
-/// Without events the commit is a plain <c>SaveChangesAsync</c>. If there are events and no
-/// <see cref="IDbContextOutbox"/> is registered, <see cref="CommitAsync"/> throws instead of losing them silently.
-/// </para>
+/// Default <see cref="IUnitOfWork"/> over a <see cref="KotoDbContext"/>: the only thing that commits in a Koto service
+/// (ADR-042).
 /// <para>
 /// The unit of work is a database transaction (ADR-035): <see cref="BeginTransactionAsync"/> opens it and it is held
 /// while the handler runs, so the handler's reads and its own SQL (<c>ExecuteSqlAsync</c>, <c>ExecuteUpdateAsync</c>)
-/// belong to the command. <see cref="CommitAsync"/> saves the changes and the outbox envelopes in it and commits;
-/// <see cref="RollbackAsync"/> rolls it back and forgets everything the attempt left in memory: tracked changes,
-/// queued integration events and the outbox envelopes (each commit takes a fresh outbox, so a failed one leaves
-/// nothing for the next commit of the scope). A lost race surfaces as <see cref="DBConcurrencyException"/>, which
-/// <c>TransactionBehavior</c> turns into a repeat of the command in the same scope.
+/// belong to the command. <see cref="CommitAsync"/>, in that transaction:
+/// </para>
+/// <list type="number">
+///   <item>saves the changes and hands the domain events the aggregates raised to their handlers
+///   (<see cref="DomainEventDispatcher"/>, ADR-040), round after round while the handlers raise new ones — a handler sees
+///   the changes of the command in its queries too;</item>
+///   <item>lets every <see cref="ICommitParticipant"/> write (the mark of a consumed integration event);</item>
+///   <item>writes the integration events handed over by <see cref="IIntegrationEventPublisher"/> into Wolverine's outbox
+///   and commits; Wolverine sends them after the commit.</item>
+/// </list>
+/// <para>
+/// A refusal of a domain event handler (<see cref="DomainEventRefusedException"/>) or any failure rolls everything back.
+/// <see cref="RollbackAsync"/> rolls the transaction back and forgets everything the attempt left in memory: tracked
+/// changes and queued integration events (each commit takes a fresh outbox, so a failed one leaves nothing for the next
+/// commit of the scope). A lost race surfaces as <see cref="DBConcurrencyException"/>, which <c>TransactionBehavior</c>
+/// turns into a repeat of the command in the same scope.
 /// </para>
 /// <para>
-/// When the context already runs in a transaction somebody else opened (a Wolverine handler under
-/// <c>AutoApplyTransactions()</c>), <see cref="HasActiveTransaction"/> is <c>true</c>: a command dispatched there
-/// joins that transaction, and its owner commits.
+/// Domain events need no Wolverine. Integration events do: without an <see cref="IDbContextOutbox"/>
+/// (<c>AddKotoEFCoreWithoutOutbox</c>) a commit with integration events throws instead of losing them.
 /// </para>
 /// </summary>
 /// <typeparam name="TContext">The service's <see cref="KotoDbContext"/>.</typeparam>
@@ -50,40 +42,37 @@ public class EfCoreUnitOfWork<TContext> : IUnitOfWork, IIntegrationEventOutbox
 {
     private readonly TContext _context;
     private readonly IWolverineRuntime? _wolverine;
+    private readonly DomainEventDispatcher _domainEvents;
+    private readonly ICommitParticipant[] _participants;
     private IDbContextTransaction? _transaction;
 
     /// <summary>Initializes the unit of work.</summary>
     /// <param name="context">The service's context.</param>
-    /// <param name="outboxes">The Wolverine outbox when one is registered; empty otherwise. Each commit with events
-    /// writes them through a fresh outbox of the same Wolverine runtime.</param>
-    public EfCoreUnitOfWork(TContext context, IEnumerable<IDbContextOutbox> outboxes)
+    /// <param name="outboxes">The Wolverine outbox when one is registered; empty otherwise. Each commit with integration
+    /// events writes them through a fresh outbox of the same Wolverine runtime.</param>
+    /// <param name="domainEvents">Hands the raised domain events to their handlers.</param>
+    /// <param name="participants">What else writes in the transaction before it commits.</param>
+    public EfCoreUnitOfWork(
+        TContext context,
+        IEnumerable<IDbContextOutbox> outboxes,
+        DomainEventDispatcher domainEvents,
+        IEnumerable<ICommitParticipant> participants)
     {
         ArgumentNullException.ThrowIfNull(outboxes);
+        ArgumentNullException.ThrowIfNull(participants);
         _context = context;
         _wolverine = (outboxes.FirstOrDefault() as MessageBus)?.Runtime;
+        _domainEvents = domainEvents;
+        _participants = [.. participants];
     }
-
-    /// <inheritdoc/>
-    public bool HasActiveTransaction => _transaction is not null || _context.Database.CurrentTransaction is not null;
-
-    /// <inheritdoc/>
-    /// <remarks>The <see cref="System.Data.Common.DbTransaction"/> the context runs in, whoever opened it.</remarks>
-    public object? CurrentTransaction => _context.Database.CurrentTransaction?.GetDbTransaction();
 
     /// <inheritdoc/>
     public async Task BeginTransactionAsync(CancellationToken ct = default)
     {
-        if (HasActiveTransaction)
-            throw new InvalidOperationException(
-                "The unit of work already runs in a transaction; a nested command joins it instead of beginning another.");
+        if (_transaction is not null)
+            throw new InvalidOperationException("The unit of work already runs in a transaction: a command never runs inside another.");
         _transaction = await _context.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
     }
-
-    // An event nobody in the service reacts to is not published (ADR-030); the type check is cached.
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, bool> NotPublishedTypes = new();
-
-    private static bool NotPublished(Type eventType) =>
-        NotPublishedTypes.GetOrAdd(eventType, t => t.IsDefined(typeof(NotPublishedAttribute), inherit: false));
 
     /// <inheritdoc/>
     public void Enqueue(IIntegrationEvent integrationEvent)
@@ -98,7 +87,12 @@ public class EfCoreUnitOfWork<TContext> : IUnitOfWork, IIntegrationEventOutbox
     {
         try
         {
-            await SaveAsync(ct).ConfigureAwait(false);
+            // A commit without BeginTransactionAsync (a command that commits by itself) runs in a transaction of its own.
+            _transaction ??= await _context.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+            await _domainEvents.DispatchAsync(SaveAndTakeRaisedAsync, ct).ConfigureAwait(false);
+            foreach (var participant in _participants)
+                await participant.BeforeCommitAsync(_transaction.GetDbTransaction(), ct).ConfigureAwait(false);
+            await CommitTransactionAsync(ct).ConfigureAwait(false);
         }
         catch (Exception failure)
         {
@@ -117,6 +111,52 @@ public class EfCoreUnitOfWork<TContext> : IUnitOfWork, IIntegrationEventOutbox
         await EndTransactionAsync().ConfigureAwait(false);
     }
 
+    // One round of the commit: take the events off the aggregates, then write the changes into the open transaction.
+    private async Task<IReadOnlyList<IDomainEvent>> SaveAndTakeRaisedAsync(CancellationToken ct)
+    {
+        _context.ChangeTracker.DetectChanges();
+        var raised = new List<IDomainEvent>();
+        foreach (var entry in _context.ChangeTracker.Entries<IHasDomainEvents>())
+        {
+            if (entry.Entity.DomainEvents.Count == 0)
+                continue;
+            raised.AddRange(entry.Entity.DomainEvents);
+            entry.Entity.ClearDomainEvents();
+        }
+
+        await _context.SaveChangesAsync(ct).ConfigureAwait(false);
+        return raised;
+    }
+
+    private async Task CommitTransactionAsync(CancellationToken ct)
+    {
+        var integrationEvents = _context.PendingIntegrationEvents;
+        if (integrationEvents.Count == 0)
+        {
+            await _transaction!.CommitAsync(ct).ConfigureAwait(false);
+            return;
+        }
+
+        if (_wolverine is null)
+        {
+            throw new InvalidOperationException(
+                $"{integrationEvents.Count} integration event(s) " +
+                $"({string.Join(", ", integrationEvents.Select(e => e.GetType().Name).Distinct())}) are waiting for this " +
+                "commit, but no Wolverine outbox (IDbContextOutbox) is registered, so they would be lost. Configure Wolverine " +
+                "with the EF Core outbox (UseWolverine + UseKotoDurableOutbox, AddKotoEFCore).");
+        }
+
+        // A fresh outbox for every commit: the envelopes of a commit that failed die with it, and a second commit in
+        // the same scope is flushed like the first (a Wolverine message context flushes once). The envelopes are saved
+        // in the unit of work's transaction, it is committed, then the messages are sent.
+        var outbox = new DbContextOutbox(_wolverine, []);
+        outbox.Enroll(_context);
+        foreach (var integrationEvent in integrationEvents)
+            await outbox.PublishAsync(integrationEvent).ConfigureAwait(false);
+        integrationEvents.Clear();
+        await outbox.SaveChangesAndFlushMessagesAsync(ct).ConfigureAwait(false);
+    }
+
     private static DbUpdateConcurrencyException? FindConflict(Exception? exception)
     {
         for (; exception is not null; exception = exception.InnerException)
@@ -128,57 +168,6 @@ public class EfCoreUnitOfWork<TContext> : IUnitOfWork, IIntegrationEventOutbox
         return null;
     }
 
-    private async Task SaveAsync(CancellationToken ct)
-    {
-        var domainEvents = _context.ChangeTracker
-            .Entries<IHasDomainEvents>()
-            .SelectMany(e => e.Entity.DomainEvents)
-            .Where(e => !NotPublished(e.GetType()))
-            .ToList();
-
-        var hasEvents = domainEvents.Count > 0 || _context.PendingIntegrationEvents.Count > 0;
-        if (hasEvents && _wolverine is null)
-        {
-            throw new InvalidOperationException(
-                $"{domainEvents.Count + _context.PendingIntegrationEvents.Count} event(s) " +
-                $"({string.Join(", ", domainEvents.Cast<object>().Concat(_context.PendingIntegrationEvents).Select(e => e.GetType().Name).Distinct())}) " +
-                "are waiting for this commit, but no Wolverine outbox (IDbContextOutbox) is registered, so they would be lost. " +
-                "Configure Wolverine with the EF Core outbox (UseWolverine + UseKotoDurableOutbox / AddKotoEFCore) " +
-                "or register your own IUnitOfWork that dispatches domain events.");
-        }
-
-        // A commit without BeginTransactionAsync (a Wolverine handler that commits itself) still runs in a transaction
-        // of its own, so a failure leaves nothing open behind it. A transaction somebody else opened is theirs.
-        if (!HasActiveTransaction && (hasEvents || _context.ChangeTracker.HasChanges()))
-            _transaction = await _context.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
-
-        if (!hasEvents)
-        {
-            // Whatever events remain are [NotPublished]: nobody reacts to them, so the save may clear them.
-            _context.DomainEventsTaken();
-            await _context.SaveChangesAsync(ct).ConfigureAwait(false);
-            if (_transaction is not null)
-                await _transaction.CommitAsync(ct).ConfigureAwait(false);
-            return;
-        }
-
-        // A fresh outbox for every commit: the envelopes of a commit that failed die with it, and a second commit in
-        // the same scope is flushed like the first (a Wolverine message context flushes once).
-        // No scrapers: the unit of work hands the events over itself.
-        var outbox = new DbContextOutbox(_wolverine!, []);
-        outbox.Enroll(_context);
-        foreach (var domainEvent in domainEvents)
-            await outbox.PublishAsync(domainEvent).ConfigureAwait(false);
-        foreach (var integrationEvent in _context.PendingIntegrationEvents)
-            await outbox.PublishAsync(integrationEvent).ConfigureAwait(false);
-        _context.PendingIntegrationEvents.Clear();
-
-        // Message envelopes and entity changes are saved in the unit of work's transaction, it is committed, then
-        // the messages are sent.
-        _context.DomainEventsTaken();
-        await outbox.SaveChangesAndFlushMessagesAsync(ct).ConfigureAwait(false);
-    }
-
     /// <inheritdoc/>
     public async Task RollbackAsync(CancellationToken ct = default)
     {
@@ -187,7 +176,6 @@ public class EfCoreUnitOfWork<TContext> : IUnitOfWork, IIntegrationEventOutbox
         // the scope — starts clean.
         _context.PendingIntegrationEvents.Clear();
         _context.ChangeTracker.Clear();
-        _context.ForgetDomainEventsAwaitingCommit();
         await EndTransactionAsync().ConfigureAwait(false);
     }
 

@@ -84,15 +84,7 @@ public class KotoStartupChecksTests
             .WithMessage("*IUnitOfWork is registered*")
             .WithMessage("*nothing is committed*")
             .WithMessage("*AddTransactionBehavior()*")
-            .WithMessage("*WithoutTransactions()*");
-    }
-
-    [Fact]
-    public void Commands_may_run_without_transactions_when_the_host_says_so()
-    {
-        var services = Wired(o => o.AddLoggingBehavior().WithoutTransactions());
-
-        Validate(services).Should().NotThrow();
+            .WithMessage("*INonTransactionalCommand*");
     }
 
     // ── Without a generic host ──
@@ -269,6 +261,37 @@ public class KotoStartupChecksTests
     }
 
     private sealed class FixedClock : TimeProvider;
+
+    // ── Domain events (ADR-040) ──
+
+    // Loaded by name: a type of the fixture used here would make the test assembly reference it, and every test that
+    // scans the test assembly would then check the fixture's deliberately unhandled events too.
+    private static readonly System.Reflection.Assembly EventRules = System.Reflection.Assembly.Load("EventRules");
+
+    [Fact]
+    public void Domain_events_without_a_handler_or_with_a_handler_and_the_mark_stop_the_start()
+    {
+        var services = new ServiceCollection();
+        services.AddKotoApplication(EventRules);
+
+        var thrown = Validate(services).Should().Throw<InvalidOperationException>().Which.Message;
+
+        thrown.Should().Contain("domain event EventRules.ParcelLost has no handler")
+            .And.Contain("IDomainEventHandler<ParcelLost>")
+            .And.Contain("[NoHandler]");
+        thrown.Should().Contain("domain event EventRules.ParcelWeighed is marked [NoHandler] but has a handler");
+        thrown.Should().NotContain("EventRules.ParcelShipped has no handler").And.NotContain("ParcelLabelled");
+    }
+
+    [Fact]
+    public void A_dependency_of_a_domain_event_handler_that_is_not_registered_stops_the_start()
+    {
+        var services = new ServiceCollection();
+        services.AddKotoApplication(EventRules);
+
+        Validate(services).Should().Throw<InvalidOperationException>()
+            .WithMessage("*EventRules.CallTheCourier*EventRules.ICourier*not registered*");
+    }
 
     // ── Registration ──
 

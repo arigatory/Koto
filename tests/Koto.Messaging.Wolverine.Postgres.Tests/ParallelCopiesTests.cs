@@ -16,14 +16,30 @@ public sealed record PointsTransferred(Guid TransferId) : IntegrationEvent;
 [Collection(nameof(PostgresCollection))]
 public sealed class ParallelCopiesTests(PostgresContainerFixture fixture)
 {
-    private sealed class LedgerConsumer(IProcessedMessageStore store, Counter counter)
-        : IntegrationEventConsumerBase<PointsTransferred>(store, NullLogger<IntegrationEventConsumerBase<PointsTransferred>>.Instance)
+    private sealed record Record(Guid TransferId) : ICommand;
+
+    /// <summary>The command pipeline of a replica: slow enough for the copies to meet.</summary>
+    private sealed class Ledger(Counter counter) : ICqrsDispatcher
     {
-        protected override async Task ConsumeAsync(PointsTransferred @event, CancellationToken ct)
+        public async Task<AppResult> SendAsync(ICommand command, CancellationToken ct = default)
         {
             await Task.Delay(200, ct);
             Interlocked.Increment(ref counter.Value);
+            return AppResult.Ok;
         }
+
+        public Task<AppResult<TResult>> SendAsync<TResult>(ICommand<TResult> command, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public Task<AppResult<TResult>> QueryAsync<TResult>(IQuery<TResult> query, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+    }
+
+    private sealed class LedgerConsumer(IProcessedMessageStore store, Counter counter)
+        : IntegrationEventConsumerBase<PointsTransferred>(
+            new Ledger(counter), store, NullLogger<IntegrationEventConsumerBase<PointsTransferred>>.Instance)
+    {
+        protected override ICommandBase ToCommand(PointsTransferred @event) => new Record(@event.TransferId);
     }
 
     private sealed class Counter

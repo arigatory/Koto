@@ -11,8 +11,9 @@ namespace Shop.Api.Infrastructure;
 // Storage that lives in memory keeps the sample runnable anywhere; it is the sample's own and as small as it can be.
 // One command at a time holds the store, and what a command adds or deletes lands on commit. A command works on the
 // stored aggregate itself, which is safe here because every rule of the shop refuses before it changes anything.
-// A real service derives its context from KotoDbContext and calls AddKotoEFCore<TContext>() — the handlers stay
-// exactly as they are, and the database keeps every command apart.
+// The commit hands the domain events to their handlers first (DomainEventDispatcher), as every Koto unit of work does,
+// and "sends" the integration events after it. A real service derives its context from KotoDbContext and calls
+// AddKotoEFCore<TContext>() — the handlers stay exactly as they are, and the database keeps every command apart.
 
 internal sealed class ShopStore
 {
@@ -21,45 +22,89 @@ internal sealed class ShopStore
     public ConcurrentDictionary<CustomerId, Customer> Customers { get; } = new();
 
     public ConcurrentDictionary<OrderId, Order> Orders { get; } = new();
+
+    /// <summary>What a real service would send to the broker after the commit.</summary>
+    public ConcurrentQueue<IIntegrationEvent> Sent { get; } = new();
 }
 
-internal sealed class ShopUnitOfWork(ShopStore store) : IUnitOfWork
+internal sealed class ShopUnitOfWork(ShopStore store, DomainEventDispatcher domainEvents) : IUnitOfWork, IIntegrationEventOutbox
 {
-    private readonly List<(IHasDomainEvents Aggregate, Action Write)> _writes = [];
-
-    public bool HasActiveTransaction { get; private set; }
+    private readonly List<IHasDomainEvents> _touched = [];
+    private readonly List<Action> _writes = [];
+    private readonly List<IIntegrationEvent> _integrationEvents = [];
+    private bool _holdsTheStore;
 
     public async Task BeginTransactionAsync(CancellationToken ct = default)
     {
         await store.Writer.WaitAsync(ct);
-        HasActiveTransaction = true;
+        _holdsTheStore = true;
     }
 
-    public Task CommitAsync(CancellationToken ct = default)
+    public async Task CommitAsync(CancellationToken ct = default)
     {
-        foreach (var (aggregate, write) in _writes)
+        try
         {
-            write();
-            // Nothing in the sample listens to domain events; a real unit of work hands them to the outbox here.
-            aggregate.ClearDomainEvents();
+            await domainEvents.DispatchAsync(_ => Task.FromResult(TakeRaised()), ct);
+            foreach (var write in _writes)
+                write();
+            foreach (var integrationEvent in _integrationEvents)
+                store.Sent.Enqueue(integrationEvent);
         }
-
-        return End();
+        finally
+        {
+            End();
+        }
     }
 
-    public Task RollbackAsync(CancellationToken ct = default) => End();
-
-    public void OnCommit(IHasDomainEvents aggregate, Action write) => _writes.Add((aggregate, write));
-
-    private Task End()
+    public Task RollbackAsync(CancellationToken ct = default)
     {
+        End();
+        return Task.CompletedTask;
+    }
+
+    public void Enqueue(IIntegrationEvent integrationEvent) => _integrationEvents.Add(integrationEvent);
+
+    public void OnCommit(IHasDomainEvents aggregate, Action write)
+    {
+        Touch(aggregate);
+        _writes.Add(write);
+    }
+
+    public T? Touch<T>(T? aggregate) where T : class, IHasDomainEvents
+    {
+        if (aggregate is not null && !_touched.Contains(aggregate))
+            _touched.Add(aggregate);
+        return aggregate;
+    }
+
+    private IReadOnlyList<IDomainEvent> TakeRaised()
+    {
+        var raised = _touched.SelectMany(aggregate => aggregate.DomainEvents).ToList();
+        foreach (var aggregate in _touched)
+            aggregate.ClearDomainEvents();
+        return raised;
+    }
+
+    private void End()
+    {
+        foreach (var aggregate in _touched)
+            aggregate.ClearDomainEvents();
+        _touched.Clear();
         _writes.Clear();
-        if (HasActiveTransaction)
+        _integrationEvents.Clear();
+        if (_holdsTheStore)
         {
-            HasActiveTransaction = false;
+            _holdsTheStore = false;
             store.Writer.Release();
         }
+    }
+}
 
+internal sealed class ShopIntegrationEvents(ShopUnitOfWork unitOfWork) : IIntegrationEventPublisher
+{
+    public Task PublishAsync(IIntegrationEvent integrationEvent, CancellationToken ct = default)
+    {
+        unitOfWork.Enqueue(integrationEvent);
         return Task.CompletedTask;
     }
 }
@@ -67,7 +112,7 @@ internal sealed class ShopUnitOfWork(ShopStore store) : IUnitOfWork
 internal sealed class InMemoryCustomers(ShopStore store, ShopUnitOfWork unitOfWork) : ICustomerRepository
 {
     public Task<Customer?> GetByIdAsync(CustomerId id, CancellationToken ct = default) =>
-        Task.FromResult(store.Customers.GetValueOrDefault(id));
+        Task.FromResult(unitOfWork.Touch(store.Customers.GetValueOrDefault(id)));
 
     public void Add(Customer customer) => unitOfWork.OnCommit(customer, () => store.Customers[customer.Id] = customer);
 
@@ -80,7 +125,7 @@ internal sealed class InMemoryCustomers(ShopStore store, ShopUnitOfWork unitOfWo
 internal sealed class InMemoryOrders(ShopStore store, ShopUnitOfWork unitOfWork) : IOrderRepository
 {
     public Task<Order?> GetByIdAsync(OrderId id, CancellationToken ct = default) =>
-        Task.FromResult(store.Orders.GetValueOrDefault(id));
+        Task.FromResult(unitOfWork.Touch(store.Orders.GetValueOrDefault(id)));
 
     public void Add(Order order) => unitOfWork.OnCommit(order, () => store.Orders[order.Id] = order);
 

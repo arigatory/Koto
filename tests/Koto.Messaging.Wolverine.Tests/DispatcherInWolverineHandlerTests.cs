@@ -50,7 +50,9 @@ public class DispatcherInWolverineHandlerTests
             .ConfigureServices(services =>
             {
                 services.AddKotoWolverine(o => o.AllowInMemoryProcessedMessageStore = true);
-                services.AddKotoApplication(typeof(StampTicketHandler).Assembly);
+                // Only this test's handler: the test assembly holds commands of other tests.
+                services.AddKotoApplication(o => o.ValidateHandlers = false);
+                services.AddTransient<ICommandHandler<StampTicket>, StampTicketHandler>();
             })
             .StartAsync();
 

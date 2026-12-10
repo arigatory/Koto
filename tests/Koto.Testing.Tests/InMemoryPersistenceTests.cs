@@ -16,6 +16,10 @@ public class InMemoryPersistenceTests
 {
     private sealed record CardIssued(Guid CardId) : DomainEvent;
 
+    private sealed record CardLinked(Guid From, Guid To) : DomainEvent;
+
+    private sealed record CardIsBlocked(Guid CardId) : Error("cards.card.blocked", "The card is blocked.");
+
     private sealed class Card : AggregateRoot<Guid>
     {
         private Card(Guid id) : base(id) { }
@@ -36,6 +40,25 @@ public class InMemoryPersistenceTests
         public void Block() => Blocked = true;
 
         public void Share(string holder) => _holders.Add(holder);
+
+        public void LinkTo(Guid other)
+        {
+            _holders.Add($"link:{other}");
+            AddDomainEvent(new CardLinked(Id, other));
+        }
+    }
+
+    /// <summary>A rule over two cards (ADR-040): the linked card gets the holder, a blocked one refuses the link.</summary>
+    private sealed class ShareWithTheLinkedCard(ICards cards) : IDomainEventHandler<CardLinked>
+    {
+        public async Task<AppResult> HandleAsync(CardLinked linked, CancellationToken ct)
+        {
+            var other = (await cards.GetByIdAsync(linked.To, ct))!;
+            if (other.Blocked)
+                return new CardIsBlocked(other.Id);
+            other.Share($"linked:{linked.From}");
+            return AppResult.Ok;
+        }
     }
 
     private interface ICards : IRepository<Card, Guid>
@@ -95,7 +118,6 @@ public class InMemoryPersistenceTests
         card.DomainEvents.Should().BeEmpty();
         unitOfWork.CommittedEvents.Should().BeEmpty();
         (await cards.GetByIdAsync(card.Id)).Should().BeNull();
-        unitOfWork.HasActiveTransaction.Should().BeFalse();
     }
 
     [Fact]
@@ -278,5 +300,65 @@ public class InMemoryPersistenceTests
             await unitOfWork.CommitAsync();
             return unitOfWork.Store;
         }
+    }
+
+    // ── Domain event handlers run at commit, in the unit of work (ADR-040) ──
+
+    private static async Task<(ServiceProvider Provider, Guid From, Guid To)> TwoCards(bool blockTheSecond)
+    {
+        var services = new ServiceCollection();
+        services.AddKotoInMemoryPersistence();
+        services.AddScoped<ICards, InMemoryCards>();
+        services.AddScoped<IDomainEventHandler<CardLinked>, ShareWithTheLinkedCard>();
+        var provider = services.BuildServiceProvider();
+        var (from, to) = (Card.Issue(), Card.Issue());
+        if (blockTheSecond)
+            to.Block();
+        using var scope = provider.CreateScope();
+        var cards = scope.ServiceProvider.GetRequiredService<ICards>();
+        cards.Add(from);
+        cards.Add(to);
+        await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().CommitAsync();
+        return (provider, from.Id, to.Id);
+    }
+
+    private static async Task LinkAsync(ServiceProvider provider, Guid from, Guid to)
+    {
+        using var scope = provider.CreateScope();
+        var card = await scope.ServiceProvider.GetRequiredService<ICards>().GetByIdAsync(from);
+        card!.LinkTo(to);
+        await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().CommitAsync();
+    }
+
+    private static async Task<Card> ReadAsync(ServiceProvider provider, Guid id)
+    {
+        using var scope = provider.CreateScope();
+        return (await scope.ServiceProvider.GetRequiredService<ICards>().GetByIdAsync(id))!;
+    }
+
+    [Fact]
+    public async Task A_commit_runs_the_domain_event_handlers_and_stores_the_second_aggregate_they_changed()
+    {
+        var (provider, from, to) = await TwoCards(blockTheSecond: false);
+        await using var _ = provider;
+
+        await LinkAsync(provider, from, to);
+
+        (await ReadAsync(provider, from)).Holders.Should().Equal($"link:{to}");
+        (await ReadAsync(provider, to)).Holders.Should().Equal($"linked:{from}");
+    }
+
+    [Fact]
+    public async Task A_refusal_of_a_domain_event_handler_leaves_the_store_as_it_was()
+    {
+        var (provider, from, to) = await TwoCards(blockTheSecond: true);
+        await using var _ = provider;
+
+        var act = () => LinkAsync(provider, from, to);
+
+        (await act.Should().ThrowAsync<DomainEventRefusedException>())
+            .Which.Errors.Select(e => e.Code).Should().Equal("cards.card.blocked");
+        (await ReadAsync(provider, from)).Holders.Should().BeEmpty();
+        (await ReadAsync(provider, to)).Holders.Should().BeEmpty();
     }
 }

@@ -25,15 +25,23 @@ public static class ShipParcelHandler
         new() { ParcelId = command.ParcelId, OccurredAt = DateTimeOffset.UnixEpoch };
 }
 
-public sealed class ParcelShippedConsumer(
-    IProcessedMessageStore store, ILogger<IntegrationEventConsumerBase<ParcelShipped>> logger, KafkaWireTests.Seen seen)
-    : IntegrationEventConsumerBase<ParcelShipped>(store, logger)
+public sealed record RecordShipment(Guid ParcelId) : ICommand;
+
+/// <summary>The command of the consumer: it sees the correlation and the trace of the producer.</summary>
+public sealed class RecordShipmentHandler(KafkaWireTests.Seen seen) : ICommandHandler<RecordShipment>
 {
-    protected override Task ConsumeAsync(ParcelShipped @event, CancellationToken ct)
+    public Task<AppResult> HandleAsync(RecordShipment command, CancellationToken ct = default)
     {
-        seen.Received[@event.ParcelId] = (CorrelationContext.Current, Activity.Current?.TraceId.ToHexString());
-        return Task.CompletedTask;
+        seen.Received[command.ParcelId] = (CorrelationContext.Current, Activity.Current?.TraceId.ToHexString());
+        return Task.FromResult(AppResult.Ok);
     }
+}
+
+public sealed class ParcelShippedConsumer(
+    ICqrsDispatcher dispatcher, IProcessedMessageStore store, ILogger<IntegrationEventConsumerBase<ParcelShipped>> logger)
+    : IntegrationEventConsumerBase<ParcelShipped>(dispatcher, store, logger)
+{
+    protected override ICommandBase ToCommand(ParcelShipped @event) => new RecordShipment(@event.ParcelId);
 }
 
 // runtime I10, I11: no key, no headers on the wire; auto-created topics had one partition.
@@ -62,6 +70,8 @@ public sealed class KafkaWireTests : IAsyncLifetime
         var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = Environments.Development });
         builder.Services.AddKotoWolverine();
         builder.Services.AddSingleton(_seen);
+        builder.Services.AddKotoApplication(o => o.ValidateHandlers = false);
+        builder.Services.AddTransient<ICommandHandler<RecordShipment>, RecordShipmentHandler>();
         builder.UseWolverine(o =>
         {
             o.UseKotoKafka(_kafka.GetBootstrapAddress(), "kafka-wire-tests", partitions: Partitions);

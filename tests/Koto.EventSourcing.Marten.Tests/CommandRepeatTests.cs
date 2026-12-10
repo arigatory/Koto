@@ -14,8 +14,10 @@ namespace Koto.EventSourcing.Marten.Tests;
 
 public sealed record PurseId(Guid Value) : StronglyTypedId<Guid>(Value);
 
+[NoHandler]
 public sealed record PurseOpened(Guid PurseId) : DomainEvent;
 
+[NoHandler]
 public sealed record PurseMoved(Guid PurseId, int Delta) : DomainEvent;
 
 public sealed record PurseEmpty() : Error("wallet.purse.insufficient-funds", "Not enough coins.");

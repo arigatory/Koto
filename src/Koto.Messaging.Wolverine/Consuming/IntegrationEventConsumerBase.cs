@@ -1,5 +1,8 @@
+using System.Collections.Concurrent;
+using System.Data.Common;
 using System.Diagnostics;
 using Koto.Application;
+using Koto.Domain;
 using Koto.Messaging.Wolverine.Middleware;
 using Microsoft.Extensions.Logging;
 using Wolverine;
@@ -7,26 +10,34 @@ using Wolverine;
 namespace Koto.Messaging.Wolverine.Consuming;
 
 /// <summary>
-/// Base class for integration event consumers: idempotency per consumer, correlation from the incoming message,
-/// metrics. An exception from <see cref="ConsumeAsync"/> goes to Wolverine's retry policy and, after the last attempt,
-/// to the dead letter queue; Wolverine logs it.
+/// Base class for integration event consumers: the event becomes one command (<see cref="ToCommand"/>), sent through
+/// <see cref="ICqrsDispatcher"/> like a request (validation, transaction, repeat on conflict, domain event handlers),
+/// and the event is consumed once per consumer (ADR-031, ADR-042). Correlation comes from the incoming message.
+/// <code>
+/// public sealed class CreditOnTransfer(ICqrsDispatcher dispatcher, IProcessedMessageStore store,
+///     ILogger&lt;IntegrationEventConsumerBase&lt;PointsTransferredV1&gt;&gt; logger)
+///     : IntegrationEventConsumerBase&lt;PointsTransferredV1&gt;(dispatcher, store, logger)
+/// {
+///     protected override ICommandBase ToCommand(PointsTransferredV1 transfer) =&gt;
+///         new CreditPointsCommand(transfer.To, transfer.Points);
+/// }
+/// </code>
 /// </summary>
 /// <remarks>
 /// <para>
-/// Idempotency key: <c>(consumer type, EventId)</c> (ADR-031, ADR-037). The consumer claims the event before
-/// <see cref="ConsumeAsync"/> (atomically: of two parallel copies one wins; the other waits for it), renews the claim
-/// while the work runs, and marks the event processed with the work:
+/// Idempotency key: <c>(consumer type, EventId)</c>. The consumer claims the event before its command (atomically: of two
+/// parallel copies one wins, the other waits for it), renews the claim while the command runs, and marks the event
+/// consumed <b>in the transaction of the command</b>, right before it commits: the work and the mark commit together, and
+/// a commit that fails leaves the event unconsumed for Wolverine's retry. Exactly once with respect to the database,
+/// the same for EF Core and Marten. With the in-memory store the mark is written after the commit (at least once).
+/// The mark is never written before the commit.
 /// </para>
-/// <list type="bullet">
-///   <item>When Wolverine holds a database transaction around the consumer (<c>AutoApplyTransactions()</c> or
-///   <c>[Transactional]</c>, EF Core and <c>AddPostgresProcessedMessageStore</c> on the same database), the mark is
-///   written in that transaction: the work and the mark commit together, and a failed commit leaves the event
-///   unprocessed for Wolverine's retry. Exactly once with respect to the database.</item>
-///   <item>Otherwise (the consumer sends a command through the dispatcher, calls another service, or the store is in
-///   memory) the mark is written after <see cref="ConsumeAsync"/> returns. If the process dies in between, the claim
-///   expires (<see cref="KotoWolverineOptions.IdempotencyClaimTimeout"/>) and the event is processed again: at least
-///   once. Work that must happen exactly once then needs a business key with a unique constraint.</item>
-/// </list>
+/// <para>
+/// A command that refuses (a failed result) is an answer, not a failure: the event is marked consumed, the refusal is
+/// logged at <c>Warning</c> and the message is not retried. A command that gave up on write conflicts
+/// (<c>general.aggregate.conflict</c>) did not answer: the event is retried like after an exception. An exception releases the claim and goes to Wolverine's retry
+/// policy and, after the last attempt, to the dead letter queue; Wolverine logs it.
+/// </para>
 /// <para>
 /// The key includes the consumer's full type name: renaming or moving the class starts its deduplication over.
 /// </para>
@@ -37,29 +48,37 @@ public abstract class IntegrationEventConsumerBase<TEvent>
 {
     private static readonly string _eventType = typeof(TEvent).Name;
 
-    // A copy that finds another copy at work waits for it this long before it hands the message back to Wolverine.
+    // A copy that finds another copy at work waits for it this long, then hands the message back to Wolverine for later.
     private static readonly TimeSpan _longestWait = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan _firstPause = TimeSpan.FromMilliseconds(50);
     private static readonly TimeSpan _longestPause = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan _comeBackAfter = TimeSpan.FromSeconds(5);
     private const int CompletionAttempts = 3;
+    private static readonly string ConflictCode = new AggregateConflict(0).Code;
 
+    private readonly ICqrsDispatcher _dispatcher;
     private readonly IProcessedMessageStore _store;
     private readonly ILogger _logger;
     private readonly string _consumer;
 
     /// <summary>Initializes a new consumer with the required dependencies.</summary>
     protected IntegrationEventConsumerBase(
+        ICqrsDispatcher dispatcher,
         IProcessedMessageStore store,
         ILogger<IntegrationEventConsumerBase<TEvent>> logger)
     {
+        _dispatcher = dispatcher;
         _store = store;
         _logger = logger;
         _consumer = GetType().FullName ?? GetType().Name;
     }
 
+    /// <summary>The command this event asks the service to run.</summary>
+    protected abstract ICommandBase ToCommand(TEvent @event);
+
     /// <summary>
-    /// Wolverine-discovered handler method: claims the event for this consumer, delegates to
-    /// <see cref="ConsumeAsync"/>, then marks it processed (or releases it and re-throws on failure).
+    /// Wolverine-discovered handler method: claims the event for this consumer, sends its command, and marks the event
+    /// consumed in the command's transaction (or releases the claim and re-throws on an exception).
     /// </summary>
     public async Task HandleAsync(TEvent @event, IMessageContext context, CancellationToken ct)
     {
@@ -73,15 +92,33 @@ public abstract class IntegrationEventConsumerBase<TEvent>
         var eventId = @event.EventId;
         var holder = envelope.Id;
 
-        if (!await ClaimAsync(eventId, holder, ct).ConfigureAwait(false))
-            return;
+        switch (await ClaimAsync(eventId, holder, ct).ConfigureAwait(false))
+        {
+            case MessageClaim.AlreadyProcessed:
+                return;
+            case MessageClaim.InProgress:
+                // Another copy still works on it: this one comes back later, without an error in the log.
+                ConsumerLog.InProgress(_logger, _eventType, eventId, _consumer);
+                ConsumerTelemetry.Consumed(_consumer, _eventType, "in-progress");
+                await context.ReScheduleCurrentAsync(DateTimeOffset.UtcNow + _comeBackAfter).ConfigureAwait(false);
+                return;
+        }
 
+        IResultBase result;
+        var mark = new ConsumedMessageMark.Pending(_store, _consumer, eventId, holder);
         try
         {
             ConsumerLog.Handling(_logger, _eventType, eventId, _consumer);
             var renewal = new ClaimRenewal(_store, _consumer, _eventType, eventId, holder, _logger);
             await using (renewal.ConfigureAwait(false))
-                await ConsumeAsync(@event, ct).ConfigureAwait(false);
+                result = await ConsumedMessageMark.WhileSending(mark, () => SendAsync(ToCommand(@event), ct)).ConfigureAwait(false);
+
+            // A command that kept losing write races gave up, it did not refuse: the event goes back to Wolverine's retry.
+            if (result.Errors.Any(e => e.Code == ConflictCode))
+            {
+                throw new InvalidOperationException(
+                    $"{_consumer}: the command for {_eventType} {eventId} kept losing write conflicts; the event will be retried.");
+            }
         }
         catch (Exception)
         {
@@ -90,39 +127,40 @@ public abstract class IntegrationEventConsumerBase<TEvent>
             throw; // Wolverine logs it, retries, then moves the message to the dead letter queue
         }
 
-        await MarkProcessedAsync(eventId, holder, context, ct).ConfigureAwait(false);
+        if (result.IsFailure)
+            ConsumerLog.Refused(_logger, _eventType, eventId, _consumer, string.Join(", ", result.Errors.Select(e => e.Code)));
+        // The command's transaction carried the mark when it committed; otherwise (a refusal, the in-memory store) the
+        // mark is written now, after the commit.
+        if (result.IsFailure || !mark.Written)
+            await CompleteAfterTheCommitAsync(eventId, holder).ConfigureAwait(false);
         ConsumerLog.Handled(_logger, _eventType, eventId, _consumer);
-        ConsumerTelemetry.Consumed(_consumer, _eventType, "success");
+        ConsumerTelemetry.Consumed(_consumer, _eventType, result.IsFailure ? "refused" : "success");
     }
 
-    /// <summary>Implement domain-specific handling for <paramref name="event"/>.</summary>
-    protected abstract Task ConsumeAsync(TEvent @event, CancellationToken ct);
+    private Task<IResultBase> SendAsync(ICommandBase command, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        return CommandSender.For(command.GetType())(_dispatcher, command, ct);
+    }
 
-    // true: this copy does the work. false: the event is already processed. A copy that finds another one at work waits
-    // for its outcome instead of failing at once: a duplicate is the normal case, not an error for Wolverine's log.
-    private async Task<bool> ClaimAsync(Guid eventId, Guid holder, CancellationToken ct)
+    // Claimed: this copy does the work. AlreadyProcessed: skip it. InProgress: another copy is still at work after this
+    // one waited for its outcome; a duplicate is the normal case, not an error for Wolverine's log.
+    private async Task<MessageClaim> ClaimAsync(Guid eventId, Guid holder, CancellationToken ct)
     {
         var waited = Stopwatch.StartNew();
         var longestWait = _store.ClaimTimeout < _longestWait ? _store.ClaimTimeout : _longestWait;
         var pause = _firstPause;
         while (true)
         {
-            switch (await _store.TryClaimAsync(_consumer, eventId, holder, ct).ConfigureAwait(false))
+            var claim = await _store.TryClaimAsync(_consumer, eventId, holder, ct).ConfigureAwait(false);
+            if (claim == MessageClaim.AlreadyProcessed)
             {
-                case MessageClaim.Claimed:
-                    return true;
-                case MessageClaim.AlreadyProcessed:
-                    ConsumerLog.Duplicate(_logger, _eventType, eventId, _consumer);
-                    ConsumerTelemetry.Duplicate(_consumer, _eventType);
-                    return false;
+                ConsumerLog.Duplicate(_logger, _eventType, eventId, _consumer);
+                ConsumerTelemetry.Duplicate(_consumer, _eventType);
             }
 
-            if (waited.Elapsed >= longestWait)
-            {
-                ConsumerLog.InProgress(_logger, _eventType, eventId, _consumer);
-                ConsumerTelemetry.Consumed(_consumer, _eventType, "in-progress");
-                throw new MessageInProgressException(_consumer, eventId);
-            }
+            if (claim != MessageClaim.InProgress || waited.Elapsed >= longestWait)
+                return claim;
 
             ConsumerLog.Waiting(_logger, _eventType, eventId, _consumer);
             await Task.Delay(pause, ct).ConfigureAwait(false);
@@ -130,14 +168,8 @@ public abstract class IntegrationEventConsumerBase<TEvent>
         }
     }
 
-    private async Task MarkProcessedAsync(Guid eventId, Guid holder, IMessageContext context, CancellationToken ct)
+    private async Task CompleteAfterTheCommitAsync(Guid eventId, Guid holder)
     {
-        // In Wolverine's transaction: the mark commits with the work, or neither does. A failure here (another copy took
-        // the claim over) fails the message, so Wolverine rolls the work back.
-        if (_store.TransactionOf(context) is { } transaction
-            && await _store.TryCompleteInTransactionAsync(_consumer, eventId, holder, transaction, ct).ConfigureAwait(false))
-            return;
-
         // The work is done. A mark that cannot be written must not make Wolverine run the work again: a few attempts,
         // then an error in the log and an ordinary end of the message.
         for (var attempt = 1; ; attempt++)
@@ -173,5 +205,67 @@ public abstract class IntegrationEventConsumerBase<TEvent>
         {
             ConsumerLog.ReleaseFailed(_logger, ex, _eventType, eventId, _consumer);
         }
+    }
+}
+
+/// <summary>Sends a command of any shape through the dispatcher; one typed call per command type.</summary>
+internal static class CommandSender
+{
+    private static readonly ConcurrentDictionary<Type, Func<ICqrsDispatcher, ICommandBase, CancellationToken, Task<IResultBase>>> Senders = new();
+
+    public static Func<ICqrsDispatcher, ICommandBase, CancellationToken, Task<IResultBase>> For(Type commandType) =>
+        Senders.GetOrAdd(commandType, static type =>
+        {
+            if (typeof(ICommand).IsAssignableFrom(type))
+                return static async (dispatcher, command, ct) => await dispatcher.SendAsync((ICommand)command, ct).ConfigureAwait(false);
+
+            var result = type.GetInterfaces()
+                .FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(ICommand<>))
+                ?.GetGenericArguments()[0]
+                ?? throw new InvalidOperationException($"{type.Name} is neither ICommand nor ICommand<TResult>.");
+            return typeof(CommandSender)
+                .GetMethod(nameof(SendTyped), System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!
+                .MakeGenericMethod(result)
+                .CreateDelegate<Func<ICqrsDispatcher, ICommandBase, CancellationToken, Task<IResultBase>>>();
+        });
+
+    private static async Task<IResultBase> SendTyped<TResult>(ICqrsDispatcher dispatcher, ICommandBase command, CancellationToken ct) =>
+        await dispatcher.SendAsync((ICommand<TResult>)command, ct).ConfigureAwait(false);
+}
+
+/// <summary>
+/// Writes the mark "consumed" in the transaction of the consumer's command, right before it commits (ADR-042). The
+/// consumer puts the pending mark into its flow while it sends the command; the unit of work of that command calls
+/// this participant inside its transaction.
+/// </summary>
+internal sealed class ConsumedMessageMark : ICommitParticipant
+{
+    private static readonly AsyncLocal<Pending?> Current = new();
+
+    public static async Task<IResultBase> WhileSending(Pending mark, Func<Task<IResultBase>> send)
+    {
+        Current.Value = mark;
+        return await send().ConfigureAwait(false);
+    }
+
+    public async Task BeforeCommitAsync(object transaction, CancellationToken ct)
+    {
+        if (Current.Value is not { } mark || transaction is not DbTransaction database)
+            return;
+        mark.Written = await mark.Store
+            .TryCompleteInTransactionAsync(mark.Consumer, mark.MessageId, mark.Holder, database, ct)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>The mark a consumer waits to write.</summary>
+    internal sealed class Pending(IProcessedMessageStore store, string consumer, Guid messageId, Guid holder)
+    {
+        public IProcessedMessageStore Store { get; } = store;
+        public string Consumer { get; } = consumer;
+        public Guid MessageId { get; } = messageId;
+        public Guid Holder { get; } = holder;
+
+        /// <summary>Whether a transaction of the command carried the mark (set again by every commit that does).</summary>
+        public bool Written { get; set; }
     }
 }

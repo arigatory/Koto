@@ -10,11 +10,18 @@ What an operation refuses with and raises, and what a use case may answer, is re
 
 Someone who can place orders.
 
+Rules in numbers:
+
+- `MaxOpenOrders` = 3 — A customer may have this many orders open at a time.
+
 Operations:
 
 - `Register(Email email)` → `Result<Customer>`
   - refuses: `StaffCannotRegisterAsCustomers`
   - raises: `CustomerRegisteredDomainEvent`
+- `TakeOrder()` → `Result`
+  - refuses: `CustomerHasTooManyOpenOrders`
+- `ReleaseOrder()` → `void`
 
 ### Order
 
@@ -55,6 +62,7 @@ Operations:
 |---|---|---|---|
 | `shop.customer.not-found` | 404 | `CustomerNotFound` | `customerId`: Guid |
 | `shop.customer.staff-address` | 422 | `StaffCannotRegisterAsCustomers` |  |
+| `shop.customer.too-many-open-orders` | 422 | `CustomerHasTooManyOpenOrders` | `maxOpenOrders`: int |
 | `shop.email.already-registered` | 409 | `EmailAlreadyRegistered` | `email`: string |
 | `shop.email.malformed` | 422 | `EmailIsMalformed` |  |
 | `shop.order-line.no-product` | 422 | `OrderLineHasNoProduct` |  |

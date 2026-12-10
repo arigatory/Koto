@@ -18,15 +18,9 @@ public interface IEventSourcedRepository<TAgg, TId>
     Task<TAgg?> GetByIdAsync(TId id, CancellationToken ct = default);
 
     /// <summary>
-    /// Appends uncommitted events to the aggregate's stream and saves them atomically
-    /// (single-aggregate convenience: <see cref="Append"/> + commit).
-    /// </summary>
-    Task SaveAsync(TAgg aggregate, CancellationToken ct = default);
-
-    /// <summary>
-    /// Stages uncommitted events into the current session WITHOUT saving. Combine multiple
-    /// aggregates and documents in one transaction, then commit via <c>IUnitOfWork.CommitAsync</c>
-    /// Events are cleared only after the commit succeeds.
+    /// Stages the aggregate in the current unit of work. Its commit (<see cref="IUnitOfWork.CommitAsync"/>, which the
+    /// command pipeline runs) hands the new events to their domain event handlers and writes them into the stream,
+    /// together with everything else the command changed. Events are cleared only after the commit succeeds.
     /// </summary>
     void Append(TAgg aggregate);
 }

@@ -98,6 +98,7 @@ public static class ServiceCollectionExtensions
             typeof(IEventSourcedRepository<,>),
             typeof(MartenEventSourcedRepository<,>));
         services.AddScoped<MartenAggregateTracker>();
+        services.TryAddScoped<DomainEventDispatcher>();
         // TryAdd: the consuming application's own implementation wins.
         services.TryAddScoped<IUnitOfWork, MartenUnitOfWork>();
         return marten;

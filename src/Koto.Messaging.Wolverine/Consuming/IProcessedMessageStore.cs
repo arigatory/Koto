@@ -1,5 +1,4 @@
 using System.Data.Common;
-using Wolverine;
 
 namespace Koto.Messaging.Wolverine.Consuming;
 
@@ -19,10 +18,11 @@ namespace Koto.Messaging.Wolverine.Consuming;
 /// <see cref="KotoWolverineOptions.IdempotencyWindow"/>.
 /// </para>
 /// <para>
-/// The completion goes into the database transaction that commits the work when there is one the store can write in
-/// (<see cref="TransactionOf"/>, <see cref="TryCompleteInTransactionAsync"/>): the work and the mark are committed or
-/// rolled back together. Otherwise <see cref="CompleteAsync"/> writes it after the work, and a crash in between means the
-/// work runs again (at-least-once).
+/// The work of a consumer is one command (ADR-042). The completion goes into the transaction of that command, right
+/// before it commits (<see cref="TryCompleteInTransactionAsync"/>): the work and the mark commit or roll back together.
+/// A store that cannot write in the command's transaction (the in-memory one) answers <c>false</c>, and
+/// <see cref="CompleteAsync"/> writes the mark after the commit: a crash in between means the work runs again
+/// (at-least-once). The mark is never written before the commit.
 /// </para>
 /// </remarks>
 public interface IProcessedMessageStore
@@ -40,23 +40,20 @@ public interface IProcessedMessageStore
     Task RenewAsync(string consumer, Guid messageId, Guid holder, CancellationToken ct = default);
 
     /// <summary>
-    /// The open database transaction of the message being handled that this store can write in: the transaction
-    /// Wolverine holds around a handler (<c>AutoApplyTransactions()</c>, <c>[Transactional]</c>) when it is in the store's
-    /// database. <c>null</c> when there is none.
+    /// Marks the message processed inside <paramref name="transaction"/>, the transaction of the consumer's command, so
+    /// the mark commits or rolls back with the work. May run again for a repeated commit. <c>false</c>: the store keeps
+    /// no data in a database transaction; <see cref="CompleteAsync"/> writes the mark after the commit instead.
     /// </summary>
-    DbTransaction? TransactionOf(IMessageContext context);
-
-    /// <summary>
-    /// Marks the message processed inside <paramref name="transaction"/>, so the mark commits or rolls back with the
-    /// work. <c>false</c>: the store cannot write in this transaction (another database, or the store keeps no data in
-    /// one); call <see cref="CompleteAsync"/> after the commit instead.
-    /// </summary>
-    /// <exception cref="InvalidOperationException">The claim of <paramref name="holder"/> was taken over by another copy;
-    /// the transaction must not commit.</exception>
+    /// <exception cref="InvalidOperationException">The claim of <paramref name="holder"/> is not in this transaction's
+    /// database (it was taken over by another copy, or the store is in another database than the command); the
+    /// transaction must not commit.</exception>
     Task<bool> TryCompleteInTransactionAsync(
         string consumer, Guid messageId, Guid holder, DbTransaction transaction, CancellationToken ct = default);
 
-    /// <summary>Marks a claimed message as processed on its own: later copies get <see cref="MessageClaim.AlreadyProcessed"/>.</summary>
+    /// <summary>
+    /// Marks a claimed message as processed on its own, after the work committed (or refused): later copies get
+    /// <see cref="MessageClaim.AlreadyProcessed"/>. Does nothing when the message is already marked.
+    /// </summary>
     Task CompleteAsync(string consumer, Guid messageId, Guid holder, CancellationToken ct = default);
 
     /// <summary>Drops an unfinished claim of <paramref name="holder"/> after a failure, so another copy can claim the message at once.</summary>

@@ -8,42 +8,90 @@ using Wolverine.Runtime;
 namespace Koto.EventSourcing.Marten;
 
 /// <summary>
-/// Scoped tracker of the aggregates staged into the current Marten session through
-/// <c>IEventSourcedRepository.Append</c>: their uncommitted events are cleared after a successful
-/// commit, and only then.
+/// The event-sourced aggregates of the current unit of work, staged through <c>IEventSourcedRepository.Append</c>. The
+/// unit of work hands their new events to the domain event handlers, writes them into their streams at commit and
+/// clears them after a successful commit, and only then. A staged aggregate is what the repository returns for its id
+/// until the commit, so a domain event handler sees the change the command made.
 /// </summary>
 public sealed class MartenAggregateTracker
 {
-    private readonly List<IEventSourcedAggregate> _staged = [];
+    private readonly List<Staged> _staged = [];
 
-    /// <summary>Registers an aggregate before the commit.</summary>
-    public void Track(IEventSourcedAggregate aggregate) => _staged.Add(aggregate);
-
-    /// <summary>Clears the uncommitted events of every tracked aggregate (after the commit).</summary>
-    public void ClearAll()
+    internal void Track(IEventSourcedAggregate aggregate, Type type, Guid stream, long version)
     {
-        foreach (var aggregate in _staged)
-            aggregate.ClearUncommittedEvents();
+        if (!_staged.Exists(s => ReferenceEquals(s.Aggregate, aggregate)))
+            _staged.Add(new Staged(aggregate, type, stream, version));
+    }
+
+    internal IEventSourcedAggregate? Find(Type type, Guid stream) =>
+        _staged.Find(s => s.Type == type && s.Stream == stream)?.Aggregate;
+
+    // The events raised since the last call, for the domain event handlers.
+    internal IReadOnlyList<IDomainEvent> TakeRaised()
+    {
+        var raised = new List<IDomainEvent>();
+        // A handler may stage another aggregate while this runs: iterate over a copy.
+        foreach (var staged in _staged.ToArray())
+        {
+            var events = staged.Aggregate.UncommittedEvents;
+            for (; staged.Handed < events.Count; staged.Handed++)
+                raised.Add(events[staged.Handed]);
+        }
+
+        return raised;
+    }
+
+    // Starts or appends to the stream of every staged aggregate, at the version it was loaded at.
+    internal void WriteTo(IDocumentSession session)
+    {
+        foreach (var staged in _staged)
+        {
+            var events = staged.Aggregate.UncommittedEvents.Cast<object>().ToArray();
+            if (events.Length == 0)
+                continue;
+            if (staged.Version == 0)
+                session.Events.StartStream(staged.Type, staged.Stream, events);
+            else
+                session.Events.Append(staged.Stream, staged.Version + events.Length, events);
+        }
+    }
+
+    /// <summary>Clears the uncommitted events of every staged aggregate (after the commit).</summary>
+    internal void ClearAll()
+    {
+        foreach (var staged in _staged)
+            staged.Aggregate.ClearUncommittedEvents();
         _staged.Clear();
     }
 
-    /// <summary>Drops the tracking without clearing events (rollback: the events were not saved).</summary>
-    public void Reset() => _staged.Clear();
+    /// <summary>Drops the staging without clearing events (rollback: the events were not saved).</summary>
+    internal void Reset() => _staged.Clear();
+
+    private sealed class Staged(IEventSourcedAggregate aggregate, Type type, Guid stream, long version)
+    {
+        public IEventSourcedAggregate Aggregate { get; } = aggregate;
+        public Type Type { get; } = type;
+        public Guid Stream { get; } = stream;
+        public long Version { get; } = version;
+        public int Handed { get; set; }
+    }
 }
 
 /// <summary>
-/// <see cref="IUnitOfWork"/> over a Marten <see cref="IDocumentSession"/>: the events of several
-/// aggregates and documents (for example ledger operations with an idempotent operation id) commit in
-/// one transaction.
+/// <see cref="IUnitOfWork"/> over a Marten <see cref="IDocumentSession"/>: the only thing that commits in a Koto service
+/// (ADR-042). The events of several aggregates and documents commit in one transaction.
 /// <para>
-/// Pattern: <c>repo.Append(a); repo.Append(b); session.Store(doc); await uow.CommitAsync(ct);</c>
-/// — all or nothing. Works with <c>TransactionBehavior</c>.
+/// Pattern: <c>repo.Append(a); repo.Append(b); session.Store(doc);</c> — the commit writes all of it or nothing. Works
+/// with <c>TransactionBehavior</c>.
 /// </para>
 /// <para>
 /// The unit of work is a database transaction (ADR-035): <see cref="BeginTransactionAsync"/> opens it on the session and
 /// it is held while the handler runs, so the handler's reads and the SQL it runs on <c>session.Connection</c> belong
-/// to the command. <see cref="CommitAsync"/> commits it; <see cref="RollbackAsync"/> rolls it back and forgets the
-/// pending operations, the queued integration events and the tracked aggregates.
+/// to the command. <see cref="CommitAsync"/> hands the new events of the staged aggregates to their domain event handlers
+/// (<see cref="DomainEventDispatcher"/>, ADR-040; a handler may stage another aggregate, whose events are handled in the
+/// next round), writes the streams, lets every <see cref="ICommitParticipant"/> write in the transaction and commits;
+/// <see cref="RollbackAsync"/> rolls it back and forgets the pending operations, the queued integration events and the
+/// staged aggregates.
 /// </para>
 /// <para>
 /// Integration events handed over by <c>IIntegrationEventPublisher</c> go into a Wolverine outbox over the same
@@ -58,8 +106,10 @@ public sealed class MartenUnitOfWork : IUnitOfWork, IIntegrationEventOutbox
     private readonly IDocumentSession _session;
     private readonly MartenAggregateTracker _tracker;
     private readonly IWolverineRuntime? _wolverine;
+    private readonly DomainEventDispatcher _domainEvents;
+    private readonly ICommitParticipant[] _participants;
     private readonly List<IIntegrationEvent> _integrationEvents = [];
-    private RollbackParticipant? _rollback;
+    private SessionParticipant? _sessionParticipant;
     private bool _active;
 
     /// <summary>Initializes the unit of work over the scope's session.</summary>
@@ -67,16 +117,23 @@ public sealed class MartenUnitOfWork : IUnitOfWork, IIntegrationEventOutbox
     /// <param name="tracker">The aggregates staged into the session.</param>
     /// <param name="outboxes">The Wolverine outbox over Marten when the service runs one; empty otherwise. Each commit
     /// with integration events writes them through a fresh outbox of the same Wolverine runtime.</param>
-    public MartenUnitOfWork(IDocumentSession session, MartenAggregateTracker tracker, IEnumerable<IMartenOutbox> outboxes)
+    /// <param name="domainEvents">Hands the raised domain events to their handlers.</param>
+    /// <param name="participants">What else writes in the transaction before it commits.</param>
+    public MartenUnitOfWork(
+        IDocumentSession session,
+        MartenAggregateTracker tracker,
+        IEnumerable<IMartenOutbox> outboxes,
+        DomainEventDispatcher domainEvents,
+        IEnumerable<ICommitParticipant> participants)
     {
         ArgumentNullException.ThrowIfNull(outboxes);
+        ArgumentNullException.ThrowIfNull(participants);
         _session = session;
         _tracker = tracker;
         _wolverine = (outboxes.FirstOrDefault() as MessageBus)?.Runtime;
+        _domainEvents = domainEvents;
+        _participants = [.. participants];
     }
-
-    /// <inheritdoc/>
-    public bool HasActiveTransaction => _active;
 
     /// <inheritdoc/>
     public async Task BeginTransactionAsync(CancellationToken ct = default)
@@ -99,6 +156,9 @@ public sealed class MartenUnitOfWork : IUnitOfWork, IIntegrationEventOutbox
         var listenersBefore = _session.Listeners.Count;
         try
         {
+            await _domainEvents.DispatchAsync(_ => Task.FromResult(_tracker.TakeRaised()), ct).ConfigureAwait(false);
+            _tracker.WriteTo(_session);
+
             if (_integrationEvents.Count > 0)
             {
                 var runtime = _wolverine ?? throw new InvalidOperationException(
@@ -115,9 +175,11 @@ public sealed class MartenUnitOfWork : IUnitOfWork, IIntegrationEventOutbox
                 _integrationEvents.Clear();
             }
 
-            // Marten commits only when there is work: the SQL the handler ran itself is work too.
-            if (_active)
+            // Marten commits only when there is work: the SQL the handler ran itself and the participants' writes too.
+            if (_active || _participants.Length > 0)
                 _session.QueueSqlCommand("SELECT 1");
+            if (_participants.Length > 0)
+                Participant();
 
             await MartenConflicts.SaveAsync(() => _session.SaveChangesAsync(ct)).ConfigureAwait(false);
             _tracker.ClearAll();
@@ -141,37 +203,52 @@ public sealed class MartenUnitOfWork : IUnitOfWork, IIntegrationEventOutbox
             return;
 
         _active = false;
-        // Marten has no public rollback for a session's transaction: a save whose only participant refuses to commit
-        // makes Marten roll it back, close the connection and leave the session ready for the next transaction.
-        if (_rollback is null)
-        {
-            _rollback = new RollbackParticipant();
-            ((ITransactionParticipantRegistrar)_session).AddTransactionParticipant(_rollback);
-        }
-
-        _rollback.Armed = true;
+        // Marten has no public rollback for a session's transaction: a save whose participant refuses to commit makes
+        // Marten roll it back, close the connection and leave the session ready for the next transaction.
+        var participant = Participant();
+        participant.RollingBack = true;
         _session.QueueSqlCommand("SELECT 1");
         try
         {
             await _session.SaveChangesAsync(CancellationToken.None).ConfigureAwait(false);
         }
-        catch (Exception exception) when (RollbackParticipant.Ended(exception))
+        catch (Exception exception) when (SessionParticipant.Ended(exception))
         {
         }
         finally
         {
-            _rollback.Armed = false;
+            participant.RollingBack = false;
             _session.EjectAllPendingChanges();
         }
     }
 
-    /// <summary>Refuses the commit it is armed for, so that Marten rolls the transaction back.</summary>
-    private sealed class RollbackParticipant : ITransactionParticipant
+    // One participant of the session's transaction for the life of the unit of work.
+    private SessionParticipant Participant()
     {
-        public bool Armed { get; set; }
+        if (_sessionParticipant is null)
+        {
+            _sessionParticipant = new SessionParticipant(_participants);
+            ((ITransactionParticipantRegistrar)_session).AddTransactionParticipant(_sessionParticipant);
+        }
 
-        public Task BeforeCommitAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, CancellationToken token) =>
-            Armed ? Task.FromException(new RollbackRequestedException()) : Task.CompletedTask;
+        return _sessionParticipant;
+    }
+
+    /// <summary>
+    /// Takes part in the session's transaction right before it commits: lets the Koto participants write in it, or
+    /// refuses the commit when the unit of work rolls back, so that Marten rolls the transaction back.
+    /// </summary>
+    private sealed class SessionParticipant(ICommitParticipant[] participants) : ITransactionParticipant
+    {
+        public bool RollingBack { get; set; }
+
+        public async Task BeforeCommitAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, CancellationToken token)
+        {
+            if (RollingBack)
+                throw new RollbackRequestedException();
+            foreach (var participant in participants)
+                await participant.BeforeCommitAsync(transaction, token).ConfigureAwait(false);
+        }
 
         // Rolled back as asked, or the transaction had already failed in the database and Marten rolled it back.
         public static bool Ended(Exception? exception)

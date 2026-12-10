@@ -3,6 +3,7 @@ using AwesomeAssertions;
 using Koto.Domain;
 using Koto.Infrastructure.EFCore.ValueConverters;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Koto.Infrastructure.EFCore.Tests.Consistency;
 
@@ -42,7 +43,7 @@ public sealed class ContextRulesTests
     private static ParcelDbContext Parcels() =>
         new(new DbContextOptionsBuilder<ParcelDbContext>().UseNpgsql(NeverOpened).Options);
 
-    // runtime I2: a direct save used to clear the events and lose them.
+    // runtime I2: a direct save used to clear the events and lose them. Only the unit of work takes them (ADR-040).
     [Fact]
     public async Task A_direct_SaveChangesAsync_refuses_to_drop_domain_events()
     {
@@ -86,12 +87,12 @@ public sealed class ContextRulesTests
     public async Task A_rollback_forgets_the_changes_the_handler_made()
     {
         await using var db = Parcels();
-        var unitOfWork = new EfCoreUnitOfWork<ParcelDbContext>(db, outboxes: []);
+        using var services = new ServiceCollection().BuildServiceProvider();
+        var unitOfWork = new EfCoreUnitOfWork<ParcelDbContext>(db, outboxes: [], new Koto.Application.DomainEventDispatcher(services), participants: []);
         db.Parcels.Add(Parcel.Ship());
 
         await unitOfWork.RollbackAsync();
 
-        unitOfWork.HasActiveTransaction.Should().BeFalse();
         db.ChangeTracker.Entries().Should().BeEmpty();
     }
 
