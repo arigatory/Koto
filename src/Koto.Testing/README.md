@@ -17,6 +17,7 @@ dotnet add package Koto.Testing --prerelease
 | `Should()` on an aggregate | `HaveRaised<TEvent>()`, `NotHaveRaised<TEvent>()`, `HaveRaisedNothing()` |
 | `Given.History<TAggregate>(events…)` | An event-sourced aggregate rebuilt from its past |
 | `Layers` | `DomainShouldBePure`, `DomainNamespaceShouldBePure`, `ShouldNotReference`, `DomainShouldNotReadTheClock` |
+| `DomainEvents` | `ShouldSurviveTheQueue(domainAssembly)` — every published domain event is written and read back with the JSON settings of Wolverine's durable queue (value objects with private constructors included) and compares equal |
 | `ErrorCatalog` | `ShouldBeValid(assemblies)` — every error constructs, every code is well-formed and unique; `ShouldBeCovered(tests, assemblies)` — every error is named by a test; `EnrichmentShouldBeComplete(assemblies)` — no handler answers the short form of an error that has a fuller one; `Scan(assemblies)` lists them |
 | `DomainMap` | The domain as a specification in Markdown: what each operation refuses with and raises, what each command answers and with which HTTP status — generated from the code and kept current by a test |
 | `Scenario` | A story of commands and queries played through the real pipeline, each outcome checked on the spot |
@@ -123,6 +124,9 @@ public void Every_error_has_a_valid_and_unique_code() =>
   `EventId` of a domain event. Method bodies are read — lambdas and `async` methods included — and so is the part of
   `Koto.Domain` they call. A reader kept on purpose is named by its type:
   `DomainShouldNotReadTheClock(assembly, "MyService.Domain.SystemClock")`. The test is in the next section.
+- `DomainEvents.ShouldSurviveTheQueue(typeof(Order).Assembly)` — for a service with Wolverine: a domain event that would
+  not come back from the durable queue (after a restart, for a delayed retry) or would come back with a value lost
+  fails the test with its name. Events marked `[NotPublished]` are skipped.
 
 ## The domain map
 
@@ -230,18 +234,14 @@ result.Should().BeSuccess();
 
 ## Upgrading
 
-From 0.5.0-preview.10: the in-memory unit of work gives each unit of work its own copy of an aggregate —
-a test that compared instances across units of work with `BeSameAs` compares data or ids instead; a rollback leaves
-nothing, and a commit over a change committed first throws `DBConcurrencyException`. `ShouldBeCovered` counts only
-code a test runs. The domain map shows the API's status for every code (`*.rate-limited` 429, `*.upstream-*`
-503/504/502), binds `ForField` to the result it is called on and starts a command's table with its binding row: run
-the tests once and commit the rewritten map.
-
-From 0.5.0-preview.9 to preview.10: the domain map has a new shape — operations list their refusals and events, the
-error table has an HTTP column, every command and query has a table of answers. Run the tests once and commit the
-rewritten `docs/domain-map.md`. `BeSuccess()` on a result with a value returns it in `.Which`. New:
+From 0.5.0-preview.9 to preview.10: the domain map has a new shape — operations list their refusals and events, domain
+services and facts have a section, the error table has the API's HTTP status (`*.rate-limited` 429, `*.upstream-*`
+503/504/502), every command and query has a table of answers that starts with its binding row. Run the tests once and
+commit the rewritten `docs/domain-map.md`. `BeSuccess()` on a result with a value returns it in `.Which`.
+`ShouldBeCovered` counts only code a test runs; `Scenario.Fails` looks among all the errors of a step. New:
 `Layers.DomainShouldNotReadTheClock`, `ErrorCatalog.ShouldBeCovered`, `ErrorCatalog.EnrichmentShouldBeComplete`,
-`Scenario`, in-memory persistence. Guide with before/after code: [From 0.5.0-preview.9 to preview.10](https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md#from-050-preview9-to-preview10).
+`DomainEvents.ShouldSurviveTheQueue`, `Scenario`, in-memory persistence that behaves like a database (each unit of
+work reads its own copy: compare data or ids across units of work, not instances). Guide with before/after code: [From 0.5.0-preview.9 to preview.10](https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md#from-050-preview9-to-preview10).
 
 Within 0.5 (preview.2): `AggregateTestFixture`, `AggregateAssertions` (`ShouldHaveRaised…`) and
 `IAggregateApply<TEvent>` are gone. Call the aggregate directly and assert on the result and on the

@@ -149,19 +149,14 @@ error of type `X` — `MeetupFullWithAlternative(MeetupFull Cause, Guid Alternat
 
 Override with `o.EnrichmentGuard = EnrichmentGuardMode.Off / Warn / Throw`.
 
-## Upgrading from 0.5.0-preview.10
-
-- `string? Note` without `= null` may be absent from the body (it was required); `List<string>` refuses `null`
-  elements and a non-nullable `init` property left `null` is required — make an element or a property that may be
-  missing nullable.
-- A body of the wrong shape is `general.request.malformed` in every host: with `field` for a value of the wrong type,
-  without one for a document that is not JSON; the message no longer repeats the serializer's.
-- `KotoJson.MissingValues(JsonException)` → `KotoJson.ErrorsFor(JsonException)`, which answers every read failure.
-
 ## Upgrading from 0.5.0-preview.9
 
 - Strict binding: a non-nullable property missing or `null` is a 400 `general.value.is-required` with `field`; make
-  optional properties nullable. Minimal APIs need `app.UseKotoExceptionHandler()` for the envelope.
+  optional properties nullable (`string? Note` may be absent with or without `= null`). `List<string>` refuses `null`
+  elements, a non-nullable `init` property left `null` is required. Minimal APIs need `app.UseKotoExceptionHandler()`
+  for the envelope.
+- A body of the wrong shape is `general.request.malformed` in every host: with `field` for a value of the wrong type,
+  without one for a document that is not JSON; the message does not repeat the serializer's.
 - `UseKotoExceptionHandler(ctx => …)` → `UseKotoExceptionHandler()`; `Map<TException>(e => error)` for exceptions a
   client can act on; an aborted request is 499 without a body.
 - New status classes: `*.rate-limited` 429, `*.upstream-unavailable` 503, `*.upstream-timeout` 504,

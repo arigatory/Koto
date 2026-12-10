@@ -53,10 +53,15 @@ internal sealed class ProcessedMessageStoreStartupCheck(IServiceProvider service
         if (services.GetService<HandlerGraph>() is not { } handlers)
             return [];
 
+        // A consumer takes the store in its constructor; a DomainEventHandler<TEvent> takes it as a parameter of HandleAsync.
         return handlers.Chains
             .SelectMany(chain => chain.Handlers)
+            .Where(handler => TakesTheStore(handler.Method.GetParameters())
+                              || handler.HandlerType.GetConstructors().Any(c => TakesTheStore(c.GetParameters())))
             .Select(handler => handler.HandlerType)
-            .Distinct()
-            .Where(type => type.GetConstructors().Any(c => c.GetParameters().Any(p => p.ParameterType == typeof(IProcessedMessageStore))));
+            .Distinct();
+
+        static bool TakesTheStore(System.Reflection.ParameterInfo[] parameters) =>
+            parameters.Any(p => p.ParameterType == typeof(IProcessedMessageStore));
     }
 }

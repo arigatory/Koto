@@ -105,7 +105,8 @@ public sealed record EmailAlreadyRegistered(string Email) : Error("shop.email.al
 ```
 
 Правила: гарантированные данные живут в свойствах record того слоя, который ошибку обнаружил; словарь `Details` —
-только для необязательного. Ошибки валидатора привязывает к полю сама библиотека (`MustBeValueObject`).
+только для необязательного. Ошибки валидатора привязывает к полю сама библиотека; отказ разбора в хендлере —
+`ForField(nameof(command.X))`.
 
 ## AppResult и AppResult\<T\>
 
@@ -133,8 +134,8 @@ API-слой (`ToHttpResult`, `ToActionResult`, эндпоинты FastEndpoints
 ## Гарантии контракта «код → данные»
 
 1. Компилятор: обязательные данные — параметры record, без них ошибку не создать. Анализаторы: формат кода (`KOTO003`), «не найдено» без `.not-found` (`KOTO004`), отброшенный результат (`KOTO001`), проброс одной `FirstError` (`KOTO002`), `.Value` без проверки (`KOTO005`).
-2. Старт приложения: команда без хендлера или с двумя, обёртка результата в `ICommand<Result<T>>`, nullable результат запроса, `TransactionBehavior` без `IUnitOfWork` и `IUnitOfWork` без `TransactionBehavior`, валидатор не на команду, валидаторы без `AddValidationBehavior()` — приложение не запускается.
-3. Привязка запроса: ненулевое свойство без значения — 400 `general.value.is-required` с `field` до хендлера.
+2. Старт приложения: команда без хендлера или с двумя, обёртка результата в `ICommand<Result<T>>`, nullable результат запроса, `TransactionBehavior` без `IUnitOfWork` и `IUnitOfWork` без `TransactionBehavior`, behaviors не в порядке Logging → Validation → Transaction, валидатор не на команду, валидаторы без `AddValidationBehavior()` — приложение не запускается.
+3. Привязка запроса: ненулевое свойство (и `null` в `List<string>`, ненулевое `init`-свойство) без значения — 400 `general.value.is-required` с `field` до хендлера; `T?` необязателен; нечитаемое тело — `general.request.malformed`.
 4. Тесты: `ErrorCatalog.ShouldBeValid` (формат, уникальность, конструируемость), `ErrorCatalog.ShouldBeCovered` (каждую ошибку называет тест), `ErrorCatalog.EnrichmentShouldBeComplete` (хендлер, который может ответить ошибкой с более полной формой, строит её).
 5. `EnrichmentGuard` на границе API — то же, что п. 4, во время работы: исключение в Development, предупреждение в проде.
 

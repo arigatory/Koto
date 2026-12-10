@@ -48,6 +48,22 @@ public sealed class ProcessedMessageStoreStartupCheckTests
         protected override Task ConsumeAsync(StockReserved @event, CancellationToken ct) => Task.CompletedTask;
     }
 
+    public sealed record ParcelShipped(Guid ParcelId) : Koto.Domain.DomainEvent;
+
+    public sealed record NoteTheShipment(Guid ParcelId) : Koto.Application.ICommand;
+
+    public sealed class NoteTheShipmentHandler : Koto.Application.ICommandHandler<NoteTheShipment>
+    {
+        public Task<Koto.Application.AppResult> HandleAsync(NoteTheShipment command, CancellationToken ct = default) =>
+            Task.FromResult<Koto.Application.AppResult>(Koto.Application.AppResult.Ok);
+    }
+
+    // A domain event handler takes the store as a parameter of HandleAsync, not in a constructor.
+    public sealed class NoteEveryShipment : DomainEventHandler<ParcelShipped>
+    {
+        protected override Koto.Application.ICommand Then(ParcelShipped shipped) => new NoteTheShipment(shipped.ParcelId);
+    }
+
     public sealed record PingSent(string Text);
 
     public static class PingSentHandler
@@ -74,6 +90,17 @@ public sealed class ProcessedMessageStoreStartupCheckTests
         error.Should().BeOfType<InvalidOperationException>()
             .Which.Message.Should().Contain("StockReservedConsumer").And.Contain("AddPostgresProcessedMessageStore")
             .And.Contain("Production");
+    }
+
+    // docs-integrator r2: a service whose only deduplicating handlers are DomainEventHandlers started in production on
+    // the in-memory store: the check looked for the store in constructors only.
+    [Fact]
+    public async Task The_in_memory_store_outside_development_stops_a_host_with_domain_event_handlers()
+    {
+        var error = await StartWolverine(Environments.Production, typeof(NoteEveryShipment), s => s.AddKotoWolverine());
+
+        error.Should().BeOfType<InvalidOperationException>()
+            .Which.Message.Should().Contain("NoteEveryShipment").And.Contain("AddPostgresProcessedMessageStore");
     }
 
     // rereview-runtime N9: a publisher without a single consumer had to create the table or set the flag.

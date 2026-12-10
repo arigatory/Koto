@@ -204,19 +204,15 @@ once as an error, details never sent. Two kinds are not faults of the server: a 
 Debug, and an exception mapped with `Map<TException>(e => new SomeError(…))` is answered with that error and the
 status of its code, logged at Information.
 
-## Upgrading from 0.5.0-preview.10
+## Upgrading from 0.5.0-preview.9
 
-- `string? Note` without `= null` may be absent; `null` elements of `List<string>` and a non-nullable `init` property
-  left `null` are refused (see Koto.Api.AspNetCore).
-- A value from the query string is not required in the body.
+- Strict binding (see Koto.Api.AspNetCore): optional request properties become nullable; `null` elements of
+  `List<string>` and a non-nullable `init` property left `null` are refused. A value from the route or the query string
+  is not required in the body.
 - A value of the wrong type is `general.request.malformed` with `field` (it was `validation.binding.failed`); a document
   that is not JSON is `general.request.malformed` without a field.
 - `KotoFastEndpointsConfig.ApplyKotoDefaults` is gone: a configurator assigned in `UseKotoFastEndpoints(c => …)` /
   `MapKotoFastEndpoints(c => …)` runs after Koto's own. Delete the call.
-
-## Upgrading from 0.5.0-preview.9
-
-- Strict binding (see Koto.Api.AspNetCore): optional request properties become nullable.
 - `GlobalExceptionHandler` and `Koto.Api.FastEndpoints.Middleware.CorrelationContext` / `ICorrelationIdAccessor` are
   gone: `UseKotoApi()` answers exceptions, correlation is `Koto.Application.CorrelationContext.Current`.
 

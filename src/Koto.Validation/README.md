@@ -117,9 +117,10 @@ RuleFor(x => x.Age).MustBeValueObjectOrNull(Age.Create);       // the same for a
 | `""` or anything the factory refuses | the factory's error | the factory's error |
 | a valid value | fine | fine |
 
-A nullable type alone does not make a value optional: a missing `Phone` under `MustBeValueObject` is
-`general.value.is-required`. Nothing about optionality is hidden — not in the domain, not in the library:
-the name of the rule says it.
+For the validator the rule decides, not the type: a missing `Phone` under `MustBeValueObject` is
+`general.value.is-required` even when the property is `string?`. (Binding goes by the type: `string?` may be absent
+from the body, `string` may not.) A value the handler parses itself needs no validator: the handler binds the
+refusal with `ForField`.
 
 What is not a value object — a list of lines, a nested object — is required the same way, with the same code:
 

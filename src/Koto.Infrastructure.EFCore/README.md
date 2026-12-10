@@ -176,7 +176,10 @@ The query must be ordered (`OrderBy`), otherwise page boundaries are undefined.
 - `Repository<TAgg, TId>` takes a `RepositoryContext`; `KotoDbContext` is not registered as a service.
 - A direct `SaveChangesAsync` with pending domain events throws; a hand-written unit of work calls
   `ClearDomainEvents()` before it saves. Delete `PublishDomainEventsFromEntityFrameworkCore`.
-- The repeat of a command after a lost race runs in the same scope after a full rollback (ADR-035).
+- The unit of work holds a database transaction while the handler runs; the repeat of a command after a lost race
+  runs in the same scope after a full rollback (ADR-035). Raw SQL in a handler is part of the command.
+- `SaveChanges` inside an explicit `BeginTransaction` with pending domain events throws at commit: commit through the
+  unit of work.
 
 Guide with before/after code: [From 0.5.0-preview.9 to preview.10](https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md#from-050-preview9-to-preview10).
 

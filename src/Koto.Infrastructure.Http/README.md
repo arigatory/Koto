@@ -94,10 +94,10 @@ services.AddServiceHttpClient<IReportService, ReportClient>("reports", baseUrl, 
     o.Resilience = r => r.TotalRequestTimeout.Timeout = TimeSpan.FromSeconds(30));
 ```
 
-**Mind the command retry.** The unit of work holds no database transaction while the handler runs
-(ADR-029), so a slow dependency no longer pins a pooled connection; it only holds the caller, for up to
-the total timeout. But `AddTransactionBehavior(maxAttempts)` runs the whole handler again after a
-concurrency conflict, and the remote call goes out again with it. A call that changes something
+**Mind the command.** The unit of work holds a database transaction while the handler runs (ADR-035), so a
+slow dependency inside a command keeps a pooled connection for up to the total timeout: call it before or after
+the command, or mark the command `INonTransactionalCommand`. And `AddTransactionBehavior(maxAttempts)` runs the
+whole handler again after a concurrency conflict, and the remote call goes out again with it. A call that changes something
 therefore needs an idempotency key derived from the operation (the order id, the payment id), never a
 fresh `Guid` per attempt: then the repeat of the command is recognised by the receiving service as well.
 
@@ -147,7 +147,9 @@ services.AddAuthentication().AddServiceKey(configuration["ServiceAuth:Key"]!);
 - `ReadResultAsync<T>(response, ct)` → `ReadResultAsync<T>(Http.GetAsync(…, ct), ct)`: transport failures are results.
 - POST/PUT/PATCH/DELETE are retried only with `request.WithIdempotencyKey(key)`.
 - `HttpErrors.ServerUnexpected` / `HttpFailure` → `UpstreamUnavailable` / `UpstreamTimeout` / `UpstreamFailed` /
-  `RateLimited` (`general.remote.*`, 503/504/502/429 to the caller).
+  `RateLimited` (`general.remote.*`, 503/504/502/429 to the caller). `HttpErrors.RequestInvalid` is gone: a 400/422
+  without a Koto envelope is `UpstreamFailed` (502) and its body stays in the log; override `MapErrorResponse` to read
+  a partner's own error format.
 - Timeouts: 3 s an attempt, 10 s a call. `ICorrelationIdAccessor` comes from `Koto.Application`; nothing to wire.
 
 Guide with before/after code: [From 0.5.0-preview.9 to preview.10](https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md#from-050-preview9-to-preview10).
