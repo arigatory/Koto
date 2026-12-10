@@ -1,0 +1,28 @@
+CLAUDE.md
+  s_177bcc223184fb::t_d30ab5ea82df67 22
+  s_8ad1ca4ec8f9d4::t_a510aaf563d5bb 4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "48b84202378b77d030b8764d351288dfdcd4f5b6",
+  "prompts": {},
+  "sessions": {
+    "s_177bcc223184fb": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "eb423524-5871-4050-9515-5fb5cefdf74f",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    },
+    "s_8ad1ca4ec8f9d4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e3e5fc37-cb68-475a-b797-bb19e1f116da",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
