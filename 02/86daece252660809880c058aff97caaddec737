@@ -1,0 +1,54 @@
+tests/Fixtures/Meetups/Domain/Capacity.cs
+  s_b27edd84b01547::t_19dfb4efe791fe 1-16
+src/Koto.Testing/Catalog/DomainMap.cs
+  s_b27edd84b01547::t_4ab95717771ec5 46-48,252,256-262
+  s_b27edd84b01547::t_0663bab2b3079e 213,266
+src/Koto.Testing/Inspection/Behavior.cs
+  s_b27edd84b01547::t_a99c9761a59e8c 19-22,24,150-153,156,174-177,179,183,185,191-223,269-271,287,289-297,312-316,323-326,334-340,361,387,396,413-416
+tests/Koto.Testing.Tests/CatalogChecksTests.cs
+  s_b27edd84b01547::t_f3ef37dcc23c3b 50-93
+  s_b27edd84b01547::t_e676bf653e6a23 34
+src/Koto.Testing/Catalog/ErrorCatalog.cs
+  s_b27edd84b01547::t_252cc6d29ce0f3 83-87,106-108,159-184,187-190,192-203,205-208,210-215,217-227,230-232,238-270
+  s_b27edd84b01547::t_78b471b484d1c5 271
+src/Koto.Testing/Scenarios/Scenario.cs
+  s_b27edd84b01547::t_6a250b1cc121bd 107,110,120-121,166
+  s_b27edd84b01547::t_4fe545707be5a2 68,75,80,83
+  s_b27edd84b01547::t_c253b3b73b7706 167
+tests/Fixtures/Meetups/Application/Answers.cs
+  s_b27edd84b01547::t_d6c907f42116ff 66-77
+  s_b27edd84b01547::t_0f75fc84b2c213 50-65
+  s_b27edd84b01547::t_19dfb4efe791fe 1-49
+tests/Koto.Application.Tests/ErrorHttpStatusTests.cs
+  s_b27edd84b01547::t_0bf4333d7be8a5 1-39
+src/Koto.Application/Errors/ErrorHttpStatus.cs
+  s_b27edd84b01547::t_801389143540b8 1-41
+tests/Koto.Testing.Tests/DomainMapBehaviourTests.cs
+  s_b27edd84b01547::t_0f75fc84b2c213 152-163
+  s_b27edd84b01547::t_54546b32b37c24 75,103,126-151,164-181
+  s_b27edd84b01547::t_9b80fed3872b82 182
+tests/Koto.Testing.Tests/ScenarioTests.cs
+  s_b27edd84b01547::t_d6c907f42116ff 78-89
+  s_b27edd84b01547::t_65101b3a082127 77
+src/Koto.Testing/Inspection/MethodBodies.cs
+  s_b27edd84b01547::t_b2162365c9ac76 11-12,14-28,117,120-125,144,148-153
+  s_b27edd84b01547::t_e691a92fff868a 154
+src/Koto.Api.AspNetCore/KotoApiOptions.cs
+  s_b27edd84b01547::t_31ea5ed1fa33b0 23-25,101
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0286daece252660809880c058aff97caaddec737",
+  "prompts": {},
+  "sessions": {
+    "s_b27edd84b01547": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3b5f51ec-b482-4fde-b502-81fb6d8e7fb1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
