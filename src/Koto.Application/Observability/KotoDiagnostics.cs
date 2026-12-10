@@ -12,7 +12,9 @@ namespace Koto.Application;
 /// Spans: <c>koto.command</c> and <c>koto.query</c> per dispatch (display name — the request type), with tags
 /// <c>koto.request.type</c>, <c>koto.outcome</c> (<c>success</c> / <c>failure</c> / <c>exception</c>) and
 /// <c>error.code</c> (the first error). Metrics: <c>koto.requests</c>, <c>koto.request.duration</c>,
-/// <c>koto.errors</c> (by <c>error.code</c>), <c>koto.messages.consumed</c> and <c>koto.messages.duplicates</c>
+/// <c>koto.errors</c> (by <c>error.code</c>), <c>koto.conflicts</c> (write conflicts a command lost, by
+/// <c>koto.conflict.outcome</c>: <c>retried</c> / <c>gave-up</c>; the span of a repeated command carries a
+/// <c>koto.conflict</c> event per lost race and <c>koto.attempts</c>), <c>koto.messages.consumed</c> and <c>koto.messages.duplicates</c>
 /// (deduplication skips, <c>Koto.Messaging.Wolverine</c>).
 /// </remarks>
 public static class KotoDiagnostics

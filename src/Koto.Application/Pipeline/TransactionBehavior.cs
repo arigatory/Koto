@@ -1,7 +1,9 @@
+using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.ExceptionServices;
 using Koto.Domain;
-using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Koto.Application;
 
@@ -9,13 +11,16 @@ namespace Koto.Application;
 /// Pipeline behavior that wraps commands in a unit of work (<see cref="IUnitOfWork"/>).
 /// Queries (<see cref="IQuery{TResult}"/>) and commands marked with
 /// <see cref="INonTransactionalCommand"/> are passed through unchanged.
-/// Commits on a successful result; rolls back on a failure result or a thrown exception. A command
-/// dispatched from inside another command's handler joins the ambient unit of work (when
+/// Opens the unit of work (a database transaction held while the handler runs), commits on a successful result and
+/// rolls back on a failure result or a thrown exception: whatever the handler did, raw SQL included, is undone. A
+/// command dispatched from inside another command's handler joins the ambient unit of work (when
 /// <see cref="IUnitOfWork.HasActiveTransaction"/> reports one): the outermost command owns the commit/rollback.
 /// <para>
-/// A write conflict is a value, not a crash (ADR-029). When the command loses a race to another request,
-/// the owner of the transaction rolls back and runs the whole command again in a <b>new DI scope</b>
-/// (fresh <c>DbContext</c>, fresh aggregates), up to <see cref="TransactionBehaviorOptions.MaxAttempts"/> times.
+/// A write conflict is a value, not a crash (ADR-029, ADR-035). When the command loses a race to another request,
+/// the owner of the transaction rolls back everything the attempt did (tracked changes, raw SQL, the events waiting
+/// for the commit) and runs the handler again <b>in the same DI scope</b>, so the state the request put into the
+/// scope (the current user, the tenant) is still there, up to <see cref="TransactionBehaviorOptions.MaxAttempts"/>
+/// times. Behaviors registered before this one (logging, validation) run once per request.
 /// Recognised anywhere in the exception chain:
 /// <list type="bullet">
 ///   <item><c>System.Data.DBConcurrencyException</c> (optimistic concurrency: EF Core and Marten units of work throw it),
@@ -27,6 +32,11 @@ namespace Koto.Application;
 /// </list>
 /// Any other exception is rethrown unchanged after the rollback.
 /// </para>
+/// <para>
+/// A repeat is visible but not loud: the request stays one request in <c>koto.requests</c>; each lost race adds an
+/// event <c>koto.conflict</c> to the request's span, counts in <c>koto.conflicts</c> (<c>retried</c> or
+/// <c>gave-up</c>) and is logged at <c>Debug</c> without a stack trace; the span gets <c>koto.attempts</c>.
+/// </para>
 /// </summary>
 /// <typeparam name="TRequest">The command or query type.</typeparam>
 /// <typeparam name="TResponse">The response type.</typeparam>
@@ -36,23 +46,22 @@ public sealed class TransactionBehavior<TRequest, TResponse> : IPipelineBehavior
         typeof(ICommandBase).IsAssignableFrom(typeof(TRequest))
         && !typeof(INonTransactionalCommand).IsAssignableFrom(typeof(TRequest));
 
-    // Set while the owner runs one more attempt in a new scope: the behavior of that scope makes a single
-    // attempt and hands a conflict back to the owner instead of starting a loop of its own.
-    private static readonly AsyncLocal<bool> RepeatedByOwner = new();
-
     private readonly IUnitOfWork _uow;
-    private readonly IServiceScopeFactory _scopes;
     private readonly int _maxAttempts;
+    private readonly ILogger _logger;
 
     /// <summary>Initializes the behavior.</summary>
     /// <param name="uow">The unit of work of the current scope.</param>
-    /// <param name="scopes">Creates the scope for each repeated attempt.</param>
     /// <param name="options">Number of attempts; <c>AddTransactionBehavior(maxAttempts)</c> registers it. Default: 3.</param>
-    public TransactionBehavior(IUnitOfWork uow, IServiceScopeFactory scopes, TransactionBehaviorOptions? options = null)
+    /// <param name="logger">Logs a lost race at <c>Debug</c>; optional.</param>
+    public TransactionBehavior(
+        IUnitOfWork uow,
+        TransactionBehaviorOptions? options = null,
+        ILogger<TransactionBehavior<TRequest, TResponse>>? logger = null)
     {
         _uow = uow;
-        _scopes = scopes;
         _maxAttempts = (options ?? TransactionBehaviorOptions.Default).MaxAttempts;
+        _logger = logger ?? (ILogger)NullLogger.Instance;
     }
 
     /// <inheritdoc/>
@@ -68,26 +77,33 @@ public sealed class TransactionBehavior<TRequest, TResponse> : IPipelineBehavior
         if (_uow.HasActiveTransaction)
             return await next().ConfigureAwait(false);
 
-        if (RepeatedByOwner.Value)
-            return await RunOnceAsync(next, ct).ConfigureAwait(false);
-
+        // The span of this request (koto.command), captured before the handler starts spans of its own.
+        var span = Activity.Current;
         for (var attempt = 1; ; attempt++)
         {
             try
             {
-                return attempt == 1
-                    ? await RunOnceAsync(next, ct).ConfigureAwait(false)
-                    : await RunInNewScopeAsync(request, ct).ConfigureAwait(false);
+                var response = await RunOnceAsync(next, ct).ConfigureAwait(false);
+                RetryTelemetry.Attempts(span, attempt);
+                return response;
             }
             catch (Exception ex) when (Classify(ex) is { } conflict)
             {
-                if (attempt >= _maxAttempts)
+                var givingUp = attempt >= _maxAttempts;
+                RetryTelemetry.Conflict(span, typeof(TRequest), attempt, givingUp, ex);
+                if (givingUp)
+                {
+                    RetryTelemetry.Attempts(span, attempt);
                     return Failure(conflict, attempt, ex);
+                }
 
+                TransactionBehaviorLog.Repeating(_logger, Name, attempt, _maxAttempts, ex.GetType().Name);
                 await Task.Delay(Backoff(attempt), ct).ConfigureAwait(false);
             }
         }
     }
+
+    private static readonly string Name = typeof(TRequest).Name;
 
     private async Task<TResponse> RunOnceAsync(Func<Task<TResponse>> next, CancellationToken ct)
     {
@@ -127,25 +143,6 @@ public sealed class TransactionBehavior<TRequest, TResponse> : IPipelineBehavior
             throw new AggregateException(
                 "The command failed and so did the rollback; the first inner exception is the cause.",
                 cause, rollbackFailure);
-        }
-    }
-
-    private async Task<TResponse> RunInNewScopeAsync(TRequest request, CancellationToken ct)
-    {
-        var scope = _scopes.CreateAsyncScope();
-        await using (scope.ConfigureAwait(false))
-        {
-            var dispatcher = scope.ServiceProvider.GetRequiredService<ICqrsDispatcher>();
-            var previous = RepeatedByOwner.Value;
-            RepeatedByOwner.Value = true;
-            try
-            {
-                return await Resend(dispatcher, request, ct).ConfigureAwait(false);
-            }
-            finally
-            {
-                RepeatedByOwner.Value = previous;
-            }
         }
     }
 
@@ -207,11 +204,9 @@ public sealed class TransactionBehavior<TRequest, TResponse> : IPipelineBehavior
         return FromErrors([EnrichedError.From(error)]);
     }
 
-    // ── Typed access to the dispatcher and the result factory, built once per closed type ──
+    // ── Typed access to the result factory, built once per closed type ──
 
     private static readonly Func<IReadOnlyList<EnrichedError>, TResponse>? FromErrors = BuildFromErrors();
-
-    private static readonly Func<ICqrsDispatcher, TRequest, CancellationToken, Task<TResponse>> Resend = BuildResend();
 
     private static Func<IReadOnlyList<EnrichedError>, TResponse>? BuildFromErrors()
     {
@@ -224,28 +219,6 @@ public sealed class TransactionBehavior<TRequest, TResponse> : IPipelineBehavior
             .MakeGenericMethod(typeof(TResponse))
             .CreateDelegate<Func<IReadOnlyList<EnrichedError>, TResponse>>();
     }
-
-    private static Func<ICqrsDispatcher, TRequest, CancellationToken, Task<TResponse>> BuildResend()
-    {
-        if (!IsCommand)
-            return (_, _, _) => throw new InvalidOperationException("Only commands are repeated.");
-
-        if (typeof(TResponse) == typeof(AppResult) && typeof(ICommand).IsAssignableFrom(typeof(TRequest)))
-            return async (dispatcher, request, ct) =>
-                (TResponse)(object)await dispatcher.SendAsync((ICommand)request!, ct).ConfigureAwait(false);
-
-        var commandInterface = typeof(TRequest).GetInterfaces()
-            .FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(ICommand<>));
-        if (commandInterface is null
-            || typeof(TResponse) != typeof(AppResult<>).MakeGenericType(commandInterface.GetGenericArguments()[0]))
-            return (_, _, _) => throw new InvalidOperationException(
-                $"{typeof(TRequest).Name} cannot be dispatched again: it is not an ICommand or ICommand<T> with an AppResult response.");
-
-        return typeof(TransactionBehaviorReflection)
-            .GetMethod(nameof(TransactionBehaviorReflection.Send), BindingFlags.NonPublic | BindingFlags.Static)!
-            .MakeGenericMethod(typeof(TRequest), commandInterface.GetGenericArguments()[0], typeof(TResponse))
-            .CreateDelegate<Func<ICqrsDispatcher, TRequest, CancellationToken, Task<TResponse>>>();
-    }
 }
 
 /// <summary>Generic helpers that <see cref="TransactionBehavior{TRequest,TResponse}"/> closes once per type.</summary>
@@ -254,14 +227,15 @@ internal static class TransactionBehaviorReflection
     internal static TResult FromErrors<TResult>(IReadOnlyList<EnrichedError> errors)
         where TResult : IResultBase, IAppResultFactory<TResult> =>
         TResult.FromErrors(errors);
+}
 
-    internal static async Task<TResponse> Send<TRequest, TValue, TResponse>(
-        ICqrsDispatcher dispatcher, TRequest request, CancellationToken ct)
-        where TRequest : ICommand<TValue>
-    {
-        AppResult<TValue> result = await dispatcher.SendAsync(request, ct).ConfigureAwait(false);
-        return (TResponse)(object)result;
-    }
+internal static partial class TransactionBehaviorLog
+{
+    // A lost race is expected under load and is followed by a repeat: no stack trace, not an error. When the
+    // attempts run out, the failed result (general.aggregate.conflict) is what LoggingBehavior reports.
+    [LoggerMessage(EventId = 1101, Level = LogLevel.Debug,
+        Message = "{Request} lost a write conflict on attempt {Attempt} of {MaxAttempts} ({Conflict}); repeating it")]
+    public static partial void Repeating(ILogger logger, string request, int attempt, int maxAttempts, string conflict);
 }
 
 /// <summary>Settings of <see cref="TransactionBehavior{TRequest,TResponse}"/>; registered by <c>AddTransactionBehavior(maxAttempts)</c>.</summary>

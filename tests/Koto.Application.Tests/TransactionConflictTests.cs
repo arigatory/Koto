@@ -3,12 +3,13 @@ using System.Data.Common;
 using AwesomeAssertions;
 using Koto.Domain;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace Koto.Application.Tests;
 
 /// <summary>
-/// A write conflict is a value: the transaction owner repeats the command in a fresh scope and, when the
-/// attempts run out, answers with a 409-class error instead of throwing (ADR-029).
+/// A write conflict is a value: the transaction owner rolls the attempt back, repeats the command in the same scope
+/// and, when the attempts run out, answers with a 409-class error instead of throwing (ADR-029, ADR-035).
 /// </summary>
 public sealed class TransactionConflictTests
 {
@@ -91,7 +92,8 @@ public sealed class TransactionConflictTests
         public override string SqlState { get; } = sqlState;
     }
 
-    private static (ServiceProvider Provider, Journal Journal, Script Script) Build(int? maxAttempts = null)
+    private static (ServiceProvider Provider, Journal Journal, Script Script) Build(
+        int? maxAttempts = null, bool logging = false, Action<IServiceCollection>? configure = null)
     {
         var journal = new Journal();
         var script = new Script();
@@ -103,6 +105,8 @@ public sealed class TransactionConflictTests
         services.AddKotoApplication(
             o =>
             {
+                if (logging)
+                    o.AddLoggingBehavior();
                 if (maxAttempts is { } attempts)
                     o.AddTransactionBehavior(attempts);
                 else
@@ -112,6 +116,7 @@ public sealed class TransactionConflictTests
         services.AddTransient<ICommandHandler<Withdraw, int>, WithdrawHandler>();
         services.AddTransient<ICommandHandler<Close>, CloseHandler>();
         services.AddTransient<ICommandHandler<Transfer, int>, TransferHandler>();
+        configure?.Invoke(services);
         return (services.BuildServiceProvider(validateScopes: true), journal, script);
     }
 
@@ -124,7 +129,7 @@ public sealed class TransactionConflictTests
     // ── Tests ──────────────────────────────────────────────────────────────────
 
     [Fact]
-    public async Task A_conflict_repeats_the_command_in_a_new_scope()
+    public async Task A_conflict_repeats_the_command_in_the_same_scope_after_the_rollback()
     {
         var (provider, journal, script) = Build();
         script.Failures.Enqueue(new DBConcurrencyException("row changed"));
@@ -133,7 +138,7 @@ public sealed class TransactionConflictTests
 
         result.IsSuccess.Should().BeTrue();
         result.Value.Should().Be(7);
-        journal.Calls.Should().Equal("begin#1", "handle#1", "rollback#1", "begin#2", "handle#2", "commit#2");
+        journal.Calls.Should().Equal("begin#1", "handle#1", "rollback#1", "begin#1", "handle#1", "commit#1");
     }
 
     [Fact]
@@ -145,7 +150,7 @@ public sealed class TransactionConflictTests
         var result = await SendInNewScope(provider, new Withdraw(7));
 
         result.IsSuccess.Should().BeTrue();
-        journal.Calls.Should().Contain("commit#2");
+        journal.Calls.Should().Contain("commit#1");
     }
 
     [Theory]
@@ -174,7 +179,7 @@ public sealed class TransactionConflictTests
         result.FirstError.Code.Should().Be("general.aggregate.conflict");
         result.FirstError.Should().BeOfType<EnrichedError>().Which.Inner.Should().BeOfType<AggregateConflict>()
             .Which.Attempts.Should().Be(2);
-        journal.Calls.Should().Equal("begin#1", "handle#1", "rollback#1", "begin#2", "handle#2", "rollback#2");
+        journal.Calls.Should().Equal("begin#1", "handle#1", "rollback#1", "begin#1", "handle#1", "rollback#1");
     }
 
     [Fact]
@@ -237,9 +242,89 @@ public sealed class TransactionConflictTests
         var result = await SendInNewScope(provider, new Transfer());
 
         result.IsSuccess.Should().BeTrue();
-        // Scope 1: the outer transaction; the nested Withdraw joined it and the conflict went up to the owner.
-        // Scope 2: the whole Transfer again.
-        journal.Calls.Should().Equal("begin#1", "handle#1", "rollback#1", "begin#2", "handle#2", "commit#2");
+        // The nested Withdraw joined the outer transaction and the conflict went up to the owner, which ran the whole
+        // Transfer again in the same scope.
+        journal.Calls.Should().Equal("begin#1", "handle#1", "rollback#1", "begin#1", "handle#1", "commit#1");
+    }
+
+    /// <summary>Scoped state an auth middleware fills by mutation before the command runs (review N6).</summary>
+    private sealed class CurrentUser
+    {
+        public string? Name { get; set; }
+    }
+
+    private sealed record Rename : ICommand;
+
+    private sealed class RenameHandler(Script script, Journal journal, CurrentUser user) : ICommandHandler<Rename>
+    {
+        public Task<AppResult> HandleAsync(Rename command, CancellationToken ct = default)
+        {
+            journal.Add($"user:{user.Name ?? "<none>"}");
+            lock (script)
+            {
+                if (script.Failures.TryDequeue(out var failure))
+                    throw failure;
+            }
+
+            return Task.FromResult(AppResult.Ok);
+        }
+    }
+
+    [Fact]
+    public async Task The_repeat_sees_the_state_the_request_put_into_its_scope()
+    {
+        var (provider, journal, script) = Build(configure: s =>
+        {
+            s.AddScoped<CurrentUser>();
+            s.AddTransient<ICommandHandler<Rename>, RenameHandler>();
+        });
+        script.Failures.Enqueue(new DBConcurrencyException("row changed"));
+
+        await using var scope = provider.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<CurrentUser>().Name = "alice";
+        var result = await scope.ServiceProvider.GetRequiredService<ICqrsDispatcher>().SendAsync(new Rename());
+
+        result.IsSuccess.Should().BeTrue();
+        journal.Calls.Where(c => c.StartsWith("user:", StringComparison.Ordinal)).Should().Equal("user:alice", "user:alice");
+    }
+
+    /// <summary>Collects every log line written through <c>ILogger&lt;T&gt;</c>.</summary>
+    private sealed class LogSink
+    {
+        public List<(LogLevel Level, string Category, string Message, Exception? Exception)> Entries { get; } = [];
+    }
+
+    private sealed class SinkLogger<T>(LogSink sink) : ILogger<T>
+    {
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            lock (sink.Entries)
+                sink.Entries.Add((logLevel, typeof(T).Name, formatter(state, exception), exception));
+        }
+    }
+
+    [Fact]
+    public async Task A_lost_race_that_is_repeated_is_logged_at_debug_without_a_stack_trace_not_as_an_error()
+    {
+        var sink = new LogSink();
+        var (provider, _, script) = Build(logging: true, configure: s =>
+        {
+            s.AddSingleton(sink);
+            s.AddSingleton(typeof(ILogger<>), typeof(SinkLogger<>));
+        });
+        script.Failures.Enqueue(new DBConcurrencyException("row changed"));
+
+        var result = await SendInNewScope(provider, new Withdraw(7));
+
+        result.IsSuccess.Should().BeTrue();
+        sink.Entries.Should().NotContain(e => e.Level >= LogLevel.Warning);
+        sink.Entries.Should().NotContain(e => e.Exception != null);
+        sink.Entries.Should().ContainSingle(e => e.Message.Contains("lost a write conflict", StringComparison.Ordinal))
+            .Which.Level.Should().Be(LogLevel.Debug);
+        // One request, logged once by LoggingBehavior: the repeat stays inside the transaction behavior.
+        sink.Entries.Count(e => e.Message.StartsWith("Handling Withdraw", StringComparison.Ordinal)).Should().Be(1);
     }
 
     [Fact]
