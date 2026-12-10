@@ -24,16 +24,18 @@ public class ErrorHttpStatusTests
     [InlineData("validation.not-empty.failed", 400)]
     [InlineData("shop.order.too-many-lines", 422)]
     public void A_code_answers_its_class(string code, int status) =>
-        ErrorHttpStatus.Of(code, boundToField: false).Should().Be(status);
+        ErrorHttpStatus.Of(code).Should().Be(status);
 
+    // Owner decision 2026-12-11 (ADR-026 §3.5 revised): only the code decides. 400 means "the request was not
+    // understood" (general.*, validation.*); a refusal of the domain — a value object's included — is 422.
     [Theory]
-    [InlineData("shop.email.malformed", 400)]
-    [InlineData("shop.email.already-registered", 409)]
-    [InlineData("shop.order.rate-limited", 429)]
-    public void A_field_makes_a_rule_violation_a_bad_request_but_keeps_the_classes_above_it(string code, int status) =>
-        ErrorHttpStatus.Of(code, boundToField: true).Should().Be(status);
+    [InlineData("shop.email.malformed", 422)]
+    [InlineData("shop.customer.staff-address", 422)]
+    [InlineData("general.value.is-required", 400)]
+    public void A_refusal_of_the_domain_is_422_and_a_request_not_understood_is_400(string code, int status) =>
+        ErrorHttpStatus.Of(code).Should().Be(status);
 
     [Fact]
     public void The_fallback_is_the_callers_choice() =>
-        ErrorHttpStatus.Of("shop.order.too-many-lines", boundToField: false, fallback: 409).Should().Be(409);
+        ErrorHttpStatus.Of("shop.order.too-many-lines", fallback: 409).Should().Be(409);
 }

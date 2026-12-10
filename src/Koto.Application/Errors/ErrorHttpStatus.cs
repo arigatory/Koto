@@ -8,10 +8,12 @@ namespace Koto.Application;
 /// <item><description><c>*.not-found</c> 404; <c>*.already-*</c>, <c>*.conflict</c> 409;</description></item>
 /// <item><description><c>*.unauthorized</c> 401; <c>*.forbidden</c> 403; <c>*.rate-limited</c> 429;</description></item>
 /// <item><description><c>*.upstream-unavailable</c> 503, <c>*.upstream-timeout</c> 504, <c>*.upstream-failed</c> 502;</description></item>
-/// <item><description><c>general.*</c>, <c>validation.*</c> or bound to a request field 400;</description></item>
-/// <item><description>anything else — a rule of the domain refused — the fallback, 422 by default.</description></item>
+/// <item><description><c>general.*</c>, <c>validation.*</c> — the request was not understood — 400;</description></item>
+/// <item><description>anything else — a rule of the domain refused, a value object's included — the fallback, 422 by default.</description></item>
 /// </list>
-/// The status is a class for infrastructure (retries, sign-in, alerts), not a second error code: clients branch on the code.
+/// Only the code decides: an error bound to a request field (<c>ForField</c>) keeps the status of its code (ADR-026 §3.5,
+/// revised 2026-12-11). The status is a class for infrastructure (retries, sign-in, alerts), not a second error code:
+/// clients branch on the code.
 /// </summary>
 public static class ErrorHttpStatus
 {
@@ -20,9 +22,8 @@ public static class ErrorHttpStatus
 
     /// <summary>The status for an error with <paramref name="code"/>.</summary>
     /// <param name="code">The error code.</param>
-    /// <param name="boundToField">The error names a request field (<c>ForField</c>): a rule violation becomes 400.</param>
     /// <param name="fallback">The status of a code no class matches.</param>
-    public static int Of(string code, bool boundToField, int fallback = RuleViolation)
+    public static int Of(string code, int fallback = RuleViolation)
     {
         ArgumentNullException.ThrowIfNull(code);
 
@@ -34,7 +35,7 @@ public static class ErrorHttpStatus
         if (code.EndsWith(".upstream-unavailable", StringComparison.Ordinal)) return 503;
         if (code.EndsWith(".upstream-timeout", StringComparison.Ordinal)) return 504;
         if (code.EndsWith(".upstream-failed", StringComparison.Ordinal)) return 502;
-        if (code.StartsWith("general.", StringComparison.Ordinal) || code.StartsWith("validation.", StringComparison.Ordinal) || boundToField)
+        if (code.StartsWith("general.", StringComparison.Ordinal) || code.StartsWith("validation.", StringComparison.Ordinal))
             return 400;
         return fallback;
     }

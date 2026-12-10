@@ -22,7 +22,7 @@ public enum EnrichmentGuardMode
 /// The status is a class for infrastructure (retries, auth flows, alerting), not a second error code:
 /// exact code → custom rules → the classes of <see cref="ErrorHttpStatus"/> (<c>*.not-found</c> 404, <c>*.already-*</c> /
 /// <c>*.conflict</c> 409, <c>*.unauthorized</c> 401, <c>*.forbidden</c> 403, <c>*.rate-limited</c> 429,
-/// <c>*.upstream-*</c> 503/504/502, <c>general.*</c> / <c>validation.*</c> / field-bound 400)
+/// <c>*.upstream-*</c> 503/504/502, <c>general.*</c> / <c>validation.*</c> 400; a field does not change the status)
 /// → <see cref="FallbackStatusCode"/> (422). For several errors the first one decides.
 /// </summary>
 public sealed class KotoApiOptions
@@ -98,7 +98,7 @@ public sealed class KotoApiOptions
                 return fromRule;
         }
 
-        return ErrorHttpStatus.Of(error.Code, boundToField: error is EnrichedError { Field: not null }, FallbackStatusCode);
+        return ErrorHttpStatus.Of(error.Code, FallbackStatusCode);
     }
 
     /// <summary>Resolves the status for a failure with several errors: the first error decides.</summary>

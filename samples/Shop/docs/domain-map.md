@@ -2,7 +2,7 @@
 
 Generated from the code by `DomainMap` (Koto.Testing). Do not edit it: change the code and run the tests.
 
-What an operation refuses with and raises, and what a use case may answer, is read from the compiled code; calls through an interface (a repository, a service) are not followed. HTTP is the status Koto's API answers by default (`KotoApiOptions`): an error bound to a field answers 400 unless its code says otherwise. A command first answers its binding: a field it must carry and left out (a field bound from the route answers in the route instead).
+What an operation refuses with and raises, and what a use case may answer, is read from the compiled code; calls through an interface (a repository, a service) are not followed. HTTP is the status Koto's API answers by default (`KotoApiOptions`), read from the code alone: a field does not change it. A command first answers its binding: a field it must carry and left out (a field bound from the route answers in the route instead).
 
 ## Aggregates
 
@@ -110,8 +110,8 @@ In the same transaction:
 |---|---|---|---|---|
 | `general.value.is-required` | 400 | `customerId`, `lines` | `ValueIsRequired` | binding |
 | `shop.customer.not-found` | 404 |  | `CustomerNotFound` | handler |
-| `shop.order-line.no-product` | 400 | `lines` | `OrderLineHasNoProduct` | `OrderLine.Create` |
-| `shop.order-line.quantity-not-positive` | 400 | `lines` | `QuantityMustBePositive` | `OrderLine.Create` |
+| `shop.order-line.no-product` | 422 | `lines` | `OrderLineHasNoProduct` | `OrderLine.Create` |
+| `shop.order-line.quantity-not-positive` | 422 | `lines` | `QuantityMustBePositive` | `OrderLine.Create` |
 | `shop.order.no-lines` | 422 |  | `OrderHasNoLines` | `Order.Place` |
 | `shop.order.too-many-lines` | 422 |  | `OrderHasTooManyLines` | `Order.Place` |
 | `shop.customer.too-many-open-orders` | 422 |  | `CustomerHasTooManyOpenOrders` | `Customer.TakeOrder` |
@@ -125,9 +125,9 @@ Calls `Email.Create`, `Customer.Register`. Raises `CustomerRegisteredDomainEvent
 | Answer | HTTP | Field | Error | From |
 |---|---|---|---|---|
 | `general.value.is-required` | 400 | `email` | `ValueIsRequired` | binding |
-| `shop.email.malformed` | 400 | `email` | `EmailIsMalformed` | `Email.Create` |
+| `shop.email.malformed` | 422 | `email` | `EmailIsMalformed` | `Email.Create` |
 | `shop.email.already-registered` | 409 | `email` | `EmailAlreadyRegistered` | handler |
-| `shop.customer.staff-address` | 400 | `email` | `StaffCannotRegisterAsCustomers` | `Customer.Register` |
+| `shop.customer.staff-address` | 422 | `email` | `StaffCannotRegisterAsCustomers` | `Customer.Register` |
 
 ## Queries
 

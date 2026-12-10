@@ -73,8 +73,8 @@ public class DomainMapBehaviourTests
             | Answer | HTTP | Field | Error | From |
             |---|---|---|---|---|
             | `general.value.is-required` | 400 | `title`, `startsAt` | `ValueIsRequired` | binding |
-            | `meetups.title.blank` | 400 | `title` | `TitleIsBlank` | `Title.Create` |
-            | `meetups.title.too-long` | 400 | `title` | `TitleIsTooLong` | `Title.Create` |
+            | `meetups.title.blank` | 422 | `title` | `TitleIsBlank` | `Title.Create` |
+            | `meetups.title.too-long` | 422 | `title` | `TitleIsTooLong` | `Title.Create` |
             | `validation.…` | 400 | `note` | rule `MaximumLength` | validator |
             | `meetups.slot.already-taken` | 409 | `startsAt` | `SlotAlreadyTaken` | handler |
             | `meetups.meetup.in-the-past` | 422 |  | `MeetupInThePast` | `Meetup.Schedule` |
@@ -101,8 +101,8 @@ public class DomainMapBehaviourTests
             | Answer | HTTP | Field | Error | From |
             |---|---|---|---|---|
             | `general.value.is-required` | 400 | `meetupId`, `title` | `ValueIsRequired` | binding |
-            | `meetups.title.blank` | 400 | `title` | `TitleIsBlank` | `Title.Create` |
-            | `meetups.title.too-long` | 400 | `title` | `TitleIsTooLong` | `Title.Create` |
+            | `meetups.title.blank` | 422 | `title` | `TitleIsBlank` | `Title.Create` |
+            | `meetups.title.too-long` | 422 | `title` | `TitleIsTooLong` | `Title.Create` |
             | `meetups.meetup.not-found` | 404 |  | `MeetupNotFound` | handler |
 
             """);
@@ -138,10 +138,10 @@ public class DomainMapBehaviourTests
             | Answer | HTTP | Field | Error | From |
             |---|---|---|---|---|
             | `general.value.is-required` | 400 | `meetupId`, `title`, `subtitle` | `ValueIsRequired` | binding |
-            | `meetups.title.blank` | 400 | `title` | `TitleIsBlank` | `Title.Create` |
-            | `meetups.title.too-long` | 400 | `title` | `TitleIsTooLong` | `Title.Create` |
-            | `meetups.title.blank` | 400 | `subtitle` | `TitleIsBlank` | `Title.Create` |
-            | `meetups.title.too-long` | 400 | `subtitle` | `TitleIsTooLong` | `Title.Create` |
+            | `meetups.title.blank` | 422 | `title` | `TitleIsBlank` | `Title.Create` |
+            | `meetups.title.too-long` | 422 | `title` | `TitleIsTooLong` | `Title.Create` |
+            | `meetups.title.blank` | 422 | `subtitle` | `TitleIsBlank` | `Title.Create` |
+            | `meetups.title.too-long` | 422 | `subtitle` | `TitleIsTooLong` | `Title.Create` |
             | `meetups.calendar.upstream-unavailable` | 503 |  | `CalendarDown` | handler |
             | `meetups.member.rate-limited` | 429 |  | `TooManyMeetupsToday` | handler |
 
@@ -152,10 +152,10 @@ public class DomainMapBehaviourTests
     public void ForField_binds_the_result_it_is_called_on_in_an_async_handler_too()
     {
         Section("### RetitleMeetupLaterCommand").Should().EndWith("""
-            | `meetups.title.blank` | 400 | `title` | `TitleIsBlank` | `Title.Create` |
-            | `meetups.title.too-long` | 400 | `title` | `TitleIsTooLong` | `Title.Create` |
-            | `meetups.title.blank` | 400 | `subtitle` | `TitleIsBlank` | `Title.Create` |
-            | `meetups.title.too-long` | 400 | `subtitle` | `TitleIsTooLong` | `Title.Create` |
+            | `meetups.title.blank` | 422 | `title` | `TitleIsBlank` | `Title.Create` |
+            | `meetups.title.too-long` | 422 | `title` | `TitleIsTooLong` | `Title.Create` |
+            | `meetups.title.blank` | 422 | `subtitle` | `TitleIsBlank` | `Title.Create` |
+            | `meetups.title.too-long` | 422 | `subtitle` | `TitleIsTooLong` | `Title.Create` |
             | `meetups.slot.already-taken` | 409 | `subtitle` | `SlotAlreadyTaken` | handler |
 
             """);
@@ -164,13 +164,13 @@ public class DomainMapBehaviourTests
     [Fact]
     public void An_error_the_validator_answers_first_is_not_listed_again_with_another_status()
     {
-        // reprobe-b N8: the handler parses the number again, but the validator has refused it already — one row, 400.
+        // reprobe-b N8: the handler parses the number again, but the validator has refused it already — one row; its status is the one of its code, whoever answers.
         // An int is never absent from the validator's view: only the binding requires it.
         Section("### ResizeMeetupCommand").Should().EndWith("""
             | Answer | HTTP | Field | Error | From |
             |---|---|---|---|---|
             | `general.value.is-required` | 400 | `meetupId`, `seats` | `ValueIsRequired` | binding |
-            | `meetups.capacity.negative` | 400 | `seats` | `CapacityIsNegative` | `Capacity.Create` |
+            | `meetups.capacity.negative` | 422 | `seats` | `CapacityIsNegative` | `Capacity.Create` |
 
             """);
     }
