@@ -14,11 +14,6 @@ public class CancelOrderTests
 
     private sealed class FakeOrders : FakeRepository<Order, OrderId>, IOrderRepository;
 
-    private sealed class Clock(DateTimeOffset now) : TimeProvider
-    {
-        public override DateTimeOffset GetUtcNow() => now;
-    }
-
     private readonly FakeOrders _orders = new();
 
     private CancelOrderHandler HandlerAt(DateTimeOffset now) => new(_orders, new Clock(now));

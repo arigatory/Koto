@@ -1,0 +1,7 @@
+<Project>
+  <!-- With implicit usings on, BeSuccess() and the other assertions are found next to AwesomeAssertions' own:
+       `using AwesomeAssertions;` alone otherwise answers "does not contain a definition for 'BeSuccess'". -->
+  <ItemGroup>
+    <Using Include="Koto.Testing.Assertions" />
+  </ItemGroup>
+</Project>

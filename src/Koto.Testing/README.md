@@ -217,6 +217,21 @@ public async Task A_customer_registers_orders_and_changes_their_mind_in_time()
 ```
 <!-- /snippet -->
 
+The clock of the story is the test's own `TimeProvider`, registered in place of `TimeProvider.System`:
+
+<!-- snippet:koto/test-clock -->
+```csharp
+internal sealed class Clock(DateTimeOffset now) : TimeProvider
+{
+    private DateTimeOffset _now = now;
+
+    public void Advance(TimeSpan by) => _now += by;
+
+    public override DateTimeOffset GetUtcNow() => _now;
+}
+```
+<!-- /snippet -->
+
 - `Succeeds(command)` returns the value for the next steps; `Fails<TError>(command)` returns the error, so its data
   can be checked; `Fails(command, "code")` names it by code. Both look among all the errors of the step.
 - When a step goes differently, the test fails with the whole story so far: every step and how it ended.

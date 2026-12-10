@@ -83,13 +83,16 @@ public class ShopScenarioTests
         public Task<bool> IsRegisteredAsync(Email email, CancellationToken ct = default) =>
             Task.FromResult(Where(customer => customer.Email == email).Any());
     }
-
-    private sealed class Clock(DateTimeOffset now) : TimeProvider
-    {
-        private DateTimeOffset _now = now;
-
-        public void Advance(TimeSpan by) => _now += by;
-
-        public override DateTimeOffset GetUtcNow() => _now;
-    }
 }
+
+// The time a test sets: the handlers read it from TimeProvider, and a story moves it on.
+#region snippet:test-clock
+internal sealed class Clock(DateTimeOffset now) : TimeProvider
+{
+    private DateTimeOffset _now = now;
+
+    public void Advance(TimeSpan by) => _now += by;
+
+    public override DateTimeOffset GetUtcNow() => _now;
+}
+#endregion
