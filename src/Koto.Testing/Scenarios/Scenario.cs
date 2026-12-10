@@ -65,22 +65,22 @@ public sealed class Scenario
     }
 
     /// <summary>
-    /// Sends <paramref name="command"/>; the test fails unless its first error is the rule <typeparamref name="TError"/>
+    /// Sends <paramref name="command"/>; the test fails unless one of its errors is the rule <typeparamref name="TError"/>
     /// (looked up inside an enriched error too). Returns that error, so its data can be checked.
     /// </summary>
     public Task<TError> Fails<TError>(ICommandBase command, CancellationToken ct = default)
         where TError : Error =>
         Fails<TError>((object)command, ct);
 
-    /// <summary>Asks <paramref name="query"/>; the test fails unless its first error is the rule <typeparamref name="TError"/>.</summary>
+    /// <summary>Asks <paramref name="query"/>; the test fails unless one of its errors is the rule <typeparamref name="TError"/>.</summary>
     public Task<TError> Fails<TError>(IQueryBase query, CancellationToken ct = default)
         where TError : Error =>
         Fails<TError>((object)query, ct);
 
-    /// <summary>Sends <paramref name="command"/>; the test fails unless its first error has <paramref name="code"/>.</summary>
+    /// <summary>Sends <paramref name="command"/>; the test fails unless one of its errors has <paramref name="code"/>.</summary>
     public Task Fails(ICommandBase command, string code, CancellationToken ct = default) => Fails((object)command, code, ct);
 
-    /// <summary>Asks <paramref name="query"/>; the test fails unless its first error has <paramref name="code"/>.</summary>
+    /// <summary>Asks <paramref name="query"/>; the test fails unless one of its errors has <paramref name="code"/>.</summary>
     public Task Fails(IQueryBase query, string code, CancellationToken ct = default) => Fails((object)query, code, ct);
 
     /// <summary>The story so far: one numbered line per step with its outcome.</summary>
@@ -104,10 +104,10 @@ public sealed class Scenario
         var expected = typeof(TError).Name;
         if (result.IsSuccess)
             Fail($"Step {_story.Count} was expected to fail with {expected}, but it succeeded.");
-        else if (Find<TError>(result.Errors[0]) is { } found)
+        else if (result.Errors.Select(Find<TError>).FirstOrDefault(error => error is not null) is { } found)
             return found;
         else
-            Fail($"Step {_story.Count} was expected to fail with {expected}, but it failed with {Describe(result.Errors[0])}.");
+            Fail($"Step {_story.Count} was expected to fail with {expected}, but it failed with {Describe(result.Errors)}.");
         return null!;
     }
 
@@ -117,8 +117,8 @@ public sealed class Scenario
         var result = await Play(request, dispatcher => Send(dispatcher, request, ct)).ConfigureAwait(false);
         if (result.IsSuccess)
             Fail($"Step {_story.Count} was expected to fail with {code}, but it succeeded.");
-        else if (result.Errors[0].Code != code)
-            Fail($"Step {_story.Count} was expected to fail with {code}, but it failed with {Describe(result.Errors[0])}.");
+        else if (result.Errors.All(error => error.Code != code))
+            Fail($"Step {_story.Count} was expected to fail with {code}, but it failed with {Describe(result.Errors)}.");
     }
 
     private async Task<IResultBase> Play(object request, Func<ICqrsDispatcher, Task<IResultBase>> send)
@@ -162,6 +162,8 @@ public sealed class Scenario
     private static TError? Find<TError>(Error error)
         where TError : Error =>
         error as TError ?? (error is EnrichedError enriched ? Find<TError>(enriched.Inner) : null);
+
+    private static string Describe(IEnumerable<Error> errors) => string.Join(", ", errors.Select(Describe));
 
     private static string Describe(Error error)
     {

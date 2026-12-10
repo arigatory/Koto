@@ -409,16 +409,16 @@ public sealed class CancelOrderEndpoint : CommandEndpoint<CancelOrderCommand>
 ```
 <!-- /snippet -->
 
-**Validation asks the domain.** The email rule lives once, in `Email.Create`; the validator calls it and binds
-the error to the request field. When a request is wrong in several places, every error comes back, not the
-first one.
+**A value is parsed once.** The email rule lives once, in `Email.Create`: the handler parses the field, binds a
+refusal to it (`ForField`) and works with the email from then on. A validator checks only what the request itself
+must carry; when a request is wrong in several places, every error comes back, not the first one.
 
 <!-- snippet:koto/validator -->
 ```csharp
-public sealed class RegisterCustomerValidator : AbstractValidator<RegisterCustomerCommand>
+public sealed class PlaceOrderValidator : AbstractValidator<PlaceOrderCommand>
 {
-    public RegisterCustomerValidator() =>
-        RuleFor(command => command.Email).MustBeValueObject(Email.Create);
+    public PlaceOrderValidator() =>
+        RuleFor(command => command.Lines).MustBePresent();
 }
 ```
 <!-- /snippet -->

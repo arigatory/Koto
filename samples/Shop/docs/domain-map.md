@@ -2,7 +2,7 @@
 
 Generated from the code by `DomainMap` (Koto.Testing). Do not edit it: change the code and run the tests.
 
-What an operation refuses with and raises, and what a use case may answer, is read from the compiled code; calls through an interface (a repository, a service) are not followed. HTTP is the status Koto's API answers by default (`KotoApiOptions`): an error bound to a field answers 400 unless its code says otherwise.
+What an operation refuses with and raises, and what a use case may answer, is read from the compiled code; calls through an interface (a repository, a service) are not followed. HTTP is the status Koto's API answers by default (`KotoApiOptions`): an error bound to a field answers 400 unless its code says otherwise. A command first answers its binding: a field it must carry and left out (a field bound from the route answers in the route instead).
 
 ## Aggregates
 
@@ -75,6 +75,7 @@ Calls `Order.Cancel`. Raises `OrderCancelledDomainEvent`.
 
 | Answer | HTTP | Field | Error | From |
 |---|---|---|---|---|
+| `general.value.is-required` | 400 | `orderId`, `reason` | `ValueIsRequired` | binding |
 | `shop.order.not-found` | 404 |  | `OrderNotFound` | handler |
 | `shop.order.already-cancelled` | 409 |  | `OrderAlreadyCancelled` | `Order.Cancel` |
 | `shop.order.cancellation-window-closed` | 422 |  | `CancellationWindowClosed` | `Order.Cancel` |
@@ -87,7 +88,7 @@ Calls `OrderLine.Create`, `Order.Place`. Raises `OrderPlacedDomainEvent`.
 
 | Answer | HTTP | Field | Error | From |
 |---|---|---|---|---|
-| `general.value.is-required` | 400 | `lines` | `ValueIsRequired` | validator |
+| `general.value.is-required` | 400 | `customerId`, `lines` | `ValueIsRequired` | binding |
 | `shop.customer.not-found` | 404 |  | `CustomerNotFound` | handler |
 | `shop.order-line.no-product` | 400 | `lines` | `OrderLineHasNoProduct` | `OrderLine.Create` |
 | `shop.order-line.quantity-not-positive` | 400 | `lines` | `QuantityMustBePositive` | `OrderLine.Create` |
@@ -102,8 +103,8 @@ Calls `Email.Create`, `Customer.Register`. Raises `CustomerRegisteredDomainEvent
 
 | Answer | HTTP | Field | Error | From |
 |---|---|---|---|---|
+| `general.value.is-required` | 400 | `email` | `ValueIsRequired` | binding |
 | `shop.email.malformed` | 400 | `email` | `EmailIsMalformed` | `Email.Create` |
-| `general.value.is-required` | 400 | `email` | `ValueIsRequired` | validator |
 | `shop.email.already-registered` | 409 | `email` | `EmailAlreadyRegistered` | handler |
 | `shop.customer.staff-address` | 400 | `email` | `StaffCannotRegisterAsCustomers` | `Customer.Register` |
 

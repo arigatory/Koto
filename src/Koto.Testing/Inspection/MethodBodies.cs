@@ -8,8 +8,24 @@ namespace Koto.Testing.Inspection;
 /// <param name="OpCode">The instruction.</param>
 /// <param name="Member">The method, constructor, field or type it names (calls, <c>newobj</c>, <c>ldftn</c>, <c>ldtoken</c>), if any.</param>
 /// <param name="Text">The string it loads (<c>ldstr</c>), if any.</param>
-internal readonly record struct Instruction(OpCode OpCode, MemberInfo? Member, string? Text)
+/// <param name="Local">The local variable it loads or stores (<c>ldloc</c>, <c>ldloca</c>, <c>stloc</c>), if any.</param>
+internal readonly record struct Instruction(OpCode OpCode, MemberInfo? Member, string? Text, int? Local = null)
 {
+    /// <summary>
+    /// Where the instruction keeps a value it stores: a local variable or a field — an <c>async</c> method keeps its
+    /// locals in fields of its state machine. <c>null</c> for anything else.
+    /// </summary>
+    public object? Stores =>
+        OpCode == OpCodes.Stfld ? Member
+        : Local is { } local && OpCode.Name!.StartsWith("stloc", StringComparison.Ordinal) ? local
+        : null;
+
+    /// <summary>The local variable or field the instruction reads (or takes the address of); <c>null</c> for anything else.</summary>
+    public object? Loads =>
+        OpCode == OpCodes.Ldfld || OpCode == OpCodes.Ldflda ? Member
+        : Local is { } local && OpCode.Name!.StartsWith("ldloc", StringComparison.Ordinal) ? local
+        : null;
+
     /// <summary>A call, a constructor call or a pointer to a method (a lambda or a method group handed on).</summary>
     public bool Invokes => Member is MethodBase
         && (OpCode == OpCodes.Call || OpCode == OpCodes.Callvirt || OpCode == OpCodes.Newobj
@@ -98,8 +114,15 @@ internal static class MethodBodies
 
             MemberInfo? member = null;
             string? text = null;
+            int? local = ShortLocal(code);
             switch (code.OperandType)
             {
+                case OperandType.ShortInlineVar when code.Name!.Contains("loc", StringComparison.Ordinal):
+                    local = il[at];
+                    break;
+                case OperandType.InlineVar when code.Name!.Contains("loc", StringComparison.Ordinal):
+                    local = BitConverter.ToUInt16(il, at);
+                    break;
                 case OperandType.InlineMethod or OperandType.InlineField or OperandType.InlineType or OperandType.InlineTok:
                     member = Resolve(method.Module, BitConverter.ToInt32(il, at), typeArguments, methodArguments);
                     break;
@@ -118,9 +141,16 @@ internal static class MethodBodies
                 _ => 4,
             };
 
-            yield return new Instruction(code, member, text);
+            yield return new Instruction(code, member, text, local);
         }
     }
+
+    // ldloc.0 … stloc.3 name their local in the opcode.
+    private static int? ShortLocal(OpCode code) =>
+        code.Name is { Length: 7 } name && (name.StartsWith("ldloc.", StringComparison.Ordinal) || name.StartsWith("stloc.", StringComparison.Ordinal))
+        && char.IsDigit(name[6])
+            ? name[6] - '0'
+            : null;
 
     private static MemberInfo? Resolve(Module module, int token, Type[]? typeArguments, Type[]? methodArguments)
     {

@@ -53,7 +53,11 @@ internal static class Analyzed
         Source(Prelude + "public class Sample\n{\n" + members + "\n}\n", asTests: true);
 
     /// <summary>Analyzes a whole source file.</summary>
-    public static async Task<IReadOnlyList<Found>> Source(string source, bool withKoto = true, bool asTests = false)
+    public static Task<IReadOnlyList<Found>> Source(string source, bool withKoto = true, bool asTests = false) =>
+        Sources([source], withKoto, asTests);
+
+    /// <summary>Analyzes several source files compiled together.</summary>
+    public static async Task<IReadOnlyList<Found>> Sources(string[] sources, bool withKoto = true, bool asTests = false)
     {
         // The test process runs on xUnit; a sample is production code unless it asks to be a test project.
         var references = References
@@ -62,7 +66,7 @@ internal static class Analyzed
             .ToArray();
         var compilation = CSharpCompilation.Create(
             "Sample",
-            [CSharpSyntaxTree.ParseText(source)],
+            sources.Select((source, index) => CSharpSyntaxTree.ParseText(source, path: $"File{index}.cs")),
             references,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
 
@@ -75,7 +79,8 @@ internal static class Analyzed
             .GetAnalyzerDiagnosticsAsync();
 
         return [.. diagnostics
-            .OrderBy(d => d.Location.SourceSpan.Start)
+            .OrderBy(d => d.Location.SourceTree!.FilePath, StringComparer.Ordinal)
+            .ThenBy(d => d.Location.SourceSpan.Start)
             .Select(d => new Found(
                 d.Id,
                 d.Location.SourceTree!.GetText().ToString(d.Location.SourceSpan),

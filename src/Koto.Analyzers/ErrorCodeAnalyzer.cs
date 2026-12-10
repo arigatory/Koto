@@ -1,7 +1,9 @@
+using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Operations;
 
@@ -14,8 +16,10 @@ namespace Koto.Analyzers;
 /// <item><description><b>KOTO003</b> — a constant code does not match the format: <c>: Error("Shop.OrderNotFound", …)</c>.</description></item>
 /// <item><description><b>KOTO004</b> — a code reads like "not found" but does not end in <c>.not-found</c>, so it answers 422, not 404.</description></item>
 /// </list>
-/// A code is the argument for a constructor parameter named <c>code</c> of <c>Koto.Domain.Error</c> or of a record
-/// deriving from it, when the compiler knows its value.
+/// A code is a constant argument that reaches the <c>code</c> parameter of <c>Koto.Domain.Error</c>: given to it
+/// directly (<c>: Error("…", …)</c>) or handed on by the constructors of a record deriving from it
+/// (<c>new Custom("…")</c> where <c>Custom(string code) : base(code, …)</c>). A parameter that only goes into the
+/// message — a provider's own code — is not an error code.
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class ErrorCodeAnalyzer : DiagnosticAnalyzer
@@ -37,8 +41,13 @@ public sealed class ErrorCodeAnalyzer : DiagnosticAnalyzer
 
     private static readonly Regex Format = new(Pattern, RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture);
 
-    // Last segments that say "there is no such thing" in other words.
-    private static readonly string[] NotFoundWords = ["missing", "unknown", "does-not-exist", "not-exists", "no-such", "absent", "not-found"];
+    // Last segments that say "there is no such thing" in other words. Only the whole segment counts
+    // ("shop.order.missing"); a segment that names what is missing ("missing-postcode", "unknown-currency") is a
+    // refusal about a part of the request.
+    private static readonly string[] NotFoundWords = ["missing", "unknown", "does-not-exist", "not-exists", "no-such", "absent"];
+
+    // Endings that say "not found" about the thing the segment names: "order-not-found", "order-does-not-exist".
+    private static readonly string[] NotFoundEndings = ["-not-found", "-does-not-exist", "-not-exists"];
 
     private const string InvalidCodeDescription =
         "Error checks its code when it is built, which is usually the rare moment a rule refuses: " +
@@ -93,19 +102,20 @@ public sealed class ErrorCodeAnalyzer : DiagnosticAnalyzer
             if (error is null) return;
 
             // `: Error("…", …)` and `: base("…", …)` are invocations of a constructor; `new X("…")` is an object creation.
-            start.RegisterOperationAction(c => Check(c, ((IInvocationOperation)c.Operation).TargetMethod, ((IInvocationOperation)c.Operation).Arguments, error), OperationKind.Invocation);
-            start.RegisterOperationAction(c => Check(c, ((IObjectCreationOperation)c.Operation).Constructor, ((IObjectCreationOperation)c.Operation).Arguments, error), OperationKind.ObjectCreation);
+            var flows = new CodeFlows(error, start.Compilation);
+            start.RegisterOperationAction(c => Check(c, ((IInvocationOperation)c.Operation).TargetMethod, ((IInvocationOperation)c.Operation).Arguments, flows), OperationKind.Invocation);
+            start.RegisterOperationAction(c => Check(c, ((IObjectCreationOperation)c.Operation).Constructor, ((IObjectCreationOperation)c.Operation).Arguments, flows), OperationKind.ObjectCreation);
         });
     }
 
-    private static void Check(OperationAnalysisContext context, IMethodSymbol? method, ImmutableArray<IArgumentOperation> arguments, INamedTypeSymbol error)
+    private static void Check(OperationAnalysisContext context, IMethodSymbol? method, ImmutableArray<IArgumentOperation> arguments, CodeFlows flows)
     {
-        if (method is not { MethodKind: MethodKind.Constructor } || !IsError(method.ContainingType, error)) return;
+        if (method is not { MethodKind: MethodKind.Constructor } || !IsError(method.ContainingType, flows.Error)) return;
 
         foreach (var argument in arguments)
         {
-            if (argument.Parameter is null || !string.Equals(argument.Parameter.Name, "code", StringComparison.OrdinalIgnoreCase)) continue;
-            if (!argument.Value.ConstantValue.HasValue || argument.Value.ConstantValue.Value is not string code) continue;
+            if (argument.Parameter is null || !argument.Value.ConstantValue.HasValue || argument.Value.ConstantValue.Value is not string code) continue;
+            if (!flows.ReachesCode(method, argument.Parameter.Ordinal, context.Operation.SemanticModel)) continue;
 
             var location = argument.Value.Syntax.GetLocation();
             if (!Format.IsMatch(code))
@@ -119,6 +129,88 @@ public sealed class ErrorCodeAnalyzer : DiagnosticAnalyzer
                 context.ReportDiagnostic(Diagnostic.Create(NotFoundLookAlike, location, code, better));
             }
         }
+    }
+
+    // Which constructor parameters end up as the code of Koto.Domain.Error. Each constructor is read once per compilation.
+    private sealed class CodeFlows(INamedTypeSymbol error, Compilation compilation)
+    {
+        private readonly ConcurrentDictionary<(IMethodSymbol Constructor, int Ordinal), bool> _known = new(new ParameterComparer());
+
+        public INamedTypeSymbol Error { get; } = error;
+
+        public bool ReachesCode(IMethodSymbol constructor, int ordinal, SemanticModel? model) =>
+            ReachesCode(constructor, ordinal, model, depth: 0);
+
+        // Does the parameter at `ordinal` of `constructor` end up as the code of Koto.Domain.Error?
+        private bool ReachesCode(IMethodSymbol constructor, int ordinal, SemanticModel? model, int depth)
+        {
+            var parameter = constructor.Parameters[ordinal];
+            if (SymbolEqualityComparer.Default.Equals(constructor.ContainingType, Error))
+                return string.Equals(parameter.Name, "code", StringComparison.OrdinalIgnoreCase);
+            if (depth > 8)
+                return false;
+            if (_known.TryGetValue((constructor, ordinal), out var known))
+                return known;
+
+            var reaches = Follow(constructor, parameter, model, depth);
+            _known[(constructor, ordinal)] = reaches;
+            return reaches;
+        }
+
+        private bool Follow(IMethodSymbol constructor, IParameterSymbol parameter, SemanticModel? model, int depth)
+        {
+            // The constructor's call of the next one: `: base(…)`, `: this(…)`, or the base list of a primary constructor.
+            var call = constructor.DeclaringSyntaxReferences
+                .Select(reference => reference.GetSyntax())
+                .Select(syntax => syntax switch
+                {
+                    ConstructorDeclarationSyntax { Initializer: { } initializer } => (SyntaxNode)initializer,
+                    TypeDeclarationSyntax { ParameterList: not null, BaseList.Types: { Count: > 0 } types }
+                        when types[0] is PrimaryConstructorBaseTypeSyntax primary => primary,
+                    _ => null,
+                })
+                .FirstOrDefault(syntax => syntax is not null);
+            if (call is null)
+            {
+                // Compiled elsewhere (a referenced assembly), so its body cannot be read: trust the parameter's name.
+                return constructor.DeclaringSyntaxReferences.IsEmpty && string.Equals(parameter.Name, "code", StringComparison.OrdinalIgnoreCase);
+            }
+
+            var callModel = model is not null && model.SyntaxTree == call.SyntaxTree ? model : SemanticModelOf(call.SyntaxTree);
+            if (callModel.GetOperation(call) is not IInvocationOperation { TargetMethod: { MethodKind: MethodKind.Constructor } next } invocation)
+                return false;
+
+            foreach (var argument in invocation.Arguments)
+            {
+                var value = argument.Value;
+                while (value is IConversionOperation conversion)
+                    value = conversion.Operand;
+                if (value is IParameterReferenceOperation reference
+                    && SymbolEqualityComparer.Default.Equals(reference.Parameter, parameter)
+                    && argument.Parameter is not null
+                    && ReachesCode(next, argument.Parameter.Ordinal, callModel, depth + 1))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private sealed class ParameterComparer : IEqualityComparer<(IMethodSymbol Constructor, int Ordinal)>
+        {
+            public bool Equals((IMethodSymbol Constructor, int Ordinal) x, (IMethodSymbol Constructor, int Ordinal) y) =>
+                x.Ordinal == y.Ordinal && SymbolEqualityComparer.Default.Equals(x.Constructor, y.Constructor);
+
+            public int GetHashCode((IMethodSymbol Constructor, int Ordinal) key) =>
+                (SymbolEqualityComparer.Default.GetHashCode(key.Constructor) * 31) + key.Ordinal;
+        }
+
+        // A constructor declared in another file: its call of the base is read from that file. The analysis gets a
+        // model only for the file it is in; the result is kept per constructor, so each one is read once.
+#pragma warning disable RS1030 // No other API reaches the body of a constructor declared in another file.
+        private SemanticModel SemanticModelOf(SyntaxTree tree) => compilation.GetSemanticModel(tree);
+#pragma warning restore RS1030
     }
 
     private static bool IsError(INamedTypeSymbol? type, INamedTypeSymbol error)
@@ -138,13 +230,9 @@ public sealed class ErrorCodeAnalyzer : DiagnosticAnalyzer
         var last = code.Substring(lastDot + 1);
         if (last == "not-found") return null;
 
-        foreach (var word in NotFoundWords)
-        {
-            if (last == word || last.StartsWith(word + "-", StringComparison.Ordinal) || last.EndsWith("-" + word, StringComparison.Ordinal))
-                return code.Substring(0, lastDot) + ".not-found";
-        }
-
-        return null;
+        return NotFoundWords.Contains(last) || NotFoundEndings.Any(ending => last.EndsWith(ending, StringComparison.Ordinal))
+            ? code.Substring(0, lastDot) + ".not-found"
+            : null;
     }
 
     // Kebab-case every segment; while there are fewer than three, split the last hyphenated segment at its

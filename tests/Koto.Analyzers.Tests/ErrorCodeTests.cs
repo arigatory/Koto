@@ -115,6 +115,91 @@ public class ErrorCodeTests
             "this one answers 422. Write 'shop.order.not-found'.");
     }
 
+    [Theory]
+    [InlineData("shop.address.missing-postcode")]
+    [InlineData("billing.price.unknown-currency")]
+    [InlineData("shop.order.postcode-missing")]
+    [InlineData("shop.order.absent-minded")]
+    public async Task A_code_that_only_mentions_a_missing_part_is_not_not_found(string code)
+    {
+        // rereview-core Н8: a refusal about a part of the request is not "there is no such thing".
+        var found = await Analyzed.Source($$"""
+            using Koto.Domain;
+            public sealed record Refused() : Error("{{code}}", "Refused.");
+            """);
+
+        found.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_parameter_named_code_that_does_not_reach_the_error_code_is_not_checked()
+    {
+        // rereview-core Н8: the payment provider's own code goes into the message, not into Error(code, …).
+        var found = await Analyzed.Source("""
+            using Koto.Domain;
+            public sealed record ProviderRejected : Error
+            {
+                public ProviderRejected(string code) : base("payments.provider.rejected", $"The provider said {code}.") => ProviderCode = code;
+                public string ProviderCode { get; }
+            }
+            public sealed record Declined(string Code) : Error("payments.card.declined", $"Declined: {Code}.");
+            public static class Use
+            {
+                public static Error Rejected() => new ProviderRejected("E42");
+                public static Error Card() => new Declined("51");
+            }
+            """);
+
+        found.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_code_that_reaches_the_base_through_a_chain_of_constructors_is_checked()
+    {
+        var found = await Analyzed.Source("""
+            using Koto.Domain;
+            public abstract record Coded(string Kind, string Text) : Error(Kind, Text);
+            public sealed record Gone(string What) : Coded(What, "Gone.");
+            public sealed record Renamed : Error
+            {
+                public Renamed(string message, string area) : this(area, message, 0) { }
+                private Renamed(string area, string message, int _) : base(area, message) { }
+            }
+            public static class Use
+            {
+                public static Error First() => new Gone("Shop.Gone");
+                public static Error Second() => new Renamed("Renamed.", "shop..renamed");
+                public static Error Fine() => new Renamed("shop.order.renamed", "renamed.wrong.but-a-message");
+            }
+            """);
+
+        found.Select(f => (f.Id, f.Code)).Should().Equal(
+            ("KOTO003", "\"Shop.Gone\""),
+            ("KOTO003", "\"shop..renamed\""));
+    }
+
+    [Fact]
+    public async Task A_record_declared_in_another_file_is_followed_there()
+    {
+        var found = await Analyzed.Sources([
+            """
+            using Koto.Domain;
+            public sealed record Custom : Error
+            {
+                public Custom(string code, string note) : base(code, $"Custom: {note}.") { }
+            }
+            """,
+            """
+            using Koto.Domain;
+            public static class Use
+            {
+                public static Error First() => new Custom("Shop.Custom", "E42");
+            }
+            """]);
+
+        found.Select(f => (f.Id, f.Code)).Should().Equal(("KOTO003", "\"Shop.Custom\""));
+    }
+
     [Fact]
     public async Task A_proper_not_found_code_is_fine()
     {
