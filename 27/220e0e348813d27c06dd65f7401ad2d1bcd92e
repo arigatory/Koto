@@ -1,0 +1,36 @@
+samples/Shop/Shop.Domain/Customers/CustomerErrors.cs
+  s_9ae39fcc5ce5a9::t_19c3b8789fcb20 12-14
+samples/Shop/Shop.Domain/Customers/Customer.cs
+  s_9ae39fcc5ce5a9::t_19c3b8789fcb20 10,16-18,23-24,35-44
+samples/Shop/Shop.Application/Orders/AnnounceTheCancellation.cs
+  s_9ae39fcc5ce5a9::t_ab3f3f0cdaf3f3 1-34
+samples/Shop/Shop.Tests/ShopScenarioTests.cs
+  s_9ae39fcc5ce5a9::t_6fea20f276adf7 1,81-94
+  s_9ae39fcc5ce5a9::t_9ec4756d443dd4 23,36
+  s_9ae39fcc5ce5a9::t_c1dc2012e20996 95-96
+samples/Shop/Shop.Application/Customers/OpenOrders.cs
+  s_9ae39fcc5ce5a9::t_19c3b8789fcb20 1-2,4-39
+  s_9ae39fcc5ce5a9::t_ab3f3f0cdaf3f3 3
+samples/Shop/docs/domain-map.md
+  s_9ae39fcc5ce5a9::t_31ea2fa7a0df05 13-16,22-24,65
+samples/Shop/Shop.Api/Infrastructure/InMemoryStorage.cs
+  s_9ae39fcc5ce5a9::t_9ec4756d443dd4 14-16,25-27,30,32-35,40,43,45,47-51,53-65,67-70,73-78,80-86,88,90-92,94-95,97,100-101,103-107,115,128
+samples/Shop/Shop.Api/Program.cs
+  s_9ae39fcc5ce5a9::t_9ec4756d443dd4 27
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "27220e0e348813d27c06dd65f7401ad2d1bcd92e",
+  "prompts": {},
+  "sessions": {
+    "s_9ae39fcc5ce5a9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fd2e0362-378e-4f8d-a0ea-48b287c29fc4",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
