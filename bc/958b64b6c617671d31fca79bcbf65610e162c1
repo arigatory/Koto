@@ -1,0 +1,38 @@
+tests/Koto.Application.Tests/KotoStartupChecksTests.cs
+  s_d95e66b789abc2::t_65623871d490f2 137-257
+src/Koto.Application/Startup/ServiceGraph.cs
+  s_d95e66b789abc2::t_19c050b3ac91b3 1-116
+src/Koto.Validation/ServiceCollectionExtensions.cs
+  s_d95e66b789abc2::t_8cc1c640da0848 73-76,79-80,83-101
+src/Koto.Application/ServiceCollectionExtensions.cs
+  s_d95e66b789abc2::t_19c050b3ac91b3 132-134
+src/Koto.Application/README.md
+  s_d95e66b789abc2::t_f1773d433afdf0 55-60
+src/Koto.Validation/README.md
+  s_d95e66b789abc2::t_707a2435e33d8b 87-95,142-146
+  s_d95e66b789abc2::t_aa3fc3acebef4f 147
+src/Koto.Application/Startup/KotoApplicationSettings.cs
+  s_d95e66b789abc2::t_19c050b3ac91b3 18-20
+tests/Koto.Validation.Tests/ValidationStartupChecksTests.cs
+  s_d95e66b789abc2::t_65623871d490f2 62-102
+src/Koto.Application/Startup/BuiltInStartupChecks.cs
+  s_d95e66b789abc2::t_19c050b3ac91b3 32-34,37-48,66-75,88-91,100,103,105,107-111,113,115-124,130-147
+src/Koto.Application/Startup/KotoStartupValidator.cs
+  s_d95e66b789abc2::t_19c050b3ac91b3 19,29-32,42-43
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "bc958b64b6c617671d31fca79bcbf65610e162c1",
+  "prompts": {},
+  "sessions": {
+    "s_d95e66b789abc2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2280339d-f4c4-4a91-bc92-3f271f6e64ed",
+        "model": "unknown"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
