@@ -36,6 +36,12 @@ public static class InProcessMessagingExtensions
         options.Services.AddSingletonMarker();
 
         options.Policies.UseDurableLocalQueues();
+
+        // The dispatcher and the publisher are built from the scope's provider (the handler chain of a command is
+        // resolved per command type), which Wolverine 6 refuses to inline by default: without this a handler that
+        // takes them failed on its first message, not at startup (ADR-036).
+        options.CodeGeneration.AlwaysUseServiceLocationFor<Koto.Application.ICqrsDispatcher>();
+        options.CodeGeneration.AlwaysUseServiceLocationFor<Koto.Application.IIntegrationEventPublisher>();
         // Correlation: every handler takes the id of its incoming envelope, every message sent or published from a flow
         // with an explicit id (a request) carries that id (ADR-031).
         options.Policies.AddMiddleware(typeof(CorrelationIdMiddleware));
