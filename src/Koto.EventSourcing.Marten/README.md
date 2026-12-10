@@ -120,8 +120,13 @@ public sealed class OrderSummaryProjection : AsyncProjection<OrderSummary, Guid>
 Two commands that load the same aggregate and both change it cannot both win. `EventSourcedAggregateRoot.Version`
 is the number of stored events; the repository starts a new stream for a new aggregate and appends to a loaded one
 with the version it was loaded at. If another command stored events in between (or started a stream with the same
-id), the commit throws `System.Data.DBConcurrencyException` and nothing is saved. `TransactionBehavior` runs the
-command again in a new scope, and after the last attempt answers `general.aggregate.conflict` (409).
+id), the commit throws `System.Data.DBConcurrencyException` and nothing is saved. `TransactionBehavior` rolls the
+attempt back and runs the command again in the same scope, and after the last attempt answers
+`general.aggregate.conflict` (409).
+
+The unit of work is a database transaction on the session, held while the handler runs: SQL the handler runs on
+`session.Connection` commits and rolls back with the command. Each commit takes a fresh Wolverine outbox, so the
+integration events of a failed attempt never leave with a later commit of the scope.
 
 ## Integration events
 
