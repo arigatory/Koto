@@ -28,7 +28,8 @@ Any decision someone might later ask "why?" about gets an ADR (pattern: `adr/ADR
 ## 4. Implement test-first
 
 - Each package/feature has a paired test project (`tests/<Package>.Tests`).
-- Use `Koto.Testing` helpers: `Should()` for results and aggregates, `Given.History`, `FakeRepository`, `Layers`, `ErrorCatalog`, `DomainMap`.
+- Use `Koto.Testing` helpers: `Should()` for results and aggregates, `Given.History`, `FakeRepository`, in-memory persistence, `Scenario`, `Layers`, `ErrorCatalog`, `DomainMap`; `Koto.Testing.Integration.Concurrently` for invariants under load, Testcontainers for Postgres/Kafka.
+- A rule an agent or a user could get wrong is better checked by a mechanism (analyzer, start-up check, one-line test) than written down; when one is added, shorten the skill to "what the build/start says".
 - A change to the happy path goes into `samples/Shop` first: README and skill snippets are copied from it by `python3 scripts/sync-snippets.py` (CI runs it with `--check`).
 - Warnings are errors; `ConfigureAwait(false)` in libraries (CA2007 = error).
 

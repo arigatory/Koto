@@ -7,6 +7,50 @@
 
 ## История релизов
 
+- **v0.5.0-preview.10** — **релиз по ревью 2026-12** (`/Users/ivan/source/koto/docs/koto-review-2026-12`, отчёты
+  потоков `docs/review-fixes/*.md`, ADR-029…034). Ревью проверило preview.9 пробами под нагрузкой (Postgres, Kafka,
+  две реплики) и двумя проектами, написанными агентом по скиллу. Исправлено всё, что ломало обещания библиотеки,
+  и правила, которые надо было помнить, превращены в механизмы: компилятор, проверку старта, однострочный тест.
+  Ломающие изменения во всех пакетах: `docs/migrations/0.4-to-0.5.md`, раздел «From 0.5.0-preview.9 to preview.10».
+  1. **Согласованность агрегатов (ADR-029).** Токен конкуренции по умолчанию (`xmin` на Postgres, колонка `Version`
+     на остальных провайдерах), изменение части агрегата проверяет токен корня; `TransactionBehavior` повторяет команду
+     при конфликте в новом scope (`AddTransactionBehavior(maxAttempts)`) и отвечает `general.aggregate.conflict` /
+     `general.aggregate.already-exists` (409) вместо исключения. Транзакция БД не держится во время хендлера; настоящая
+     причина сбоя COMMIT доходит до вызывающего; прямой `SaveChangesAsync` с событиями бросает; часть агрегата без
+     `AutoInclude`/owned останавливает модель; `AddKotoEFCore` не регистрирует второй DbContext — работает
+     `AutoApplyTransactions()` Wolverine. `Concurrently.SendAsync` для теста инварианта под нагрузкой.
+  2. **Outbox и event sourcing (ADR-030 и его ревизия).** Доменное событие доставляется ровно один раз (раньше дважды
+     в Wolverine-хендлере): одна дорога — `IUnitOfWork.CommitAsync`, под транзакцией Wolverine — собственный скрейпер
+     Koto `KotoDomainEventScraper`; скрейпинг Wolverine запрещён проверкой старта. Интеграционное событие уходит
+     только с коммитом (`IIntegrationEventOutbox`, EF и Marten). Оптимистичная конкуренция в Marten (`Version`).
+     `DomainEventTranslator<,>` с детерминированным `EventId`. `UseKotoInProcessMessaging` — одна политика ретраев для
+     Kafka и in-process. `[NotPublished]` и проверка старта: событие без обработчика не теряется молча.
+     `AddKotoMarten` интегрирован с Wolverine (`AddKotoMartenWithoutOutbox` — без него), `AutoCreate.CreateOrUpdate`.
+  3. **Идемпотентность и наблюдаемость (ADR-031).** Ключ идемпотентности `(потребитель, EventId)` с атомарным захватом:
+     два потребителя одного события работают оба, параллельные копии на двух репликах обрабатываются один раз; таблица
+     `processed_messages` пересоздаётся. In-memory стор вне Development — ошибка старта. Kafka: обязательное число
+     партиций, ключ записи `PartitionKey`, заголовки `traceparent`/`correlation-id`/тип. Один `CorrelationContext` в
+     `Koto.Application` (копии в FastEndpoints/Messaging/Http удалены), спаны `koto.command`/`koto.query`, метрики
+     `koto.requests`/`koto.errors`/`koto.messages.*`, `AddKotoObservability()` без проводки.
+  4. **HTTP-клиент и планировщик (ADR-032, ADR-032a).** POST/PUT/PATCH/DELETE повторяются только с `Idempotency-Key`
+     (`WithIdempotencyKey`); удалённые 5xx/429 — коды `general.remote.*` со своими классами статусов (502/503/504/429),
+     транспортные сбои и тайм-ауты — результат, а не исключение; тайм-ауты 3 с / 10 с. Quartz: `UseJobStore` стартует
+     и создаёт схему, кластер без двойного срабатывания, ключ задачи — `JobId`, `BatchJobBase` с keyset-пагинацией.
+  5. **Поведение из кода (ADR-033).** Анализаторы `KOTO003` (формат кода ошибки), `KOTO004` («не найдено», которое
+     ответит 422), `KOTO005` (`.Value` без проверки); закрыты дыры `KOTO001`/`KOTO002`. `Layers.DomainShouldNotReadTheClock`,
+     `ErrorCatalog.ShouldBeCovered`, `ErrorCatalog.EnrichmentShouldBeComplete`, `Scenario`, `BeSuccess().Which`;
+     карта домена v2: отказы и события операций, HTTP-статусы, таблица ответов каждой команды.
+  6. **Сенсоры вместо конвенций (ADR-034).** Строгая привязка JSON (ненулевое поле обязательно → 400 с `field`);
+     стартовые проверки `IKotoStartupCheck` (`ValidateKoto()` вне generic host): валидатор не на команду, валидаторы без
+     behavior, `IUnitOfWork` без транзакций (`WithoutTransactions()`), зависимости хендлеров и behaviors; одна дорога
+     валидации (`AddKotoValidation` только регистрирует валидаторы); коды `validation.<rule>.failed`;
+     `Map<TException>` и единый ответ на исключения (`GlobalExceptionHandler` удалён, 499 для брошенного запроса);
+     `DomainEvent` без `OccurredAt` и часов, `IntegrationEvent.OccurredAt` обязателен; `Errors.General.NotFound` удалён;
+     результат запроса не nullable; in-memory персистентность в `Koto.Testing` (Shop работает через неё).
+  7. **Документация.** Скилл `koto` 0.6.0: таблица «что проверяет сборка и старт», правила конкуренции и повтора
+     команды, outbox, `[NotPublished]`, идемпотентность, HTTP-клиент, рецепты воркера без ASP.NET и «правила на два
+     агрегата»; README пакетов, `docs/principles`, гайд миграции. Отчёт интегратора: `docs/review-fixes/docs-integrator.md`.
+
 - **v0.5.0-preview.9** — **исправление: хендлер Wolverine в сервисе на Marten уходил в error queue**. Найдено при
   переводе RBG (Wallet: `MeetupCancelledConsumer`, `MeetupCompletedConsumer`). Исправление preview.6 покрыло только
   EF Core: Marten регистрирует `IDocumentSession` фабрикой, и Wolverine 6 отказывался строить хендлер с

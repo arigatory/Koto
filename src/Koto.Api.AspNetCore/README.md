@@ -84,7 +84,7 @@ A failed result is a rule violation the client can act on — never 500. For sev
 ```csharp
 builder.Services.AddKotoAspNetCore(o => o
     .Map("payments.gateway.failed", StatusCodes.Status502BadGateway)
-    .Map(e => e.Code.EndsWith(".rate-limited") ? StatusCodes.Status429TooManyRequests : null));
+    .Map(e => e.Code.StartsWith("billing.", StringComparison.Ordinal) ? StatusCodes.Status402PaymentRequired : null));
 ```
 
 Rules receive the `EnrichedError` wrapper; match on the original type through `Inner`:
@@ -115,7 +115,7 @@ at the level it deserves:
 
 ```csharp
 builder.Services.AddKotoAspNetCore(o => o
-    .Map<DbUpdateConcurrencyException>(_ => new AggregateConflict()));   // general.aggregate.conflict → 409
+    .Map<DbUpdateConcurrencyException>(_ => new AggregateConflict(Attempts: 1)));   // general.aggregate.conflict → 409
 ```
 
 The most specific mapped type wins. Map only what a client can act on; everything else stays a 500.
@@ -135,6 +135,17 @@ error of type `X` — `MeetupFullWithAlternative(MeetupFull Cause, Guid Alternat
 | anything else, including hosts without `IHostEnvironment` | log a warning, send the response as is |
 
 Override with `o.EnrichmentGuard = EnrichmentGuardMode.Off / Warn / Throw`.
+
+## Upgrading from 0.5.0-preview.9
+
+- Strict binding: a non-nullable property missing or `null` is a 400 `general.value.is-required` with `field`; make
+  optional properties nullable. Minimal APIs need `app.UseKotoExceptionHandler()` for the envelope.
+- `UseKotoExceptionHandler(ctx => …)` → `UseKotoExceptionHandler()`; `Map<TException>(e => error)` for exceptions a
+  client can act on; an aborted request is 499 without a body.
+- New status classes: `*.rate-limited` 429, `*.upstream-unavailable` 503, `*.upstream-timeout` 504,
+  `*.upstream-failed` 502.
+
+Guide with before/after code: [From 0.5.0-preview.9 to preview.10](https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md#from-050-preview9-to-preview10).
 
 ## Upgrading from 0.4
 

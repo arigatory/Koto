@@ -190,6 +190,20 @@ await publisher.PublishAsync(new OrderPlacedIntegrationEvent(order.Id.Value) { O
 `HasPreviousPage`. Return it from query handlers (`IQuery<PagedList<OrderDto>>`); materialize from
 EF Core with `ToPagedListAsync` in `Koto.Infrastructure.EFCore`.
 
+## Upgrading from 0.5.0-preview.9
+
+- A write conflict is a result: `TransactionBehavior` repeats the command (`AddTransactionBehavior(maxAttempts: 3)`),
+  then answers `general.aggregate.conflict` / `general.aggregate.already-exists` (409). Its constructor takes
+  `(IUnitOfWork, IServiceScopeFactory, TransactionBehaviorOptions?)`.
+- Start-up checks: a registered `IUnitOfWork` without `AddTransactionBehavior()` (or `WithoutTransactions()`),
+  unresolvable dependencies of handlers and behaviors, a nullable query result. Outside the generic host:
+  `provider.ValidateKoto()`. `TimeProvider.System` is registered for you.
+- `IntegrationEvent.OccurredAt` is `required`; `IIntegrationEvent` gained `PartitionKey`. `IIntegrationEventPublisher`
+  sends with the commit (`IIntegrationEventOutbox`).
+- One `CorrelationContext` / `ICorrelationIdAccessor` here, for the whole library; `LoggingBehavior` logs success at `Debug`.
+
+Guide with before/after code: [From 0.5.0-preview.9 to preview.10](https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md#from-050-preview9-to-preview10).
+
 ## Upgrading from 0.4
 
 0.5 changes the handler contract: handlers and `ICqrsDispatcher` return `AppResult` / `AppResult<T>` (no `Unit`), domain errors and results convert into them implicitly, `Error.Field` moved to `EnrichedError`, and `AddKotoApplication` fails at startup when a command has no handler. The step-by-step guide for the whole suite, with before/after code, is

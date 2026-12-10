@@ -104,9 +104,10 @@ distributed lock needed.
   connection string's `Search Path`): two services in one Quartz cluster would pick up each other's jobs.
 - A job deleted from the code stays in the store; remove it with `IScheduler.DeleteJob(new JobKey(jobId))`.
 
-## Upgrading
+## Upgrading from 0.5.0-preview.9
 
 `BatchJobBase<TItem>` now extends `ScheduledJobBase` and takes `ILogger<ScheduledJobBase>`;
 `FetchBatchAsync(int offset, …)` became `FetchBatchAsync(TItem? after, …)` and `TItem` must be a class.
 The Quartz job key changed from the class name to `JobId`: in a clustered store the old job
-(`DEFAULT.<ClassName>`) stays behind, delete it once.
+(`DEFAULT.<ClassName>`) stays behind, delete it once. `UseJobStore` now starts and creates the `qrtz_*` tables
+(`createSchema: false` with migrations). Guide with before/after code: [From 0.5.0-preview.9 to preview.10](https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md#from-050-preview9-to-preview10).

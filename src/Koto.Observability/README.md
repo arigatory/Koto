@@ -46,4 +46,4 @@ tracing.AddEntityFrameworkCoreInstrumentation();
 ## Upgrading from 0.5.0-preview.9
 
 `ObservabilityOptions.CorrelationIdProvider` is gone: the enricher reads `Koto.Application.CorrelationContext.Current`.
-Delete the `opts.CorrelationIdProvider = …` line.
+Delete the `opts.CorrelationIdProvider = …` line. Guide with before/after code: [From 0.5.0-preview.9 to preview.10](https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md#from-050-preview9-to-preview10).

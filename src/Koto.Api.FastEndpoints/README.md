@@ -30,7 +30,7 @@ builder.Services.AddKotoApi();          // Koto.Api.AspNetCore + correlation id 
 // Or customize the error → status classifier and answer known exceptions with errors of the catalog:
 builder.Services.AddKotoApi(o => o
     .Map("payments.gateway.failed", 502)
-    .Map<DbUpdateConcurrencyException>(_ => new AggregateConflict()));   // general.aggregate.conflict → 409
+    .Map<DbUpdateConcurrencyException>(_ => new AggregateConflict(Attempts: 1)));   // general.aggregate.conflict → 409
 builder.Services.AddFastEndpoints();
 // ... other services
 
@@ -192,6 +192,15 @@ once as an error, details never sent. Two kinds are not faults of the server: a 
 (`OperationCanceledException` while `RequestAborted` is cancelled) is recorded as 499 without a body and logged at
 Debug, and an exception mapped with `Map<TException>(e => new SomeError(…))` is answered with that error and the
 status of its code, logged at Information.
+
+## Upgrading from 0.5.0-preview.9
+
+- Strict binding (see Koto.Api.AspNetCore): optional request properties become nullable.
+- `GlobalExceptionHandler` and `Koto.Api.FastEndpoints.Middleware.CorrelationContext` / `ICorrelationIdAccessor` are
+  gone: `UseKotoApi()` answers exceptions, correlation is `Koto.Application.CorrelationContext.Current`.
+- A host that replaces `Config.Endpoints.Configurator` calls `KotoFastEndpointsConfig.ApplyKotoDefaults(ep)`.
+
+Guide with before/after code: [From 0.5.0-preview.9 to preview.10](https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md#from-050-preview9-to-preview10).
 
 ## Upgrading from 0.4
 

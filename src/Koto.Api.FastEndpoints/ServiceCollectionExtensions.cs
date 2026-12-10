@@ -22,7 +22,7 @@ public static class ServiceCollectionExtensions
     /// <param name="services">The service collection.</param>
     /// <param name="configureErrors">
     /// Optional error → HTTP status customization and exception mapping, e.g.
-    /// <c>o =&gt; o.Map("payments.gateway.failed", 502).Map&lt;DbUpdateConcurrencyException&gt;(_ =&gt; new AggregateConflict())</c>.
+    /// <c>o =&gt; o.Map("payments.gateway.failed", 502).Map&lt;DbUpdateConcurrencyException&gt;(_ =&gt; new AggregateConflict(Attempts: 1))</c>.
     /// </param>
     public static IServiceCollection AddKotoApi(
         this IServiceCollection services,

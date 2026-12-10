@@ -104,10 +104,12 @@ Koto увеличивает и его).
 ### 2.4. Доменные события не теряются при прямом сохранении (I2)
 
 `KotoDbContext.SaveChanges[Async]` очищает события только после того, как их кто-то забрал: `EfCoreUnitOfWork`
-(внутренний `DomainEventsTaken()` прямо перед сохранением через outbox) или скрейпинг Wolverine (маркер
-`IDomainEventScraper`, который регистрирует `AddKotoEFCore`). Если событий никто не забрал:
-- внутри транзакции, которую коммитит кто-то другой, при настроенном скрейпинге Wolverine для `IHasDomainEvents`, события
-  остаются на агрегатах (Eager-middleware Wolverine сначала сохраняет, а скрейпит на своём коммите);
+(внутренний `DomainEventsTaken()` прямо перед сохранением через outbox) или скрейпер Koto `KotoDomainEventScraper`,
+который регистрирует `AddKotoEFCore` (ревизия ADR-030 §6; до неё здесь был маркер под скрейпинг Wolverine, который
+ADR-030 запретил). Если событий никто не забрал:
+- внутри транзакции, которую коммитит Wolverine (`AutoApplyTransactions()`, `[Transactional]`), при зарегистрированном
+  скрейпере Koto события остаются на агрегатах (Eager-middleware Wolverine сначала сохраняет, а скрейпер забирает их
+  на коммите);
 - во всех остальных случаях — `InvalidOperationException` с указанием на `IUnitOfWork.CommitAsync()`.
 
 ### 2.5. Агрегат загружается целиком (I3)

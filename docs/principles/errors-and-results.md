@@ -29,7 +29,7 @@ public sealed record OtpTooManyAttempts(int RetryAfterSeconds)
 - `new Error("…", "…")` невозможен. Record определяется в слое, который обнаружил условие: домен, Application, инфраструктура.
 - Свойства record — **гарантированные данные** ошибки; на проводе они становятся `details` (`{ "retryAfterSeconds": 42 }`). Типизированный идентификатор (`OrderId`) уходит своим значением.
 - Код валидируется при создании: `^[a-z0-9]+(-[a-z0-9]+)*(\.[a-z0-9]+(-[a-z0-9]+)*){2,}$` — не меньше трёх kebab-case сегментов, `контекст.сущность.проблема`.
-- Общие ошибки — `new Errors.General.ValueIsRequired()`, `InvalidLength(min, max)`, `NotFound(entity, id)`, `CollectionIsTooSmall(min, actual)`, `CollectionIsTooLarge(max, actual)`; коды `general.value.is-required`, `general.value.invalid-length`, `general.entity.not-found`, `general.collection.too-small`, `general.collection.too-large`.
+- Общие ошибки — `new Errors.General.ValueIsRequired()`, `InvalidLength(min, max)`, `CollectionIsTooSmall(min, actual)`, `CollectionIsTooLarge(max, actual)`; коды `general.value.is-required`, `general.value.invalid-length`, `general.collection.too-small`, `general.collection.too-large`. Общего «не найдено» нет: `OrderNotFound(Guid OrderId)` с кодом `shop.order.not-found` — ошибка приложения.
 - Каталог проверяется тестом: `ErrorCatalog.ShouldBeValid(typeof(Order).Assembly)` из `Koto.Testing` — формат кодов, уникальность, конструируемость.
 
 ## Result и Result\<T\> (домен)
@@ -128,18 +128,19 @@ API-слой (`ToHttpResult`, `ToActionResult`, эндпоинты FastEndpoints
 - Успех тоже в конверте (`200`), команды без значения — `200` с `result: null`. Не-JSON ответы (файлы, SSE) вне конверта.
 - Тип результата — то, что уходит на провод: `Guid`, DTO, `PagedList<T>`. Типизированный идентификатор как результат команды сериализуется объектом `{ "value": … }` — возвращайте `order.Id.Value`.
 - `Envelope<T>` живёт в `Koto.Application`: SignalR-хаб или Kafka reply возвращают тот же тип.
-- HTTP-статус — грубый класс для инфраструктуры, не второй код: `*.not-found` 404, `*.already-*`/`*.conflict` 409, `*.unauthorized` 401, `*.forbidden` 403, `general.*`/`validation.*`/привязано к полю 400, остальное 422, исключение 500. При нескольких ошибках статус задаёт первая (`Combine` сохраняет порядок). Переопределение: `AddKotoApi(o => o.Map("payments.gateway.failed", 502))`.
+- HTTP-статус — грубый класс для инфраструктуры, не второй код: `*.not-found` 404, `*.already-*`/`*.conflict` 409, `*.unauthorized` 401, `*.forbidden` 403, `*.rate-limited` 429, `*.upstream-unavailable` 503, `*.upstream-timeout` 504, `*.upstream-failed` 502, `general.*`/`validation.*`/привязано к полю 400, остальное 422, исключение 500. При нескольких ошибках статус задаёт первая (`Combine` сохраняет порядок). Переопределение: `AddKotoApi(o => o.Map("payments.gateway.failed", 502))`.
 
 ## Гарантии контракта «код → данные»
 
-1. Компилятор: обязательные данные — параметры record, без них ошибку не создать.
-2. Старт приложения: команда без хендлера, обёртка результата в `ICommand<Result<T>>`, `TransactionBehavior` без `IUnitOfWork` — приложение не запускается.
-3. `EnrichmentGuard` на границе API: если для типа ошибки существует более полный record (производный от `EnrichedError` с ctor-параметром этого типа), а на провод идёт голый экземпляр — исключение в Development, предупреждение в проде.
-4. `ErrorCatalog.ShouldBeValid` в тестах: формат, уникальность кодов, конструируемость.
+1. Компилятор: обязательные данные — параметры record, без них ошибку не создать. Анализаторы: формат кода (`KOTO003`), «не найдено» без `.not-found` (`KOTO004`), отброшенный результат (`KOTO001`), проброс одной `FirstError` (`KOTO002`), `.Value` без проверки (`KOTO005`).
+2. Старт приложения: команда без хендлера или с двумя, обёртка результата в `ICommand<Result<T>>`, nullable результат запроса, `TransactionBehavior` без `IUnitOfWork` и `IUnitOfWork` без `TransactionBehavior`, валидатор не на команду, валидаторы без `AddValidationBehavior()` — приложение не запускается.
+3. Привязка запроса: ненулевое свойство без значения — 400 `general.value.is-required` с `field` до хендлера.
+4. Тесты: `ErrorCatalog.ShouldBeValid` (формат, уникальность, конструируемость), `ErrorCatalog.ShouldBeCovered` (каждую ошибку называет тест), `ErrorCatalog.EnrichmentShouldBeComplete` (хендлер, который может ответить ошибкой с более полной формой, строит её).
+5. `EnrichmentGuard` на границе API — то же, что п. 4, во время работы: исключение в Development, предупреждение в проде.
 
 ## Исключения
 
-Только для неожиданного: баг, упавшая база, таймаут. Их ловит один `GlobalExceptionHandler` и отдаёт тот же конверт с `general.server.internal-error` и 500. Ожидаемый исход (конфликт версий, занятый слот, лимит) — всегда `Result`, никогда исключение.
+Только для неожиданного: баг, упавшая база. Их ловит один ответ на исключения (`KotoExceptionResponse`: `UseKotoApi()` / `UseKotoExceptionHandler()`) и отдаёт тот же конверт с `general.server.internal-error` и 500; брошенный клиентом запрос — 499 без тела. Исключение, на которое клиент может отреагировать, превращается в ошибку каталога: `AddKotoApi(o => o.Map<PaymentGatewayTimeoutException>(e => new PaymentGatewayTimedOut(e.Gateway)))`. Ожидаемый исход — всегда `Result`, никогда исключение: конфликт версий агрегата — `general.aggregate.conflict` после повторов `TransactionBehavior`, тайм-аут другого сервиса — `general.remote.upstream-timeout` от `ServiceHttpClient`.
 
 ## Нет Maybe\<T\>
 

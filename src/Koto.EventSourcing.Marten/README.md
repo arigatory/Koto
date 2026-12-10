@@ -172,6 +172,9 @@ aggregates are cleared only after the commit succeeds; `RollbackAsync` discards 
 - Appends check the version: concurrent changes of one aggregate now fail with `DBConcurrencyException` instead of
   both being stored.
 - The schema default is `AutoCreate.CreateOrUpdate` (was `All`, which may drop and recreate objects).
+- `EventSourcedAggregateRoot` has a `Version`: an aggregate that declared its own renames it.
+
+Guide with before/after code: [From 0.5.0-preview.9 to preview.10](https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md#from-050-preview9-to-preview10).
 
 ## Upgrading from 0.4
 

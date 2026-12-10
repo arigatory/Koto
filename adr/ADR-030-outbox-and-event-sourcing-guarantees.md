@@ -5,6 +5,8 @@
 **Дополняет:** ADR-013 (transactional outbox), ADR-022 (доменные события вне хендлеров), ADR-024 (bootstrap Wolverine),
 ADR-025 (MartenUnitOfWork). **Пересматривает:** ADR-022 в части «`PublishDomainEventsFromEntityFrameworkCore` остаётся
 полезной внутри хендлеров». **Связан с:** ADR-029 (повтор при конфликте, `general.aggregate.conflict`).
+**Ревизия 2026-12-10:** хендлер под транзакцией Wolverine публикует события через скрейпер Koto (§6); `OccurredAt`
+интеграционного события задаёт транслятор, а не базовый класс (§3.4).
 
 ---
 
@@ -50,6 +52,7 @@ ADR-025 (MartenUnitOfWork). **Пересматривает:** ADR-022 в час�
 
 `UseKotoDurableOutbox` больше не включает скрейпинг. Публикует только `EfCoreUnitOfWork.CommitAsync` — в транзакции
 коммита, где бы он ни вызывался. Стартовая проверка (см. 3.5) останавливает хост, если скрейпинг включили вручную.
+*(Ревизия: когда транзакцию коммитит Wolverine, а не `IUnitOfWork`, события в тот же outbox кладёт скрейпер Koto — §6.)*
 
 Почему не наоборот (оставить скрейпинг, убрать публикацию из UoW): скрейперы работают только в Wolverine
 (транзакционный middleware или `IDbContextOutbox.SaveChangesAndFlushMessagesAsync`), а путь
@@ -105,6 +108,9 @@ Wolverine находит его при любом имени. Метод `Handle
 - `EventId` = UUID версии 5 (SHA-1) от `EventId` доменного события и полного имени типа интеграционного события —
   один и тот же при повторе, разный для двух интеграционных событий одного доменного;
 - `OccurredAt` = время доменного события (факт случился тогда, а не при трансляции): обе копии равны.
+  *(Ревизия: у `DomainEvent` больше нет `OccurredAt` (ADR-034 §3.8). `IntegrationEvent.OccurredAt` — `required`, его
+  задаёт сам `Translate` из данных доменного события, например `{ OccurredAt = placed.PlacedAt }`; базовый класс
+  транслятора проставляет только `EventId`.)*
 
 `EventId` по-прежнему можно задать явно (поток app-api-domain меняет базовые `DomainEvent`/`IntegrationEvent`).
 
@@ -117,6 +123,8 @@ Wolverine собран) проверяет:
   имеет маршрут (`IWolverineRuntime.RoutingFor(type).Routes`) или помечено `[NotPublished]`;
 - помеченное `[NotPublished]` событие не имеет обработчика (метка спрятала бы его);
 - скрейпинг Wolverine не включён (`IDomainEventScraper`, кроме служебного `OutgoingDomainEventsScraper`).
+  *(Ревизия: проверка ищет именно `DomainEventScraper<,>`, который регистрирует
+  `PublishDomainEventsFromEntityFrameworkCore`; скрейпер Koto из §6 её проходит.)*
 
 Нарушение — исключение со списком и действием («добавь хендлер или пометь `[NotPublished]`»). `[NotPublished]`
 лежит в Koto.Domain: это видимая в коде пометка «на это событие в сервисе никто не реагирует», её может показать карта
@@ -158,8 +166,9 @@ Wolverine собран) проверяет:
   работы бросает, домен с необработанными событиями не стартует до пометки `[NotPublished]`.
 - Проверка маршрутов видит только EF-агрегаты; если в одной сборке живут и EF-, и event-sourced агрегаты, события
   последних тоже потребуют обработчика или метки.
-- Хендлер, который полагался на `AutoApplyTransactions` без вызова `CommitAsync`, больше не публикует доменные события
-  (скрейпинга нет); поток ef-consistency делает такой `SaveChanges` с неотправленными событиями ошибкой.
+- ~~Хендлер, который полагался на `AutoApplyTransactions` без вызова `CommitAsync`, больше не публикует доменные события
+  (скрейпинга нет); поток ef-consistency делает такой `SaveChanges` с неотправленными событиями ошибкой.~~
+  Снято ревизией (§6): такой хендлер публикует их через скрейпер Koto.
 
 **↗️ Зависимости:**
 - `WolverineFx.Marten` 6.66.1 в Koto.EventSourcing.Marten (вместо прямого `WolverineFx`).
@@ -189,3 +198,38 @@ Wolverine собран) проверяет:
    *Меры:* README требует `UseKotoDurableOutbox` или `AddKotoMarten` рядом.
 3. **Восстановление после падения узла занимает десятки секунд.**  
    *Меры:* описано в README с настройками и тем, на что ставить алерты.
+
+---
+
+### 6. Ревизия 2026-12-10: хендлер под транзакцией Wolverine
+
+**Контекст.** После ADR-029 (`AddKotoEFCore` больше не мешает `AutoApplyTransactions()`) остался путь без
+`IUnitOfWork.CommitAsync`: Wolverine-хендлер под `opts.Policies.AutoApplyTransactions()` или `[Transactional]`, который
+берёт `IRepository` и ничего не коммитит сам — сохраняет транзакционный middleware Wolverine. По §3.1 события такого
+хендлера никто не публиковал, а `KotoDbContext` (ADR-029 §2.4) отказывался их потерять, и хендлер падал. Вернуть
+`PublishDomainEventsFromEntityFrameworkCore` нельзя: это снова две дороги и двойная доставка (B1).
+
+**Решение.** `AddKotoEFCore` регистрирует собственный `IDomainEventScraper` Koto — `KotoDomainEventScraper`
+(`Koto.Infrastructure.EFCore/Consistency`). Wolverine вызывает скрейперы на своём коммите (`EfCoreEnvelopeTransaction`):
+
+- если события уже забрал `EfCoreUnitOfWork` (флаг `DomainEventsTaken()` на `KotoDbContext`: хендлер вызвал
+  `CommitAsync` или работает `TransactionBehavior`), скрейпер ничего не делает;
+- иначе кладёт доменные события отслеживаемых агрегатов в outbox хендлера (`MessageContext`) и очищает их на
+  агрегатах; события с `[NotPublished]` не публикуются.
+
+`KotoDbContext.SaveChanges` внутри транзакции, которую коммитит Wolverine, при зарегистрированном скрейпере Koto
+оставляет события на агрегатах (скрейпер заберёт их на коммите); вне транзакции или без скрейпера — прежнее исключение.
+
+Это **не вторая дорога**: публикация по-прежнему одна — outbox в транзакции коммита, ровно одна доставка на событие.
+От того, кто коммитит, зависит только то, кто кладёт события в outbox. Скрейпер Wolverine `DomainEventScraper<,>`
+(`PublishDomainEventsFromEntityFrameworkCore`) по-прежнему останавливает старт (§3.5).
+
+**Чем доказано.** `WolverineHostTests.A_wolverine_handler_under_AutoApplyTransactions_saves_the_aggregate_and_publishes_its_event`
+(хост с `AutoApplyTransactions()` без строки скрейпинга), `ExactlyOnceDeliveryTests` (одна доставка на каждом пути).
+
+**Ограничение.** Интеграционное событие, отданное `IIntegrationEventPublisher` в таком хендлере, ждёт
+`IUnitOfWork.CommitAsync` (§3.2), а Wolverine его не вызывает: событие пропадает вместе со scope. Хендлер под транзакцией
+Wolverine возвращает интеграционное событие каскадным сообщением (оно идёт через тот же outbox) или коммитит через
+`IUnitOfWork`. Стартовой или рантайм-проверки этого случая нет — кандидат на следующий релиз
+(`docs/review-fixes/docs-integrator.md`, «Расхождения»).
+

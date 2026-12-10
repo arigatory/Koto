@@ -21,6 +21,7 @@ dotnet add package Koto.Testing --prerelease
 | `DomainMap` | The domain as a specification in Markdown: what each operation refuses with and raises, what each command answers and with which HTTP status — generated from the code and kept current by a test |
 | `Scenario` | A story of commands and queries played through the real pipeline, each outcome checked on the spot |
 | `FakeRepository<TAgg, TId>` / `FakeIntegrationEventPublisher` | In-memory stand-ins for handler tests |
+| `InMemoryUnitOfWork` / `InMemoryRepository<TAgg, TId>` / `AddKotoInMemoryPersistence()` | In-memory storage with a real unit of work: writes land on commit, a commit releases and clears domain events. For scenarios and prototypes (`samples/Shop` runs on it) |
 
 Namespaces: `Koto.Testing.Assertions`, `.Aggregates`, `.Architecture`, `.Catalog`, `.Fakes`, `.Scenarios`.
 
@@ -221,9 +222,11 @@ result.Should().BeSuccess();
 
 ## Upgrading
 
-Within 0.5 (the review fixes): the domain map has a new shape — operations list their refusals and events, the
+From 0.5.0-preview.9 to preview.10: the domain map has a new shape — operations list their refusals and events, the
 error table has an HTTP column, every command and query has a table of answers. Run the tests once and commit the
-rewritten `docs/domain-map.md`.
+rewritten `docs/domain-map.md`. `BeSuccess()` on a result with a value returns it in `.Which`. New:
+`Layers.DomainShouldNotReadTheClock`, `ErrorCatalog.ShouldBeCovered`, `ErrorCatalog.EnrichmentShouldBeComplete`,
+`Scenario`, in-memory persistence. Guide with before/after code: [From 0.5.0-preview.9 to preview.10](https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md#from-050-preview9-to-preview10).
 
 Within 0.5 (preview.2): `AggregateTestFixture`, `AggregateAssertions` (`ShouldHaveRaised…`) and
 `IAggregateApply<TEvent>` are gone. Call the aggregate directly and assert on the result and on the

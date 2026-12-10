@@ -8,6 +8,9 @@ Open-source набор NuGet-пакетов для DDD, CQRS, Event Sourcing и 
   предварительная — `0.5.0-preview.9` от 2026-11-30 (WolverineFx 6, Marten 9.64): модель ошибок и конверт (ADR-026), результат без `Unit`,
   неявный переход домен → приложение, проверки слоёв, карта домена (ADR-027), анализаторы `KOTO001` /
   `KOTO002` (ADR-028), фабрика значения только разбирает, `MustBeValueObjectOrNull` и `MustBePresent` (ревизия ADR-009).
+  Готовится `0.5.0-preview.10` (ветка `fix/review-2026-12`, не опубликована): исправления по ревью 2026-12 (ADR-029…034) —
+  конкуренция и повтор команды, одна дорога событий через outbox, идемпотентность (потребитель, событие), HTTP-повторы
+  только с ключом, анализаторы `KOTO003`–`KOTO005`, строгая привязка и стартовые проверки, домен без часов.
 - **Главный критерий:** код домена читается как спецификация, примеры понятны новичку, сложность берёт на себя
   библиотека. Эталон — `samples/Shop` (компилируется и тестируется в CI); рядом `samples/Shop.WithoutKoto` —
   тот же сервис без Koto. Сниппеты README и скилла копируются из примера: `python3 scripts/sync-snippets.py`
@@ -56,9 +59,16 @@ Open-source набор NuGet-пакетов для DDD, CQRS, Event Sourcing и 
   порт принадлежит слою потребителя (хендлерам); домен — только сущности/VO/события/Result.
 - Pipeline behaviors — opt-in через `KotoApplicationOptions`:
   `AddKotoApplication(o => o.AddLoggingBehavior().AddValidationBehavior().AddTransactionBehavior(), asm)` + `AddKotoValidation(asm)`.
-  Порядок регистрации = порядок исполнения (Logging → Validation → Transaction).
+  Порядок в цепочке опций = порядок исполнения (Logging → Validation → Transaction). Одна дорога валидации:
+  behavior ставит только `AddValidationBehavior()`, `AddKotoValidation` лишь регистрирует валидаторы (без behavior — ошибка старта).
   Behaviors регистрируются как open generic и закрываются по **конкретному** типу команды/запроса.
-  `AddKotoApplication` падает при старте, если у команды/запроса нет хендлера (или их несколько).
+  Стартовые проверки (`IKotoStartupCheck`, `Koto.Application/Startup`; вне generic host — `provider.ValidateKoto()`): у
+  команды/запроса ровно один хендлер, результат не nullable, зависимости хендлеров и behaviors есть, `IUnitOfWork` без
+  `AddTransactionBehavior()` — ошибка (явный отказ `WithoutTransactions()`), валидатор только на команду/запрос.
+- Конкуренция (ADR-029): у каждого агрегата токен (`xmin` / `Version`), транзакция БД не держится во время хендлера;
+  `TransactionBehavior` повторяет команду при конфликте в новом scope (`AddTransactionBehavior(maxAttempts)`) и отвечает
+  `general.aggregate.conflict` (409). Хендлер может выполниться несколько раз — внешние вызовы идемпотентны.
+  Конфликт EF и Marten приходит как BCL `System.Data.DBConcurrencyException`.
 
 ### Result, Error, AppResult, Envelope (v0.5, ADR-026, ADR-027)
 - Три слоя: домен возвращает `Result` / `Result<T>` (ошибки `Error`), хендлеры — `AppResult` / `AppResult<T>`
@@ -67,17 +77,22 @@ Open-source набор NuGet-пакетов для DDD, CQRS, Event Sourcing и 
 - Доменный исход входит в `AppResult` неявно: `return new OrderNotFound(id);`, `return x.Errors;`,
   `return order.Cancel(reason, now);`. `ForField("email")` / `Enrich<MeetupFull>(full => …)` — только когда хендлеру есть что добавить.
 - `Error` **абстрактный**: каждая ошибка — record из каталога (`sealed record OtpExpired(DateTimeOffset At) : Error("identity.otp.expired", "…")`),
-  свойства record = гарантированные `details`. Код ≥3 kebab-case сегментов, валидируется при создании.
-  Общие: `new Errors.General.NotFound("order", id)`, `ValueIsRequired()`, `InvalidLength(min, max)`.
+  свойства record = гарантированные `details`. Код ≥3 kebab-case сегментов, валидируется при компиляции (`KOTO003`,
+  `KOTO004` — «не найдено» без `.not-found`) и при создании. Общие: `new Errors.General.ValueIsRequired()`,
+  `InvalidLength(min, max)`; общего «не найдено» нет — только типизированные `*.not-found` (`OrderNotFound`).
 - Проброс всех ошибок: `return x.Errors;` (`ErrorList` неявно → результат). Первая ошибка — `FirstError`
   (заголовок, статус), пробрасывать её нельзя — ошибка компиляции `KOTO002`.
 - `Result.Combine(...)`, `Result.Sequence/Traverse` собирают все ошибки.
 - Результат нельзя отбрасывать: `order.Cancel(...);` отдельной строкой — ошибка компиляции `KOTO001`
-  (намеренный сброс: `_ = …`). Анализаторы (`src/Koto.Analyzers`, ADR-028) едут внутри пакета `Koto.Domain`
-  и проверяют сам репозиторий.
-- Время в домен приходит параметром `DateTimeOffset now`; хендлер берёт его из `TimeProvider`.
-- HTTP-статус — грубый класс (`*.not-found` 404, `*.already-*` 409, `general.*`/с полем 400, иначе 422), при нескольких
-  ошибках решает первая; `KotoApiOptions.Map(...)` для исключений. Исключения — только для неожиданного (500).
+  (намеренный сброс: `_ = …`); `.Value` без проверки — `KOTO005`. Анализаторы (`src/Koto.Analyzers`, ADR-028, ADR-033)
+  едут внутри пакета `Koto.Domain` и проверяют сам репозиторий.
+- Время в домен приходит параметром `DateTimeOffset now`; хендлер берёт его из `TimeProvider`. `DomainEvent` часов не читает
+  и `OccurredAt` не имеет (момент — поле события из `now`); `IntegrationEvent.OccurredAt` обязателен, его задаёт производитель.
+  Проверка — `Layers.DomainShouldNotReadTheClock`.
+- HTTP-статус — грубый класс (`*.not-found` 404, `*.already-*`/`*.conflict` 409, `*.rate-limited` 429,
+  `*.upstream-unavailable`/`-timeout`/`-failed` 503/504/502, `general.*`/с полем 400, иначе 422), при нескольких
+  ошибках решает первая; `KotoApiOptions.Map<TException>(e => error)` для исключений, на которые клиент может
+  отреагировать. Остальные исключения — 500. Привязка запроса строгая: ненулевое поле без значения — 400 с `field`.
 - Нет `Maybe<T>` — используем C# nullable (`T?`, `??`, `?.`). Нет `ErrorType` enum — смысл несёт код.
 
 ### События
@@ -86,6 +101,11 @@ Open-source набор NuGet-пакетов для DDD, CQRS, Event Sourcing и 
 - `IIntegrationCommand` — команда другому сервису (fire-and-forget через Kafka).
 - `IIntegrationCommand<TResult>` — команда с ответом (HTTP или Kafka request/reply).
 - Правило: префикс `Integration` = пересекает границу сервиса.
+- Одна дорога публикации (ADR-030): доменные и интеграционные события пишет в outbox `IUnitOfWork.CommitAsync` в транзакции
+  коммита; под транзакцией Wolverine (`AutoApplyTransactions`) доменные события забирает скрейпер Koto
+  (`KotoDomainEventScraper`). `PublishDomainEventsFromEntityFrameworkCore` запрещён стартовой проверкой. Доменное → интеграционное —
+  `DomainEventTranslator<,>` (детерминированный `EventId`); событие без обработчика — ошибка старта или `[NotPublished]`.
+- Потребитель обрабатывает событие один раз на пару (класс потребителя, `EventId`) — `IntegrationEventConsumerBase<T>` (ADR-031).
 
 ### Архитектура
 - Поддерживаются Clean Architecture и Vertical Slice Architecture.

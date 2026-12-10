@@ -198,6 +198,18 @@ right side of `&&` / `||`; conditions may combine several results. It does not c
 MSTest, TUnit): a test reads the value it has just arranged. A project can lower a rule in its `.editorconfig`:
 `dotnet_diagnostic.KOTO001.severity = warning`.
 
+## Upgrading from 0.5.0-preview.9
+
+- `DomainEvent` / `IDomainEvent` have no `OccurredAt` and read no clock: an event that needs its moment declares a
+  `DateTimeOffset` property filled from `now`. `EventId` is created on first read and `init`-settable; equality ignores it.
+- `Errors.General.NotFound` is removed: write a typed `XNotFound` record with a `….not-found` code.
+- New analyzer rules: `KOTO003` (malformed error code, error), `KOTO004` ("not found" that answers 422, warning),
+  `KOTO005` (`.Value` without a check, error); `KOTO001` / `KOTO002` catch more cases (`?.`, unread result variables,
+  `ConfigureAwait`, `Result.Failure(x.FirstError)`, `?:`).
+- New: `[NotPublished]` for a domain event nobody in the service reacts to.
+
+Guide with before/after code: [From 0.5.0-preview.9 to preview.10](https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md#from-050-preview9-to-preview10).
+
 ## Upgrading
 
 From 0.4: `Error` became abstract and `Result<T>.Error` became `FirstError`. Within 0.5 (preview.2):

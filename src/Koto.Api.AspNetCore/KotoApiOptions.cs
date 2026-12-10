@@ -48,7 +48,7 @@ public sealed class KotoApiOptions
         return this;
     }
 
-    /// <summary>Adds a custom rule evaluated before the built-in classifier; later rules win, e.g. <c>Map(e =&gt; e.Code.EndsWith(".rate-limited") ? 429 : null)</c>.</summary>
+    /// <summary>Adds a custom rule evaluated before the built-in classifier; later rules win, e.g. <c>Map(e =&gt; e.Code.StartsWith("billing.", StringComparison.Ordinal) ? 402 : null)</c>.</summary>
     public KotoApiOptions Map(Func<Error, int?> rule)
     {
         ArgumentNullException.ThrowIfNull(rule);
@@ -58,7 +58,7 @@ public sealed class KotoApiOptions
 
     /// <summary>
     /// Answers an exception of <typeparamref name="TException"/> (or a type derived from it) with an error of the
-    /// catalog instead of a 500: <c>Map&lt;DbUpdateConcurrencyException&gt;(_ =&gt; new AggregateConflict())</c>.
+    /// catalog instead of a 500: <c>Map&lt;DbUpdateConcurrencyException&gt;(_ =&gt; new AggregateConflict(Attempts: 1))</c>.
     /// The status comes from the error's code, like for any other error (<c>*.conflict</c> → 409); the exception is
     /// logged at Information, not as a fault. The most specific mapped type wins. Exceptions stay for the
     /// unexpected: map only what a client can act on.

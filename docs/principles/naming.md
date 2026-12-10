@@ -59,21 +59,23 @@ CustomerRegistered, CustomerEmailChanged
 
 ## Коды ошибок
 
-Не меньше трёх kebab-case сегментов через точку (валидируется при создании `Error`):
+Не меньше трёх kebab-case сегментов через точку (проверяется при компиляции, `KOTO003`, и при создании `Error`):
 
 ```
 general.value.is-required
 general.value.invalid-length
-general.entity.not-found
 general.collection.too-small
 general.collection.too-large
-validation.rule.failed              ← правило FluentValidation без доменной фабрики
+general.aggregate.conflict          ← команда проиграла гонку записи и после повторов (409)
+general.remote.upstream-unavailable ← другой сервис недоступен (503); также -timeout 504, -failed 502, rate-limited 429
+validation.<rule>.failed            ← правило FluentValidation без доменной фабрики: validation.not-empty.failed
 general.server.internal-error       ← необработанное исключение (500)
 {service}.{entity}.{description}    ← orders.order.already-cancelled
 ```
 
 Суффиксы несут HTTP-класс: `*.not-found` → 404, `*.already-*` / `*.conflict` → 409, `*.unauthorized` → 401, `*.forbidden` → 403.
-Сопоставление идёт по тексту кода: `shop.order.not-found` — 404, а `shop.order-not-found` — уже 422.
+Сопоставление идёт по тексту кода: `shop.order.not-found` — 404, `shop.order.missing` — 422 (предупреждение `KOTO004`),
+а `shop.order-not-found` не компилируется (`KOTO003`). «Не найдено» — всегда типизированная ошибка `*.not-found`.
 
 ## Поля `details`
 

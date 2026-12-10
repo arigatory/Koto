@@ -1,4 +1,4 @@
-# Errors, results and the envelope (Koto 0.5.0-preview.9)
+# Errors, results and the envelope (Koto 0.5.0-preview.10)
 
 One failure travels as a value from the aggregate to the client. Three layers, one shape on the wire.
 
@@ -27,9 +27,9 @@ public sealed record EmailAlreadyRegistered(string Email)
 ```
 
 - `Error` is abstract: `new Error("…", "…")` does not compile.
-- Code = `context.entity.problem`, **at least three kebab-case segments** (`^[a-z0-9]+(-[a-z0-9]+)*(\.[a-z0-9]+(-[a-z0-9]+)*){2,}$`), checked in the constructor. Cover the catalog with `ErrorCatalog.ShouldBeValid(assemblies)`.
+- Code = `context.entity.problem`, **at least three kebab-case segments**. A malformed literal code does not compile (`KOTO003`, the message suggests the code); a code that looks like "not found" but is not spelled `….not-found` is warning `KOTO004` (it would answer 422). `ErrorCatalog.ShouldBeValid(assemblies)` checks uniqueness, `ErrorCatalog.ShouldBeCovered(tests, assemblies)` that a test names every error.
 - The record's properties are `details` on the wire, camelCase. A `StronglyTypedId` property is sent as its value: `"orderId": "7c9e…"`.
-- Shared records in `Errors.General` (create with `new`): `NotFound(string Entity, object? Id = null)` → `general.entity.not-found`, `ValueIsRequired()`, `InvalidLength(int Min, int Max)`, `CollectionIsTooSmall(int Min, int Actual)`, `CollectionIsTooLarge(int Max, int Actual)`. Prefer a record of your own when the rule has a name.
+- Shared records in `Errors.General` (create with `new`): `ValueIsRequired()`, `InvalidLength(int Min, int Max)`, `CollectionIsTooSmall(int Min, int Actual)`, `CollectionIsTooLarge(int Max, int Actual)`. There is no shared "not found": write `OrderNotFound(Guid OrderId)` with a `….not-found` code. Prefer a record of your own whenever the rule has a name.
 - `Message` is a default for humans and is `init`-able: `new OrderNotFound(id) { Message = "…" }`.
 - No `Field` on a domain error, no `ErrorType` enum — the code carries the meaning.
 
@@ -56,6 +56,7 @@ public Result Cancel(string reason, DateTimeOffset now)          // nothing to r
 - Into `Result<T>` convert implicitly: a `T`, an error record, `other.Errors`. Into `Result`: an error record, `other.Errors`; success is `Result.Ok`.
 - `Result.Combine(Email.Create(a), Name.Create(b))` collects **all** errors and gives a tuple of values. Collections: `Result.Traverse(items, Item.Create)`, `Result.Sequence(results)`, `Result.TraverseAsync(items, CreateAsync, FailureMode.FailFast, ct)`.
 - `result.Errors` is every error; `result.FirstError` is the headline for a log or a test. To pass a failure on: `return result.Errors;`.
+- `result.Value` only after `if (result.IsFailure) return result.Errors;` — reading it unchecked does not compile (`KOTO005`; tests are exempt, write `.Should().BeSuccess().Which` there).
 - There is no `Unit` (`Result<Unit>`, `Unit.Value` and `AppResult<Unit>` do not compile) and no `Success()` without a value: it is `Result.Ok` / `AppResult.Ok`.
 
 ## 3. Leave the handler
@@ -106,10 +107,11 @@ Add to an error only when the handler knows something the domain does not:
 
 - Nothing to add → no verb: `return x.Errors;`. There is no `.Enrich()` without arguments.
 - The lambda of `Enrich<TError>` is synchronous: load what the fuller error needs before the call. `x.Errors` is a list (empty on success), so `x.Errors.Any(e => e is MeetupFull)` tells whether the lookup is needed at all.
-- A fuller error is a record deriving from `EnrichedError` that wraps its cause: `record MeetupFullWithAlternative(MeetupFull Cause, Guid AlternativeMeetupId) : EnrichedError(Cause)`. Give it no other `Error`-typed parameters. Once it exists, every `MeetupFull` must leave through it: `EnrichmentGuard` (Koto.Api.AspNetCore) throws in Development when a bare one reaches the response.
+- A fuller error is a record deriving from `EnrichedError` that wraps its cause: `record MeetupFullWithAlternative(MeetupFull Cause, Guid AlternativeMeetupId) : EnrichedError(Cause)`. Give it no other `Error`-typed parameters. Once it exists, every `MeetupFull` must leave through it: the one-line test `ErrorCatalog.EnrichmentShouldBeComplete(assemblies)` reads every handler and fails when one can answer a bare `MeetupFull`; at run time `EnrichmentGuard` (Koto.Api.AspNetCore) throws in Development when one reaches the response.
 - Success: `return dto;` (`AppResult<T>`), `return AppResult.Ok;` (`AppResult`).
 - `AppResult` is the final answer: `IsSuccess` / `IsFailure`, `Value`, `Errors`, `FirstError`, `Map`, `Match`, `MatchAsync`. No `Bind` / `Tap` / `Ensure` — build chains on the domain `Result<T>`.
-- `return x.FirstError;` drops the other errors and does not compile (`KOTO002`): `return x.Errors;`.
+- `return x.FirstError;`, `Result.Failure(x.FirstError)` or `x.IsFailure ? x.FirstError : …` drop the other errors and do not compile (`KOTO002`): `return x.Errors;`.
+- A command may run more than once: after a write conflict `TransactionBehavior` repeats it, then answers `general.aggregate.conflict` (409). The handler does not catch anything for it.
 
 ## 4. Validation (Koto.Validation)
 
@@ -121,7 +123,7 @@ public sealed class RegisterCustomerValidator : AbstractValidator<RegisterCustom
 }
 ```
 
-`ValidationBehavior` stops before the handler and returns one error per failure, bound to its field: a value the factory refuses keeps the domain record (`shop.email.malformed`) with its properties as `details`; a value the request left out is `general.value.is-required` (the factory is not asked); a plain FluentValidation rule becomes `validation.rule.failed` with `details.rule`. `RuleFor(x => x.Phone).MustBeValueObjectOrNull(Phone.Create)` is the rule for a value that may be absent. The validator's type argument is the **command**; a validator for another type is never run. Only `MustBeValueObject`, `MustBeValueObjectOrNull` and `ListMustContainNumberOfItems` exist.
+Before validation, binding is strict: a non-nullable property missing from the body or sent as `null` is a 400 `general.value.is-required` with its `field` — the type of the command is its rule of presence. `ValidationBehavior` (placed by `AddValidationBehavior()`) then stops before the handler with one error per failure, bound to its field: a value the factory refuses keeps the domain record (`shop.email.malformed`) with its properties as `details`; a value the validator requires and the request left out is `general.value.is-required` (the factory is not asked); a plain FluentValidation rule becomes `validation.<rule>.failed` (`validation.not-empty.failed`, `validation.maximum-length.failed`, `validation.predicate.failed` for `Must`) with `details.rule`, and `.WithErrorCode("shop.order.too-big")` keeps a full Koto code. `MustBeValueObjectOrNull(Phone.Create)` is the rule for a value that may be absent; `MustBePresent()` for one the type cannot express. A validator for anything other than a command or query stops the start.
 
 ## 5. On the wire: `Envelope<T>`
 
@@ -147,21 +149,24 @@ HTTP 409  { "success": false, "result": null,
 | Rule (first match; with several errors the first error decides) | Status |
 |---|---|
 | `Map("payments.gateway.failed", 502)` — exact code | as configured |
-| `Map(e => e.Code.EndsWith(".rate-limited") ? 429 : null)` — custom rule | as configured |
+| `Map(e => e.Code.StartsWith("billing.", StringComparison.Ordinal) ? 402 : null)` — custom rule | as configured |
 | code ends with `.not-found` | 404 |
-| code contains `.already-` or ends with `.conflict` | 409 |
+| code contains `.already-` or ends with `.conflict` (`general.aggregate.conflict` after the command repeats ran out) | 409 |
 | code ends with `.unauthorized` / `.forbidden` | 401 / 403 |
+| code ends with `.rate-limited` / `.upstream-unavailable` / `.upstream-timeout` / `.upstream-failed` | 429 / 503 / 504 / 502 |
 | code starts with `general.` or `validation.`, or the error is bound to a `field` | 400 |
 | anything else — a business rule said no | 422 (`FallbackStatusCode`) |
-| unhandled exception (`UseKotoApi` exception handler) | 500 |
+| an exception mapped with `Map<TException>(e => error)` | the status of that error's code |
+| a request aborted by the client | 499, no body |
+| any other exception (`UseKotoApi` / `UseKotoExceptionHandler`) | 500 |
 
-The match is on the text of the code: `shop.order.not-found` is 404, `shop.order-not-found` is 422. Configure with `AddKotoApi(o => o.Map(...))` or `AddKotoAspNetCore(o => o.Map(...))`.
+The match is on the text of the code: `shop.order.not-found` is 404, `shop.order.missing` is 422 (warning `KOTO004`), `shop.order-not-found` does not compile (`KOTO003`). Configure with `AddKotoApi(o => o.Map(...))` or `AddKotoAspNetCore(o => o.Map(...))`. Map an exception only when a client can act on it; exceptions stay for the unexpected.
 
 ## 6. Clients
 
 - Branch on `success`. On failure walk `errors[]`: switch on `code` for behaviour, read `details` for data, show `message` at the input named by `field`, show the rest globally.
 - 4xx/5xx bodies are the same envelope.
-- Another Koto service: `ServiceHttpClient.ReadResultAsync<T>(response, ct)` → `Result<T>`, `ReadResultAsync(response, ct)` → `Result`; failures are `RemoteError` records. Return them from the handler like any other result. Non-Koto responses map through `MapErrorResponse` (defaults in `HttpErrors`).
+- Another Koto service: `ServiceHttpClient.ReadResultAsync<T>(Http.GetAsync(…, ct), ct)` → `Result<T>`, `ReadResultAsync(Http.PostAsync(…, ct), ct)` → `Result` — pass the call, so a timeout, an open circuit or a refused connection is a failed result too. Failures are `RemoteError` records (the remote code) or `HttpErrors` (`general.remote.upstream-unavailable` / `-timeout` / `-failed`, `general.remote.rate-limited`); return them from the handler like any other result. Non-Koto responses map through `MapErrorResponse`.
 
 ## 7. Tests
 
@@ -176,11 +181,26 @@ result.Should().BeFailureWith<OrderNotFound>().Which.OrderId.Should().Be(unknown
 appResult.Should().HaveErrorForField("email");   // case-insensitive: the handler wrote nameof(command.Email), the wire says "email"
 ```
 
-`using Koto.Testing.Assertions;` (plus `using AwesomeAssertions;` for plain values). Also `BeSuccess()`, `HaveValue(x)`, `HaveError<TError>()` (any error, not only the first), and by code where the code itself is the contract: `BeFailureWith("shop.email.malformed")`, `HaveErrors("a", "b")`. Built on AwesomeAssertions — never add FluentAssertions v8+.
+`using Koto.Testing.Assertions;` (plus `using AwesomeAssertions;` for plain values). Also `BeSuccess()` (`.Which` is the value), `HaveValue(x)`, `HaveError<TError>()` (any error, not only the first), and by code where the code itself is the contract: `BeFailureWith("shop.email.malformed")`, `HaveErrors("a", "b")`. Built on AwesomeAssertions — never add FluentAssertions v8+. `ErrorCatalog.ShouldBeCovered` fails while an error of the catalog is named by no test.
 
 ## Migration
 
-Full guide with before/after code: `docs/migrations/0.4-to-0.5.md` in the Koto repo.
+Full guide with before/after code: `docs/migrations/0.4-to-0.5.md` in the Koto repo. Bump every Koto package at once, build, start the service once, and work through what the compiler and the start-up checks say — most steps below announce themselves that way.
+
+### From 0.5.0-preview.9 to preview.10
+
+1. Domain events have no `OccurredAt`: an event that needs its moment gets a `DateTimeOffset` property from `now`. Integration events: `new X(…) { OccurredAt = clock.GetUtcNow() }` (required); an event of an aggregate overrides `protected override string? PartitionKey => Id.ToString();`.
+2. `Errors.General.NotFound` is gone → a typed `XNotFound` record (`….not-found`). Fix what KOTO001–005 report (`?.`, unread result variables, `Result.Failure(x.FirstError)`, malformed codes, unchecked `.Value`).
+3. `AddValidationBehavior()` written where validation runs (`AddKotoValidation` only registers validators). Clients match `validation.<rule>.failed`, not `validation.rule.failed`. Validators keep no state (singletons).
+4. Optional request fields become nullable (strict binding answers 400 `general.value.is-required`). `GlobalExceptionHandler` → `UseKotoExceptionHandler()` / `UseKotoApi()`; known exceptions → `Map<TException>(e => error)`.
+5. `AddTransactionBehavior()` wherever an `IUnitOfWork` is registered (or `WithoutTransactions()`); outside the generic host `services.AddLogging()` and `provider.ValidateKoto()`. Remove `try/catch` of concurrency exceptions around `SendAsync`: a conflict is `general.aggregate.conflict`.
+6. EF Core: a `Version` migration on non-PostgreSQL providers; `AutoInclude`/owned parts; `Repository<,>(RepositoryContext)`; no `SaveChangesAsync` in handlers; a hand-written unit of work calls `ClearDomainEvents()` before it saves.
+7. Events: delete `PublishDomainEventsFromEntityFrameworkCore`; `[NotPublished]` on events nobody handles; translations → `DomainEventTranslator<,>`; `IIntegrationEventPublisher` sends with the commit (a Wolverine handler without a unit of work returns the event as a cascading message).
+8. Marten: `AddKotoMarten` + `UseKotoInProcessMessaging` (no `UseKotoDurableOutbox`), or `AddKotoMartenWithoutOutbox`; an aggregate's own `Version` member is renamed.
+9. Messaging: `UseKotoKafka(kafka, group, partitions: n, asm)`; `AddPostgresProcessedMessageStore` in production (the idempotency table is recreated on first use); consumers' `HandleAsync(event, envelope, ct)`; `CorrelationContext` from `Koto.Application`; `AddKotoObservability()` without a provider.
+10. HTTP clients: `ReadResultAsync<T>(Http.GetAsync(…, ct), ct)`; `HttpErrors.ServerUnexpected` / `HttpFailure` → `UpstreamUnavailable` / `UpstreamTimeout` / `UpstreamFailed` / `RateLimited`; writes that may repeat carry `WithIdempotencyKey(<operation id>)`.
+11. Scheduling: `BatchJobBase.FetchBatchAsync(TItem? after, …)`; old Quartz job keys deleted once.
+12. Tests: add `DomainShouldNotReadTheClock`, `ShouldBeCovered`, `EnrichmentShouldBeComplete`; commit the rewritten domain map.
 
 ### From 0.5.0-preview.4 to preview.9
 

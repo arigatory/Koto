@@ -130,7 +130,17 @@ var registered = Customer.Register(email.Value, phone?.Value);   // Register(Ema
 if (registered.IsFailure) return registered.Errors;
 ```
 
+## Upgrading from 0.5.0-preview.9
+
+- `AddKotoValidation` registers validators only; the behavior comes from `AddValidationBehavior()` alone. Validators
+  without it, and a validator of anything but a command or query, stop the start.
+- Plain rules answer `validation.<rule>.failed` (`validation.not-empty.failed`, `validation.predicate.failed`, …)
+  instead of `validation.rule.failed`; `details.rule` is unchanged.
+- A validator without constructor parameters is a singleton: no state in fields.
+
+Guide with before/after code: [From 0.5.0-preview.9 to preview.10](https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md#from-050-preview9-to-preview10).
+
 ## Upgrading from 0.4
 
-0.5 adds `AddValidationBehavior()` to position the behavior explicitly, removes `MustBeEntity`, `NotEmptyWithKotoError` and `LengthWithKotoError`, runs validators sequentially, and reports plain rules as `validation.rule.failed` (`details.rule`) instead of the FluentValidation error code. The step-by-step guide for the whole suite, with before/after code, is
+0.5 adds `AddValidationBehavior()` to position the behavior explicitly, removes `MustBeEntity`, `NotEmptyWithKotoError` and `LengthWithKotoError`, runs validators sequentially, and reports plain rules as `validation.<rule>.failed` (`details.rule`; `validation.rule.failed` until preview.9) instead of the FluentValidation error code. The step-by-step guide for the whole suite, with before/after code, is
 [docs/migrations/0.4-to-0.5.md](https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md).

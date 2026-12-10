@@ -52,7 +52,7 @@ From a command handler, through the port; the event leaves with the commit or no
 ```csharp
 orders.Add(order);
 await publisher.PublishAsync(new OrderPlacedV1(order.Id.Value) { OccurredAt = clock.GetUtcNow() }, ct);
-return Result.Ok;   // TransactionBehavior commits: the order and the event, together
+return AppResult.Ok;   // TransactionBehavior commits: the order and the event, together
 ```
 
 A scope without a unit of work that can carry the event (`AddKotoEFCore` / `AddKotoMarten`) gets an exception
@@ -62,12 +62,14 @@ translator instead; Wolverine finds it whatever its name:
 ```csharp
 public sealed class OrderPlacedTranslator : DomainEventTranslator<OrderPlaced, OrderPlacedV1>
 {
-    protected override OrderPlacedV1 Translate(OrderPlaced placed) => new(placed.OrderId.Value);
+    protected override OrderPlacedV1 Translate(OrderPlaced placed) =>
+        new(placed.OrderId.Value) { OccurredAt = placed.PlacedAt };   // the time is data of the domain event
 }
 ```
 
 If the translator runs again for the same domain event (a retry, a node that died before acknowledging), the
-integration event gets the same `EventId` and `OccurredAt`, so the receiver's deduplication drops the copy.
+integration event gets the same `EventId` (derived from the domain event's) and the same `OccurredAt` (taken from its
+data), so the receiver's deduplication drops the copy. Do not set `EventId` yourself.
 
 ## In-process handlers without Kafka
 
@@ -178,3 +180,10 @@ so that the retry happens; a silent `return` loses the data for good.
   `CorrelationIdMiddleware` is static: `opts.Policies.AddMiddleware(typeof(CorrelationIdMiddleware))`.
 - Outside `Development` the in-memory store stops the host: register `AddPostgresProcessedMessageStore` or set
   `AllowInMemoryProcessedMessageStore = true`.
+- `IIntegrationEventPublisher` sends with the commit of the unit of work (a scope without one throws); a Wolverine
+  handler without a database returns the event as a cascading message. `IntegrationEvent.OccurredAt` is required.
+- `UseKotoKafka` turns on durable local queues: the service needs `UseKotoDurableOutbox` or `AddKotoMarten`.
+- Domain event → integration event: `DomainEventTranslator<,>` (any name; the old advice to name it `*Handler` is gone).
+- `using Envelope = Wolverine.Envelope;` where `Koto.Application` is imported too.
+
+Guide with before/after code: [From 0.5.0-preview.9 to preview.10](https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md#from-050-preview9-to-preview10).

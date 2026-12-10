@@ -130,11 +130,14 @@ HTTP Request
           → AddDomainEvent(new SomethingHappenedDomainEvent())
         → IRepository.Add(aggregate)
         → IUnitOfWork.CommitAsync()                   // TransactionBehavior; outbox в той же транзакции
+                                                       // конфликт версии → команда повторяется в новом scope
       ← AppResult<T>                                   // Errors: EnrichedError (ForField / Enrich)
   ← Envelope<T> + HTTP-статус из KotoApiOptions        // { success, result, errors[], correlationId, timestamp }
 
 Wolverine (async, from outbox):
-  → SomethingHappenedHandler
-    → IIntegrationEventPublisher.PublishAsync(new SomethingHappenedIntegrationEvent())
-      → Kafka → other microservices
+  → SomethingHappenedHandler                          // in-process подписчик (UseKotoInProcessMessaging)
+  → SomethingHappenedTranslator : DomainEventTranslator<SomethingHappened, SomethingHappenedV1>
+      → outbox → Kafka → other microservices           // EventId выводится из доменного: повтор не дублирует
+
+Интеграционное событие из самой команды: IIntegrationEventPublisher.PublishAsync(...) — уходит с коммитом команды.
 ```

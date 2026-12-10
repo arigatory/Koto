@@ -3,7 +3,7 @@
   <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
 
   <PropertyGroup>
-    <Version>0.5.0-preview.9</Version>
+    <Version>0.5.0-preview.10</Version>
     <Authors>Ivan Panchenko</Authors>
     <Company>Ivan Panchenko</Company>
     <Copyright>Copyright © 2026 Ivan Panchenko</Copyright>
@@ -12,7 +12,7 @@
     <RepositoryUrl>https://github.com/arigatory/Koto</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageTags>ddd;cqrs;domain;microservices;dotnet</PackageTags>
-    <PackageReleaseNotes>0.5.0-preview.9 — bug fix: a Wolverine handler in a Marten service that takes IEventSourcedRepository or IUnitOfWork failed with InvalidServiceLocationException; AddKotoMarten now has Wolverine resolve Marten's sessions from the handler's scope, so the repository and the unit of work share one session. Since preview.8: AddKotoEFCoreWithoutOutbox, route-only commands without a body. Migration guide: https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md</PackageReleaseNotes>
+    <PackageReleaseNotes>0.5.0-preview.10 — fixes from the December 2026 review, with breaking changes in every package: optimistic concurrency by default and a repeated command instead of an exception (general.aggregate.conflict); one road for domain events through the outbox (each delivered once), integration events only with the commit, DomainEventTranslator with a deterministic EventId, [NotPublished]; idempotency per consumer and event; Kafka partitions and keys; one CorrelationContext; HTTP writes retried only with an Idempotency-Key, remote failures as 502/503/504/429 results; Quartz clustering; analyzers KOTO003-005; strict request binding and start-up checks; domain events without a clock. Migration guide, section 'From 0.5.0-preview.9 to preview.10': https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md#from-050-preview9-to-preview10</PackageReleaseNotes>
 
     <!-- XML docs for IntelliSense -->
     <GenerateDocumentationFile>true</GenerateDocumentationFile>

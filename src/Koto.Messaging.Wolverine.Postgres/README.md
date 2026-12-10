@@ -64,6 +64,9 @@ before the upgrade and is redelivered during the first `IdempotencyWindow` after
 the deploy itself) is processed once more; deploy when the consumers have caught up. With `AutoCreateSchema = false`
 drop the old table and create the one above in your migration.
 
+`UseKotoDurableOutbox` no longer switches on Wolverine's domain event scraping and refuses it; every domain event of an
+EF Core aggregate needs a handler or `[NotPublished]`. Guide with before/after code: [From 0.5.0-preview.9 to preview.10](https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md#from-050-preview9-to-preview10).
+
 ## Durable outbox (EF Core services)
 
 ```csharp
@@ -84,7 +87,9 @@ What it guarantees:
 
 - **Domain events** reach in-process handlers exactly once, with the commit. They take one road:
   `IUnitOfWork.CommitAsync` (`EfCoreUnitOfWork`) writes them into the outbox in the commit's transaction, whether the
-  commit runs in `TransactionBehavior` or in a Wolverine handler. Do not switch on Wolverine's
+  commit runs in `TransactionBehavior` or in a Wolverine handler. When Wolverine commits instead
+  (`AutoApplyTransactions()`, `[Transactional]`), Koto's own scraper (registered by `AddKotoEFCore`) puts them into
+  the same outbox, and does nothing for events the unit of work already took. Do not switch on Wolverine's
   `PublishDomainEventsFromEntityFrameworkCore`: on top of the unit of work it delivers every event twice, and the
   startup check refuses it.
 - **Integration events** published through `IIntegrationEventPublisher` travel with the same commit and are dropped by

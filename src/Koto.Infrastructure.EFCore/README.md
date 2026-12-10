@@ -116,8 +116,11 @@ saving and dropping them silently — configure Wolverine or register your own `
 
 A direct `dbContext.SaveChangesAsync()` with pending domain events throws for the same reason: commit through
 `IUnitOfWork`. A Wolverine handler under `AutoApplyTransactions()` / `[Transactional]` needs nothing extra: before
-Wolverine saves, Koto puts the aggregates' events into the handler's outbox (`AddKotoEFCore` registers it). Events
-already committed through `IUnitOfWork` are gone from the aggregates, so each is delivered once (ADR-030).
+Wolverine saves, Koto puts the aggregates' events into the handler's outbox (`AddKotoEFCore` registers its own
+scraper). Events already committed through `IUnitOfWork` are gone from the aggregates, so each is delivered once
+(ADR-030 §6). Wolverine's `PublishDomainEventsFromEntityFrameworkCore` stays refused. Such a handler returns an
+integration event as a cascading message (it rides the same outbox): `IIntegrationEventPublisher` hands the event to
+`IUnitOfWork`, and nobody commits that one here.
 
 The unit of work holds no connection while the handler runs: `BeginTransactionAsync` opens the unit of work, not a
 database transaction, and `CommitAsync` writes everything in one short transaction. Raw SQL a handler runs itself
@@ -158,6 +161,18 @@ var page = await context.Orders
 ```
 
 The query must be ordered (`OrderBy`), otherwise page boundaries are undefined.
+
+## Upgrading from 0.5.0-preview.9
+
+- Every aggregate gets a concurrency token: `xmin` on PostgreSQL, a `Version` column (migration) elsewhere;
+  `HasNoConcurrencyCheck()` to opt out.
+- A part of an aggregate must be owned or `AutoInclude`d, or the model throws.
+- `Repository<TAgg, TId>` takes a `RepositoryContext`; `KotoDbContext` is not registered as a service.
+- A direct `SaveChangesAsync` with pending domain events throws; a hand-written unit of work calls
+  `ClearDomainEvents()` before it saves. Delete `PublishDomainEventsFromEntityFrameworkCore`.
+- No database transaction while the handler runs: raw SQL in a handler is not part of the commit.
+
+Guide with before/after code: [From 0.5.0-preview.9 to preview.10](https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md#from-050-preview9-to-preview10).
 
 ## Upgrading from 0.4
 
