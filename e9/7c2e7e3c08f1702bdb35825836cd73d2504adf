@@ -1,0 +1,22 @@
+adr/ADR-038-binding-and-startup-checks.md
+  s_d95e66b789abc2::t_22f5faccaef42b 1-123,125-180
+  s_d95e66b789abc2::t_faec7e7dfa5557 124
+docs/review-fixes/r2-api-binding.md
+  s_d95e66b789abc2::t_4a9be65087de01 1-117
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e97c2e7e3c08f1702bdb35825836cd73d2504adf",
+  "prompts": {},
+  "sessions": {
+    "s_d95e66b789abc2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2280339d-f4c4-4a91-bc92-3f271f6e64ed",
+        "model": "unknown"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
