@@ -140,6 +140,8 @@ public sealed class KafkaWireTests : IAsyncLifetime
         using var body = JsonDocument.Parse(record.Message.Value);
         body.RootElement.GetProperty("parcelId").GetGuid().Should().Be(parcelId);
         body.RootElement.TryGetProperty("partitionKey", out _).Should().BeFalse();
+        // rereview-runtime N13: the body said "correlationId":null next to the header; the header is the one place.
+        body.RootElement.TryGetProperty("correlationId", out _).Should().BeFalse();
     }
 
     [Fact]

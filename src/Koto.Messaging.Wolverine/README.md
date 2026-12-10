@@ -92,7 +92,7 @@ The body is the plain JSON of the contract — any stack can read the topic. Bes
 | Kafka | Value |
 |---|---|
 | record key | `IIntegrationEvent.PartitionKey` — events with one key land on one partition and are consumed in order |
-| header `correlation-id` | `event.CorrelationId`, otherwise the current `CorrelationContext` (the request's `X-Correlation-ID`) |
+| header `correlation-id` | the current `CorrelationContext` (the request's `X-Correlation-ID`); the body has no such field |
 | header `traceparent` | W3C trace context: the consumer's span continues the producer's trace |
 | header `event-type` | full .NET type name of the contract |
 
@@ -127,25 +127,49 @@ public sealed class PaymentProcessedConsumer(
 
 **Idempotency.** The key is `(consumer type, EventId)`: two consumers of one event in one service run independently.
 Before `ConsumeAsync` the consumer **claims** the event atomically — of two parallel copies (two replicas after a
-rebalance, a producer that published twice) exactly one runs; the other throws `MessageInProgressException` and is
-retried by the policy below, by which time the first copy has either finished (the retry is skipped) or failed and
-released the claim (the retry does the work). The guarantee stays at-least-once: if the process dies between the work
-and the completion, the claim expires after `IdempotencyClaimTimeout` (1 minute) and the event is processed again.
-Work that must happen exactly once needs a business key with a unique constraint in the consumer's own storage.
+rebalance, a producer that published twice) exactly one runs. The other waits for its outcome (up to 15 s): when the
+first copy finishes, the second is skipped as a duplicate; when it fails and releases the claim, the second does the
+work. Only a copy that is still blocked after the wait throws `MessageInProgressException` and goes to the retry policy
+below. The claim is renewed while `ConsumeAsync` runs, so a consumer slower than `IdempotencyClaimTimeout` keeps it.
+
+How the event is marked processed depends on where the work commits:
+
+| The consumer's work | Marked processed | Guarantee |
+|---|---|---|
+| changes aggregates and Wolverine commits them: `opts.Policies.AutoApplyTransactions()` or `[Transactional]`, EF Core, `AddPostgresProcessedMessageStore` on the same database | in Wolverine's transaction, with the work | exactly once for the database: a failed commit leaves the event to the retry |
+| sends a command through `ICqrsDispatcher`, calls another service, uses Marten, or the store is in memory | after `ConsumeAsync` returns | at least once: a crash between the two runs the work again after `IdempotencyClaimTimeout` |
+
+Work on the second row that must happen exactly once needs a business key with a unique constraint in the consumer's own
+storage. The next attempt of the same copy (Wolverine retries a copy one attempt after another) takes its unfinished
+claim over at once. A mark that cannot be written after the work is retried three times and then logged as an error:
+the work is not run again for it.
 
 The consumer's full type name is part of the key: renaming or moving the class starts its deduplication over.
 
+**Testing a consumer.** `HandleAsync(event, context, ct)` takes Wolverine's `IMessageContext`, so consumer code never
+names `Wolverine.Envelope` (it would clash with `Koto.Application.Envelope` when both namespaces are imported). In a
+unit test hand it a substitute:
+
+```csharp
+var context = Substitute.For<IMessageContext>();
+context.Envelope.Returns(new global::Wolverine.Envelope(@event));
+await consumer.HandleAsync(@event, context, ct);
+```
+
 **In-memory store.** `AddKotoWolverine` registers an in-memory store (bounded: `InMemoryStoreCapacity`, 100 000
-entries). Its state is per process and lost on restart, so outside the `Development` environment the host refuses to
-start with it. Register the durable store, or choose the in-memory one on purpose (a single-instance worker, a test host):
+entries). Its state is per process and lost on restart, so outside the `Development` environment a service whose
+handlers deduplicate through `IProcessedMessageStore` refuses to start with it; a service that only publishes needs
+no durable store. Register the durable store, or choose the in-memory one on purpose (a single-instance worker, a test
+host):
 
 ```csharp
 builder.Services.AddKotoWolverine(o => o.AllowInMemoryProcessedMessageStore = true);
 ```
 
-**Logs and metrics.** Each message is logged at `Debug`; a skipped duplicate and a copy in progress at `Information`;
-a failed attempt at `Warning` (Wolverine logs the move to the dead letter queue). Metrics on the `Koto` meter:
-`koto.messages.consumed` (by consumer, event type, outcome) and `koto.messages.duplicates`.
+**Logs and metrics.** Each message is logged at `Debug`, a skipped duplicate at `Information`. A failed attempt of the
+consumer is logged once, by Wolverine, which retries it and moves it to the dead letter queue. Trouble with the
+deduplication state is `Warning` (a failed renewal or release) or `Error` (the mark could not be written). Metrics on
+the `Koto` meter: `koto.messages.consumed` (by consumer, event type, outcome) and `koto.messages.duplicates`.
 
 ## Correlation
 
@@ -175,7 +199,11 @@ so that the retry happens; a silent `return` loses the data for good.
 - `UseKotoKafka(kafka, group, assemblies)` → `UseKotoKafka(kafka, group, partitions: n, assemblies)`.
 - `IProcessedMessageStore`: `IsProcessedAsync` / `MarkAsProcessedAsync` → `TryClaimAsync` / `CompleteAsync` /
   `ReleaseAsync`, keyed by `(consumer, messageId)`.
-- `IntegrationEventConsumerBase<T>.HandleAsync(event, ct)` → `HandleAsync(event, envelope, ct)` (Wolverine passes the envelope).
+- `IntegrationEventConsumerBase<T>.HandleAsync(event, ct)` → `HandleAsync(event, context, ct)` (Wolverine passes its
+  `IMessageContext`); the same for `IntegrationCommandConsumerBase<T>`.
+- `IProcessedMessageStore` methods take the `holder` of the claim (the envelope id) and gained `RenewAsync`,
+  `TransactionOf`, `TryCompleteInTransactionAsync` and `ClaimTimeout`.
+- `IIntegrationEvent.CorrelationId` is gone: the correlation travels in the `correlation-id` header.
 - `Koto.Messaging.Wolverine.Middleware.CorrelationContext` is gone: use `Koto.Application.CorrelationContext.Current`.
   `CorrelationIdMiddleware` is static: `opts.Policies.AddMiddleware(typeof(CorrelationIdMiddleware))`.
 - Outside `Development` the in-memory store stops the host: register `AddPostgresProcessedMessageStore` or set
@@ -184,6 +212,5 @@ so that the retry happens; a silent `return` loses the data for good.
   handler without a database returns the event as a cascading message. `IntegrationEvent.OccurredAt` is required.
 - `UseKotoKafka` turns on durable local queues: the service needs `UseKotoDurableOutbox` or `AddKotoMarten`.
 - Domain event → integration event: `DomainEventTranslator<,>` (any name; the old advice to name it `*Handler` is gone).
-- `using Envelope = Wolverine.Envelope;` where `Koto.Application` is imported too.
 
 Guide with before/after code: [From 0.5.0-preview.9 to preview.10](https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md#from-050-preview9-to-preview10).

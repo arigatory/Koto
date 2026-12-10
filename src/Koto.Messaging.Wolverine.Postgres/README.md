@@ -4,7 +4,7 @@ Durable PostgreSQL-backed `IProcessedMessageStore` for [Koto.Messaging.Wolverine
 
 ## Why
 
-`IntegrationEventConsumerBase<TEvent>` deduplicates events via `IProcessedMessageStore`. The default in-memory store loses its state on restart — with Kafka's at-least-once delivery that means real duplicate processing in production. This package stores the claims of `(consumer, message id)` in PostgreSQL instead; outside the `Development` environment the host does not start without a durable store.
+`IntegrationEventConsumerBase<TEvent>` deduplicates events via `IProcessedMessageStore`. The default in-memory store loses its state on restart — with Kafka's at-least-once delivery that means real duplicate processing in production. This package stores the claims of `(consumer, message id)` in PostgreSQL instead, and joins the consumer's own transaction when Wolverine holds one; outside the `Development` environment a service with consumers does not start without a durable store.
 
 ## Usage
 
@@ -20,7 +20,7 @@ Optional configuration:
 services.AddPostgresProcessedMessageStore(connectionString, o =>
 {
     o.Schema = "koto";                          // default
-    o.Table = "processed_messages";             // default
+    o.Table = "consumed_messages";              // default
     o.AutoCreateSchema = true;                  // default; disable with external migrations
     o.CleanupInterval = TimeSpan.FromHours(1);  // default
 });
@@ -31,15 +31,16 @@ services.AddPostgresProcessedMessageStore(connectionString, o =>
 
 ```sql
 CREATE SCHEMA IF NOT EXISTS koto;
-CREATE TABLE IF NOT EXISTS koto.processed_messages (
+CREATE TABLE IF NOT EXISTS koto.consumed_messages (
     consumer     text        NOT NULL,
     message_id   uuid        NOT NULL,
+    holder       uuid,
     claimed_at   timestamptz NOT NULL DEFAULT now(),
     completed_at timestamptz,
     PRIMARY KEY (consumer, message_id)
 );
-CREATE INDEX IF NOT EXISTS ix_processed_messages_claimed_at
-    ON koto.processed_messages (claimed_at);
+CREATE INDEX IF NOT EXISTS ix_consumed_messages_claimed_at
+    ON koto.consumed_messages (claimed_at);
 ```
 
 - Several replicas may start at once: schema creation runs under a Postgres advisory lock.
@@ -51,18 +52,26 @@ CREATE INDEX IF NOT EXISTS ix_processed_messages_claimed_at
 
 The key is `(consumer, message_id)`: two consumers of one event in one service are independent. A claim is one
 `INSERT … ON CONFLICT … RETURNING`: of parallel copies on any number of replicas exactly one runs `ConsumeAsync`, the
-others are retried (`MessageInProgressException`). A failed `ConsumeAsync` releases the claim, so the retry runs again.
+others wait for it and are skipped. A failed `ConsumeAsync` releases the claim, so the retry runs again.
 
-Delivery stays **at-least-once**: the completion is written *after* your `ConsumeAsync`, outside a shared transaction.
-A crash in between leaves a claim that expires after `IdempotencyClaimTimeout`, and the event is processed again. For strict business-level deduplication use a deterministic operation id with a unique constraint in the consumer's own storage (see the Koto ledger patterns).
+**Exactly once with the work** when Wolverine holds an EF Core transaction around the consumer
+(`opts.Policies.AutoApplyTransactions()` or `[Transactional]`) on the database of this store: the mark "processed" is an
+`UPDATE` in that transaction. The work and the mark commit together; if the commit fails, both roll back and Wolverine's
+retry processes the event again.
+
+**At least once** otherwise (the consumer commits through `ICqrsDispatcher`, works with Marten, calls another service,
+or its database is another one): the mark is written after `ConsumeAsync`. A crash in between leaves a claim that
+expires after `IdempotencyClaimTimeout`, and the event is processed again. For strict business-level deduplication use
+a deterministic operation id with a unique constraint in the consumer's own storage (see the Koto ledger patterns).
 
 ## Upgrading from 0.5.0-preview.9
 
-The table of 0.5.0-preview.9 (`message_id` as the key, `processed_at`) is **dropped and recreated** on first use when
-`AutoCreateSchema` is on: its rows have no consumer and cannot be attributed. A copy of an event that was processed
-before the upgrade and is redelivered during the first `IdempotencyWindow` after it (for example by the rebalance of
-the deploy itself) is processed once more; deploy when the consumers have caught up. With `AutoCreateSchema = false`
-drop the old table and create the one above in your migration.
+The store now uses the table `koto.consumed_messages`. The table of 0.5.0-preview.9 (`koto.processed_messages`,
+`message_id` as the key, `processed_at`) is **left as it is**: replicas of the old version keep using it during a
+rolling deploy and do not fail. The two tables do not share state, so a copy processed by an old replica and
+redelivered to a new one within the `IdempotencyWindow` is processed once more; deploy when the consumers have caught up.
+Drop `koto.processed_messages` once no old replica runs. A table with the old shape under the configured name stops the
+store with an explanation; it is never dropped. With `AutoCreateSchema = false` create the table above in your migration.
 
 `UseKotoDurableOutbox` no longer switches on Wolverine's domain event scraping and refuses it; every domain event of an
 EF Core aggregate needs a handler or `[NotPublished]`. Guide with before/after code: [From 0.5.0-preview.9 to preview.10](https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md#from-050-preview9-to-preview10).
