@@ -1,0 +1,91 @@
+src/Koto.Infrastructure.EFCore/README.md
+  s_53ddaf92665cae::t_dcc68266e442c8 165-176
+  s_53ddaf92665cae::t_941e3e6f301738 119-123
+src/Koto.EventSourcing.Marten/README.md
+  s_53ddaf92665cae::t_dcc68266e442c8 175-177
+src/Koto.Api.AspNetCore/README.md
+  s_53ddaf92665cae::t_dcc68266e442c8 139-149
+  s_53ddaf92665cae::t_5d0b820481ba5d 87
+  s_53ddaf92665cae::t_1506c23e8261bb 118
+adr/ADR-029-aggregate-consistency-under-load.md
+  s_53ddaf92665cae::t_159c50fe69245f 107-112
+src/Koto.Validation/README.md
+  s_53ddaf92665cae::t_46910ce0d01c9a 145
+  s_53ddaf92665cae::t_dcc68266e442c8 133-142
+src/Koto.Api.AspNetCore/KotoApiOptions.cs
+  s_53ddaf92665cae::t_1506c23e8261bb 51,61
+docs/review-fixes/docs-integrator.md
+  s_53ddaf92665cae::t_d6b7e6eecf6275 1-66
+src/Koto.Messaging.Wolverine.Postgres/README.md
+  s_53ddaf92665cae::t_941e3e6f301738 90-92
+  s_53ddaf92665cae::t_dcc68266e442c8 67-69
+src/Koto.Domain/README.md
+  s_53ddaf92665cae::t_dcc68266e442c8 201-212
+src/Koto.Observability/README.md
+  s_53ddaf92665cae::t_dcc68266e442c8 49
+README.md
+  s_53ddaf92665cae::t_a8990ff6215aa9 523
+src/Koto.Api.FastEndpoints/README.md
+  s_53ddaf92665cae::t_1506c23e8261bb 33
+  s_53ddaf92665cae::t_dcc68266e442c8 196-204
+src/Koto.Api.FastEndpoints/ServiceCollectionExtensions.cs
+  s_53ddaf92665cae::t_1506c23e8261bb 25
+skills/koto/references/error-model.md
+  s_53ddaf92665cae::t_83d69c18e2d050 110
+  s_53ddaf92665cae::t_6fca00960ff88b 1,30,32,59,113-114,126,152,154,156,159-161,163,169,184,188-203
+docs/principles/ddd.md
+  s_53ddaf92665cae::t_10966d39220dde 29-31,99-101,174-186,190-192,194,196,200-201
+CLAUDE.md
+  s_53ddaf92665cae::t_5b20d09e214d48 11-13,62-63,65-71,80-82,87-95,104-108
+docs/migrations/0.4-to-0.5.md
+  s_53ddaf92665cae::t_be88da661dc728 268-271,738,910,918-919,922,1135-1136,1139-1142,1144,1146-1147,1149-1150,1235-1241
+  s_53ddaf92665cae::t_deb68a3b42f899 7-11,20,24-25,32-33,38-267,272-558,1260-1277,1281,1302-1325
+skills/koto/SKILL.md
+  s_53ddaf92665cae::t_402d08bf69b89f 5-13,15-16,21,23,34-35,79-104,109-129
+skills/koto/references/domain-as-spec.md
+  s_53ddaf92665cae::t_8eff28f0c0c262 84-87,113-114,157,165-192,210,220,234-242,245-252,254-266
+docs/principles/architecture.md
+  s_53ddaf92665cae::t_10966d39220dde 133,138-142
+skills/koto/references/workflow.md
+  s_53ddaf92665cae::t_cfeb33d68451f0 31-32
+src/Koto.Infrastructure.Http/README.md
+  s_53ddaf92665cae::t_dcc68266e442c8 143-152
+src/Directory.Build.props
+  s_53ddaf92665cae::t_a2c489f4e4a60f 6,15
+src/Koto.Application/README.md
+  s_53ddaf92665cae::t_dcc68266e442c8 193-206
+docs/principles/naming.md
+  s_53ddaf92665cae::t_10966d39220dde 62,69-71,77-78
+docs/principles/errors-and-results.md
+  s_53ddaf92665cae::t_10966d39220dde 32,131,135-139,143
+PLAN.md
+  s_53ddaf92665cae::t_a2c489f4e4a60f 10-53
+src/Koto.Scheduling/README.md
+  s_53ddaf92665cae::t_dcc68266e442c8 107,112-113
+skills/koto/references/dotnet-service.md
+  s_53ddaf92665cae::t_82fb63f778dc5b 3,9-22,30-31,33-34,37-41,44-47,56,61,65,77,148,162,169,175,185-187,193-198,200-201,204,206,208-210,212,215,219-222,224,227,231-232,246,251,254,256-257,259-264,267-268,271-273,275,278-292,294-296,298-309,311-344,346-357,360,362,365,379,382,384-385,389-405,409-419
+src/Koto.Testing/README.md
+  s_53ddaf92665cae::t_6ca64b93433ec0 24
+  s_53ddaf92665cae::t_dcc68266e442c8 225,227-229
+src/Koto.Messaging.Wolverine/README.md
+  s_53ddaf92665cae::t_941e3e6f301738 55,65-66,71-72
+  s_53ddaf92665cae::t_dcc68266e442c8 183-189
+adr/ADR-030-outbox-and-event-sourcing-guarantees.md
+  s_53ddaf92665cae::t_159c50fe69245f 8-9,55,111-113,126-127,169-171,201-235
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c6d3cb371c8cbd61efa36a1d51f24ecf31f9978f",
+  "prompts": {},
+  "sessions": {
+    "s_53ddaf92665cae": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7b8fb948-d108-4872-9e48-9f81c8791c27",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
