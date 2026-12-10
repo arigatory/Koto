@@ -43,9 +43,7 @@ public abstract class ShopBehaviour<TApp> : IDisposable
         var reply = await Post("/customers", new { email = "ann@example.com" });
 
         reply.Status.Should().Be(HttpStatusCode.OK);
-        reply.Success.Should().BeTrue();
         reply.Result.GetGuid().Should().NotBeEmpty();
-        reply.Errors.Should().BeEmpty();
     }
 
     // Registering needs an email: that is the rule of the request. What an email is, is the rule of Email.
@@ -183,9 +181,8 @@ public abstract class ShopBehaviour<TApp> : IDisposable
         var reply = await Post($"/orders/{order}/cancel", new { reason = "Changed my mind" });
         var after = await Get($"/orders/{order}");
 
-        reply.Status.Should().Be(HttpStatusCode.OK);
-        reply.Success.Should().BeTrue();
-        reply.Result.ValueKind.Should().Be(JsonValueKind.Null);
+        reply.Status.Should().Be(HttpStatusCode.NoContent);
+        reply.IsEmpty.Should().BeTrue();
         after.Result.GetProperty("isCancelled").GetBoolean().Should().BeTrue();
     }
 
@@ -254,8 +251,24 @@ public abstract class ShopBehaviour<TApp> : IDisposable
 
     // ── Every answer ───────────────────────────────────────────────────────────
 
+    // A success is the result itself, the same bytes every time: no envelope, no time, no correlation id in the body.
     [Fact]
-    public async Task Every_answer_carries_the_time_and_the_correlation_id_of_the_request()
+    public async Task A_success_is_the_result_itself()
+    {
+        var order = await PlacedOrder();
+
+        var first = await _http.GetStringAsync($"/orders/{order}");
+        var second = await _http.GetStringAsync($"/orders/{order}");
+
+        var body = JsonDocument.Parse(first).RootElement;
+        body.GetProperty("id").GetGuid().Should().Be(order);
+        body.TryGetProperty("success", out _).Should().BeFalse();
+        body.TryGetProperty("result", out _).Should().BeFalse();
+        second.Should().Be(first);
+    }
+
+    [Fact]
+    public async Task Every_refusal_carries_the_time_and_the_correlation_id_of_the_request()
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, "/customers") { Content = JsonContent.Create(new { email = "" }) };
         request.Headers.Add("X-Correlation-Id", "trace-42");
@@ -303,10 +316,12 @@ public abstract class ShopBehaviour<TApp> : IDisposable
         (await Get("/orders?page=2&pageSize=1")).Result.GetProperty("items")[0].GetProperty("id").GetGuid().Should().Be(first);
     }
 
-    // The query string of a GET is not checked by binding: the paging rules are the request's own, a validator's.
+    // The query string of a GET is bound like a body: a value the query needs and left out is named as missing.
+    // The paging rules are the request's own, a validator's.
     [Theory]
     [InlineData("/orders?page=0&pageSize=20", "page", "validation.greater-than-or-equal.failed")]
-    [InlineData("/orders?pageSize=20", "page", "validation.greater-than-or-equal.failed")]
+    [InlineData("/orders?pageSize=20", "page", "general.value.is-required")]
+    [InlineData("/orders?page=1", "pageSize", "general.value.is-required")]
     [InlineData("/orders?page=1&pageSize=0", "pageSize", "validation.inclusive-between.failed")]
     [InlineData("/orders?page=1&pageSize=101", "pageSize", "validation.inclusive-between.failed")]
     public async Task A_page_out_of_range_names_the_parameter(string path, string field, string code)
@@ -337,11 +352,16 @@ public abstract class ShopBehaviour<TApp> : IDisposable
     private async Task<Reply> Get(string path) =>
         await Reply.From(await _http.GetAsync(path));
 
-    private sealed record Reply(HttpStatusCode Status, JsonElement Body)
+    // A success is the result itself (204: no body); a refusal is the envelope (ADR-041).
+    private sealed record Reply(HttpStatusCode Status, JsonElement Body, bool IsEmpty)
     {
+        public bool Succeeded => (int)Status is >= 200 and < 300;
+
         public bool Success => Body.GetProperty("success").GetBoolean();
 
-        public JsonElement Result => Body.GetProperty("result");
+        public JsonElement Result => Succeeded
+            ? Body
+            : throw new InvalidOperationException($"The shop refused with {(int)Status}: {Body}");
 
         public IReadOnlyList<ReplyError> Errors =>
         [
@@ -354,8 +374,8 @@ public abstract class ShopBehaviour<TApp> : IDisposable
         public static async Task<Reply> From(HttpResponseMessage response)
         {
             var text = await response.Content.ReadAsStringAsync();
-            using var document = JsonDocument.Parse(text.Length == 0 ? "{}" : text);
-            return new Reply(response.StatusCode, document.RootElement.Clone());
+            using var document = JsonDocument.Parse(text.Length == 0 ? "null" : text);
+            return new Reply(response.StatusCode, document.RootElement.Clone(), text.Length == 0);
         }
     }
 

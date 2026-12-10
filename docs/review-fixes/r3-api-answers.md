@@ -240,3 +240,25 @@ public sealed record FindOrdersQuery(string Status, int Page, string? Tag, int S
 | `src/Koto.Api.FastEndpoints` | 536 | 657 (+81 `RequiredWithoutBody.cs`, Н-4; +~30 метаданные ответа и `null`-тело) |
 | `src/Koto.Testing/Architecture/ResultShapes.cs` | — | 70 (новый, риск 2) |
 | `src/Koto.Application/Envelope/Envelope.cs` | 69 | 69 (только комментарии) |
+
+## После слияния раунда 3: `samples/Shop.Behaviour.Tests` и `Shop.WithoutKoto`
+
+На `fix/review-2026-12` после слияния всех четырёх веток 14 сценариев `Shop_built_with_Koto` падали: помощник `Reply`
+читал `result` из конверта и на успешном ответе. Сценарии приведены к ADR-041, обе реализации проверяются одинаково:
+
+- `Reply.Result` — само тело 2xx (на отказе — исключение с телом отказа), `Reply.IsEmpty` — 204 без тела; `Success` и
+  `Errors` читаются только у отказа. Отмена заказа — `204` и пустое тело (было `200` и `result: null`).
+- Новый сценарий `A_success_is_the_result_itself`: тело `GET /orders/{id}` — сам заказ, без `success` и `result`,
+  два одинаковых запроса дают одинаковые байты. `Every_answer_carries_…` переименован в
+  `Every_refusal_carries_the_time_and_the_correlation_id_of_the_request` — время и корреляция теперь только у отказа.
+- `Shop.WithoutKoto` отвечал по-старому (конверт на успехе) — приведён к ADR-041: `Reply.Ok(result)` → `Results.Ok`,
+  `Reply.NoContent()` → 204, `Envelope` только у отказа (сниппеты `plain/envelope`, `plain/endpoint` в README обновлены
+  `sync-snippets.py`).
+- **GET без `page`.** Сценарий ждал `validation.greater-than-or-equal.failed` для `/orders?pageSize=20` («query string GET не
+  проверяется привязкой»). После Н-4 Koto отвечает `general.value.is-required`, `field: page`: `FindOrdersQuery(…, int Page,
+  int PageSize)` требует значение типом. Решено по ADR-038/ADR-041 (тип — правило присутствия, одна форма для тела и query):
+  верен ответ Koto. `Shop.WithoutKoto` приведён к нему (`int? page` без значения → `ValueIsRequiredException` с полем,
+  вместо подстановки 0), добавлен случай `/orders?page=1` → `pageSize` is-required. Правила диапазона остаются валидатору.
+- Карта домена `samples/Shop/docs/domain-map.md`, перегенерированная тестом, сверена с кодом (`CountTheOpenOrder`,
+  `FreeTheOrderSlot`, `AnnounceTheCancellation`, `Customer.TakeOrder`/`ReleaseOrder`, `CustomerHasTooManyOpenOrders`) и
+  закоммичена.

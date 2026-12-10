@@ -54,7 +54,9 @@ Operations:
 
 - `CustomerRegisteredDomainEvent(CustomerId CustomerId, Email Email)`
 - `OrderCancelledDomainEvent(OrderId OrderId, string Reason)`
+  - handled by `AnnounceTheCancellation`, `FreeTheOrderSlot`
 - `OrderPlacedDomainEvent(OrderId OrderId, CustomerId CustomerId)`
+  - handled by `CountTheOpenOrder`
 
 ## Errors
 
@@ -81,18 +83,28 @@ Operations:
 
 Calls `Order.Cancel`. Raises `OrderCancelledDomainEvent`.
 
+In the same transaction:
+
+- `OrderCancelledDomainEvent` → `AnnounceTheCancellation`: publishes `OrderCancelledIntegrationEvent`
+- `OrderCancelledDomainEvent` → `FreeTheOrderSlot`: changes `Customer` (`Customer.ReleaseOrder`)
+
 | Answer | HTTP | Field | Error | From |
 |---|---|---|---|---|
 | `general.value.is-required` | 400 | `orderId`, `reason` | `ValueIsRequired` | binding |
 | `shop.order.not-found` | 404 |  | `OrderNotFound` | handler |
 | `shop.order.already-cancelled` | 409 |  | `OrderAlreadyCancelled` | `Order.Cancel` |
 | `shop.order.cancellation-window-closed` | 422 |  | `CancellationWindowClosed` | `Order.Cancel` |
+| `shop.customer.not-found` | 404 |  | `CustomerNotFound` | `FreeTheOrderSlot` |
 
 ### PlaceOrderCommand
 
 `PlaceOrderCommand(Guid CustomerId, IReadOnlyList<PlaceOrderLine> Lines)` → `Guid`
 
 Calls `OrderLine.Create`, `Order.Place`. Raises `OrderPlacedDomainEvent`.
+
+In the same transaction:
+
+- `OrderPlacedDomainEvent` → `CountTheOpenOrder`: changes `Customer` (`Customer.TakeOrder`)
 
 | Answer | HTTP | Field | Error | From |
 |---|---|---|---|---|
@@ -102,6 +114,7 @@ Calls `OrderLine.Create`, `Order.Place`. Raises `OrderPlacedDomainEvent`.
 | `shop.order-line.quantity-not-positive` | 400 | `lines` | `QuantityMustBePositive` | `OrderLine.Create` |
 | `shop.order.no-lines` | 422 |  | `OrderHasNoLines` | `Order.Place` |
 | `shop.order.too-many-lines` | 422 |  | `OrderHasTooManyLines` | `Order.Place` |
+| `shop.customer.too-many-open-orders` | 422 |  | `CustomerHasTooManyOpenOrders` | `Customer.TakeOrder` |
 
 ### RegisterCustomerCommand
 
