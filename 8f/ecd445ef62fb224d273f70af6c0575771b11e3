@@ -1,0 +1,23 @@
+adr/ADR-029-aggregate-consistency-under-load.md
+  s_8da02e34026409::t_8d13c2ce8d8c0d 7-8
+docs/review-fixes/r2-tx-retry.md
+  s_8da02e34026409::t_6bdd3c093d0350 1-102
+adr/ADR-035-command-transaction-and-repeat-in-scope.md
+  s_8da02e34026409::t_5ac7ba55341a0e 1-147
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8fecd445ef62fb224d273f70af6c0575771b11e3",
+  "prompts": {},
+  "sessions": {
+    "s_8da02e34026409": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "430b6f61-b231-4306-a537-3240fbc8539c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
