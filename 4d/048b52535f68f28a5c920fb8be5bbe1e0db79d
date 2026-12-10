@@ -1,0 +1,30 @@
+src/Koto.Messaging.Wolverine.Postgres/README.md
+  s_dd2d37b840faad::t_0c0548b907174e 7,23,34,37,42-43,55,57-65,69-74
+adr/ADR-037-consumer-completion-in-the-work-transaction.md
+  s_dd2d37b840faad::t_e000ed1133836e 1-166
+  s_dd2d37b840faad::t_c0cda5f8cc1599 167-169
+src/Koto.Messaging.Wolverine/README.md
+  s_dd2d37b840faad::t_0c0548b907174e 95,130-145,149-158,160-163,169-172,202-206
+tests/Koto.Messaging.Wolverine.Tests/KafkaWireTests.cs
+  s_dd2d37b840faad::t_7ff7c515cb69eb 143-144
+src/Koto.Messaging.Wolverine/KotoWolverineOptions.cs
+  s_dd2d37b840faad::t_5c283143275237 20-22,27-28
+docs/review-fixes/r2-consumers.md
+  s_dd2d37b840faad::t_3e87339c6f48d7 1-136
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4d048b52535f68f28a5c920fb8be5bbe1e0db79d",
+  "prompts": {},
+  "sessions": {
+    "s_dd2d37b840faad": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "005cec69-8528-44d2-aa3b-ebf1aba6c3ae",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
