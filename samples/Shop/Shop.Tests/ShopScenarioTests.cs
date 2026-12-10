@@ -1,3 +1,4 @@
+using AwesomeAssertions;
 using Koto.Application;
 using Koto.Testing.Fakes;
 using Koto.Testing.Scenarios;
@@ -19,6 +20,7 @@ public class ShopScenarioTests
     private static readonly DateTimeOffset Noon = new(2026, 11, 29, 12, 0, 0, TimeSpan.Zero);
 
     private readonly Clock _clock = new(Noon);
+    private readonly FakeIntegrationEventPublisher _published = new();
     private readonly Scenario _shop;
 
     public ShopScenarioTests()
@@ -31,6 +33,7 @@ public class ShopScenarioTests
             .AddKotoInMemoryPersistence()
             .AddScoped<ICustomerRepository, Customers>()
             .AddScoped<IOrderRepository, Orders>()
+            .AddSingleton<IIntegrationEventPublisher>(_published)
             .AddSingleton<TimeProvider>(_clock);
         _shop = new Scenario(services.BuildServiceProvider());
     }
@@ -73,6 +76,22 @@ public class ShopScenarioTests
     {
         await _shop.Fails(new RegisterCustomerCommand("ann.example.com"), "shop.email.malformed");
         await _shop.Succeeds(new RegisterCustomerCommand("ann@example.com"));
+    }
+
+    [Fact]
+    public async Task A_customer_has_a_limited_number_of_open_orders_and_a_cancellation_frees_one()
+    {
+        // The order and its customer change in one transaction: a domain event handler counts the order (ADR-040).
+        var ann = await _shop.Succeeds(new RegisterCustomerCommand("ann@example.com"));
+        var orders = new List<Guid>();
+        for (var i = 0; i < Customer.MaxOpenOrders; i++)
+            orders.Add(await _shop.Succeeds(new PlaceOrderCommand(ann, [new("Green tea", 1)])));
+
+        await _shop.Fails<CustomerHasTooManyOpenOrders>(new PlaceOrderCommand(ann, [new("Black tea", 1)]));
+
+        await _shop.Succeeds(new CancelOrderCommand(orders[0], "Changed my mind"));
+        _published.GetPublishedEvent<OrderCancelledIntegrationEvent>().OrderId.Should().Be(orders[0]);
+        await _shop.Succeeds(new PlaceOrderCommand(ann, [new("Black tea", 1)]));
     }
 
     private sealed class Orders(InMemoryUnitOfWork unitOfWork) : InMemoryRepository<Order, OrderId>(unitOfWork), IOrderRepository;
