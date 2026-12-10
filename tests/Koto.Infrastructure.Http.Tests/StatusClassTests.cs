@@ -16,7 +16,7 @@ public sealed class StatusClassTests
         { new HttpErrors.RateLimited(5), 429 },
         { new HttpErrors.ResourceNotFound(), 404 },
         { new HttpErrors.ResourceConflict(), 409 },
-        { new HttpErrors.RequestInvalid("bad"), 400 },
+        { new HttpErrors.UpstreamFailed(400), 502 },
     };
 
     [Theory]

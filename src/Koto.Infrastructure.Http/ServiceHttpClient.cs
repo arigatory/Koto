@@ -99,7 +99,11 @@ public abstract class ServiceHttpClient
 
     /// <summary>
     /// Maps a non-success HTTP response without a Koto envelope to an <see cref="Error"/>
-    /// (see <see cref="HttpErrors"/>). Override to add service-specific mapping.
+    /// (see <see cref="HttpErrors"/>). The body is not copied into the error: it is the other service's internals (an
+    /// HTML page, a stack trace) and would reach this service's clients. A 400/422 without an envelope means this
+    /// service sent a request the other one refused, which is not its client's fault: it is
+    /// <see cref="HttpErrors.UpstreamFailed"/> (502), not a 400. Override to read a remote format you know and map
+    /// it to errors of your own catalog.
     /// </summary>
     protected virtual Error MapErrorResponse(HttpResponseMessage response, string? body)
     {
@@ -108,8 +112,6 @@ public abstract class ServiceHttpClient
         {
             HttpStatusCode.NotFound => new HttpErrors.ResourceNotFound(),
             HttpStatusCode.Conflict => new HttpErrors.ResourceConflict(),
-            HttpStatusCode.BadRequest or HttpStatusCode.UnprocessableEntity =>
-                new HttpErrors.RequestInvalid(string.IsNullOrWhiteSpace(body) ? "The remote service rejected the request." : body),
             HttpStatusCode.TooManyRequests => new HttpErrors.RateLimited(RetryAfterSeconds(response)),
             HttpStatusCode.ServiceUnavailable => new HttpErrors.UpstreamUnavailable((int)response.StatusCode),
             HttpStatusCode.RequestTimeout or HttpStatusCode.GatewayTimeout => new HttpErrors.UpstreamTimeout((int)response.StatusCode),

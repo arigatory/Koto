@@ -4,8 +4,9 @@ namespace Koto.Messaging.Wolverine.Consuming;
 
 /// <summary>
 /// Log lines of the consumer base classes. Each message is <c>Debug</c>; what someone should notice is louder:
-/// a skipped duplicate and a copy in progress are <c>Information</c>, a failed attempt is <c>Warning</c> (Wolverine
-/// retries it and logs the move to the dead letter queue itself). The correlation id comes from the logging setup.
+/// a skipped duplicate is <c>Information</c>, trouble with the deduplication state is <c>Warning</c> or <c>Error</c>.
+/// A failed attempt of the consumer itself is logged once, by Wolverine, which retries it and moves it to the dead
+/// letter queue. The correlation id comes from the logging setup.
 /// </summary>
 internal static partial class ConsumerLog
 {
@@ -20,15 +21,29 @@ internal static partial class ConsumerLog
     public static partial void Duplicate(ILogger logger, string eventType, Guid eventId, string consumer);
 
     [LoggerMessage(EventId = 2004, Level = LogLevel.Information,
-        Message = "{EventType} {EventId} is being processed by another copy of {Consumer}; this copy will be retried")]
+        Message = "{EventType} {EventId} is still being processed by another copy of {Consumer}; this copy will be retried")]
     public static partial void InProgress(ILogger logger, string eventType, Guid eventId, string consumer);
 
-    [LoggerMessage(EventId = 2005, Level = LogLevel.Warning, Message = "{Consumer} failed on {EventType} {EventId}")]
-    public static partial void Failed(ILogger logger, Exception exception, string eventType, Guid eventId, string consumer);
+    [LoggerMessage(EventId = 2006, Level = LogLevel.Debug,
+        Message = "{EventType} {EventId} is being processed by another copy of {Consumer}; waiting for its outcome")]
+    public static partial void Waiting(ILogger logger, string eventType, Guid eventId, string consumer);
+
+    [LoggerMessage(EventId = 2007, Level = LogLevel.Warning,
+        Message = "{Consumer} processed {EventType} {EventId}, but marking it processed failed (attempt {Attempt}); trying again")]
+    public static partial void CompletionRetried(ILogger logger, Exception exception, string eventType, Guid eventId, string consumer, int attempt);
+
+    [LoggerMessage(EventId = 2008, Level = LogLevel.Error,
+        Message = "{Consumer} processed {EventType} {EventId}, but could not mark it processed; a copy that arrives after its claim expires will be processed again")]
+    public static partial void CompletionFailed(ILogger logger, Exception exception, string eventType, Guid eventId, string consumer);
+
+    [LoggerMessage(EventId = 2009, Level = LogLevel.Warning,
+        Message = "{Consumer} failed on {EventType} {EventId} and could not release its claim; other copies wait until it expires")]
+    public static partial void ReleaseFailed(ILogger logger, Exception exception, string eventType, Guid eventId, string consumer);
+
+    [LoggerMessage(EventId = 2010, Level = LogLevel.Warning,
+        Message = "{Consumer} could not renew its claim on {EventType} {EventId}; another copy may take the event over when the claim expires")]
+    public static partial void RenewalFailed(ILogger logger, Exception exception, string eventType, Guid eventId, string consumer);
 
     [LoggerMessage(EventId = 2011, Level = LogLevel.Debug, Message = "Handling command {CommandType}")]
     public static partial void HandlingCommand(ILogger logger, string commandType);
-
-    [LoggerMessage(EventId = 2012, Level = LogLevel.Warning, Message = "Failed to handle command {CommandType}")]
-    public static partial void CommandFailed(ILogger logger, Exception exception, string commandType);
 }

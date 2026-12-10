@@ -16,10 +16,6 @@ public static class HttpErrors
     /// <summary>The remote service reported a conflict (409).</summary>
     public sealed record ResourceConflict() : Error("general.resource.conflict", "A conflict occurred.");
 
-    /// <summary>The remote service rejected the request (400/422); the message is the response body when present.</summary>
-    /// <param name="Message">The remote message.</param>
-    public sealed record RequestInvalid(string Message) : Error("general.request.invalid", Message);
-
     /// <summary>The remote service reported success but sent no result where one was expected.</summary>
     public sealed record ResponseEmpty() : Error("general.response.empty", "The remote service returned an empty result.");
 
@@ -36,7 +32,10 @@ public static class HttpErrors
     public sealed record UpstreamTimeout(int? StatusCode)
         : Error("general.remote.upstream-timeout", "The remote service did not answer in time.");
 
-    /// <summary>The remote service failed: a 5xx other than 503/504, or a status the client does not expect (401, 403, 3xx, …).</summary>
+    /// <summary>
+    /// The remote service failed or refused the call: a 5xx other than 503/504, a 400/422 without a Koto envelope, or a
+    /// status the client does not expect (401, 403, 3xx, …). The response body stays out of the message.
+    /// </summary>
     /// <param name="StatusCode">The HTTP status code.</param>
     public sealed record UpstreamFailed(int StatusCode)
         : Error("general.remote.upstream-failed", $"The remote service responded with HTTP {StatusCode}.");

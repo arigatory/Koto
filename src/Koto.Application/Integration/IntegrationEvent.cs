@@ -7,7 +7,14 @@ namespace Koto.Application;
 /// derives a deterministic one from its cause); both are <c>init</c>-settable so deserialization on the
 /// consumer side preserves the producer's identity (idempotency depends on this).
 /// </summary>
-/// <remarks>Equality compares the data, <see cref="OccurredAt"/> and <see cref="CorrelationId"/>, not <see cref="EventId"/>.</remarks>
+/// <remarks>
+/// <para>Equality compares the data and <see cref="OccurredAt"/>, not <see cref="EventId"/>.</para>
+/// <para>
+/// The correlation id is not part of the contract: it is transport metadata and travels beside the body (the Kafka
+/// header <c>correlation-id</c>, taken from <c>CorrelationContext</c> when the event is sent), so a consumer on any
+/// stack finds it in one place and the body never carries a <c>null</c> for it.
+/// </para>
+/// </remarks>
 public abstract record IntegrationEvent : IIntegrationEvent
 {
     private object? _eventId;
@@ -28,19 +35,15 @@ public abstract record IntegrationEvent : IIntegrationEvent
     /// <inheritdoc/>
     public required DateTimeOffset OccurredAt { get; init; }
 
-    /// <inheritdoc/>
-    public string? CorrelationId { get; init; }
-
     /// <summary>Events are equal when they are of the same type and carry the same data; <see cref="EventId"/> is not compared.</summary>
     public virtual bool Equals(IntegrationEvent? other) =>
         ReferenceEquals(this, other)
         || (other is not null
             && EqualityContract == other.EqualityContract
-            && OccurredAt == other.OccurredAt
-            && string.Equals(CorrelationId, other.CorrelationId, StringComparison.Ordinal));
+            && OccurredAt == other.OccurredAt);
 
     /// <inheritdoc/>
-    public override int GetHashCode() => HashCode.Combine(EqualityContract, OccurredAt, CorrelationId);
+    public override int GetHashCode() => HashCode.Combine(EqualityContract, OccurredAt);
 
     /// <inheritdoc/>
     string? IIntegrationEvent.PartitionKey => PartitionKey;

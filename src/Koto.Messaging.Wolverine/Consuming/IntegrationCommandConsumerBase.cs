@@ -2,13 +2,13 @@ using Koto.Application;
 using Koto.Messaging.Wolverine.Middleware;
 using Microsoft.Extensions.Logging;
 using Wolverine;
-using Envelope = Wolverine.Envelope;
 
 namespace Koto.Messaging.Wolverine.Consuming;
 
 /// <summary>
-/// Base class for integration command consumers: correlation from the incoming envelope and logging.
-/// An exception from <see cref="ExecuteAsync"/> goes to Wolverine's retry policy and the dead letter queue.
+/// Base class for integration command consumers: correlation from the incoming message and logging.
+/// An exception from <see cref="ExecuteAsync"/> goes to Wolverine's retry policy and the dead letter queue; Wolverine
+/// logs it.
 /// </summary>
 /// <typeparam name="TCommand">The integration command type to handle.</typeparam>
 public abstract class IntegrationCommandConsumerBase<TCommand>
@@ -22,25 +22,14 @@ public abstract class IntegrationCommandConsumerBase<TCommand>
     protected IntegrationCommandConsumerBase(ILogger<IntegrationCommandConsumerBase<TCommand>> logger)
         => _logger = logger;
 
-    /// <summary>
-    /// Wolverine-discovered handler method.
-    /// Delegates to <see cref="ExecuteAsync"/>; unhandled exceptions are re-thrown for DLQ routing.
-    /// </summary>
-    public async Task HandleAsync(TCommand command, Envelope envelope, CancellationToken ct)
+    /// <summary>Wolverine-discovered handler method: delegates to <see cref="ExecuteAsync"/>.</summary>
+    public async Task HandleAsync(TCommand command, IMessageContext context, CancellationToken ct)
     {
-        ArgumentNullException.ThrowIfNull(envelope);
-        WolverineCorrelation.Adopt(envelope.CorrelationId);
+        ArgumentNullException.ThrowIfNull(context);
+        WolverineCorrelation.Adopt(context.Envelope?.CorrelationId);
 
-        try
-        {
-            ConsumerLog.HandlingCommand(_logger, _commandType);
-            await ExecuteAsync(command, ct).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            ConsumerLog.CommandFailed(_logger, ex, _commandType);
-            throw;
-        }
+        ConsumerLog.HandlingCommand(_logger, _commandType);
+        await ExecuteAsync(command, ct).ConfigureAwait(false);
     }
 
     /// <summary>Implement domain-specific handling for <paramref name="command"/>.</summary>

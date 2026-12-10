@@ -17,14 +17,15 @@ public sealed class KotoWolverineOptions
 
     /// <summary>
     /// How long a claim of a message that is neither completed nor released (the process died mid-way) blocks
-    /// other copies. Longer than the slowest consumer, shorter than the retry chain of <c>UseKotoKafka</c>
-    /// (about 100 seconds), so the last retry of a copy can take over. Defaults to 1 minute.
+    /// other copies after its last renewal. A working consumer renews its claim three times per period, so a slow
+    /// consumer keeps it; keep the timeout shorter than the retry chain of <c>UseKotoKafka</c> (about 100 seconds), so
+    /// the last retry of a copy can take over from a dead process. Defaults to 1 minute.
     /// </summary>
     public TimeSpan IdempotencyClaimTimeout { get; set; } = TimeSpan.FromMinutes(1);
 
     /// <summary>
-    /// Outside the <c>Development</c> environment the host refuses to start with the in-memory
-    /// <c>IProcessedMessageStore</c>: its state is per process and lost on restart, so duplicates get through after a
+    /// Outside the <c>Development</c> environment a service whose handlers deduplicate through
+    /// <c>IProcessedMessageStore</c> (consumers) refuses to start with the in-memory store: its state is per process and lost on restart, so duplicates get through after a
     /// restart or a partition rebalance. Set to <c>true</c> to choose it on purpose (a single-instance worker, a test host);
     /// otherwise register a durable store (<c>AddPostgresProcessedMessageStore</c>). Defaults to <c>false</c>.
     /// </summary>

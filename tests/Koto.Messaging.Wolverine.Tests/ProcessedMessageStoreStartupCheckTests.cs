@@ -2,6 +2,8 @@ using AwesomeAssertions;
 using Koto.Messaging.Wolverine.Consuming;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Wolverine;
 
 namespace Koto.Messaging.Wolverine.Tests;
 
@@ -10,10 +12,15 @@ public sealed class ProcessedMessageStoreStartupCheckTests
 {
     private sealed class DurableStore : IProcessedMessageStore
     {
-        public Task<MessageClaim> TryClaimAsync(string consumer, Guid messageId, CancellationToken ct = default) =>
+        public TimeSpan ClaimTimeout => TimeSpan.FromMinutes(1);
+        public Task<MessageClaim> TryClaimAsync(string consumer, Guid messageId, Guid holder, CancellationToken ct = default) =>
             Task.FromResult(MessageClaim.Claimed);
-        public Task CompleteAsync(string consumer, Guid messageId, CancellationToken ct = default) => Task.CompletedTask;
-        public Task ReleaseAsync(string consumer, Guid messageId, CancellationToken ct = default) => Task.CompletedTask;
+        public Task RenewAsync(string consumer, Guid messageId, Guid holder, CancellationToken ct = default) => Task.CompletedTask;
+        public System.Data.Common.DbTransaction? TransactionOf(IMessageContext context) => null;
+        public Task<bool> TryCompleteInTransactionAsync(string consumer, Guid messageId, Guid holder,
+            System.Data.Common.DbTransaction transaction, CancellationToken ct = default) => Task.FromResult(false);
+        public Task CompleteAsync(string consumer, Guid messageId, Guid holder, CancellationToken ct = default) => Task.CompletedTask;
+        public Task ReleaseAsync(string consumer, Guid messageId, Guid holder, CancellationToken ct = default) => Task.CompletedTask;
     }
 
     private static async Task<Exception?> Start(string environment, Action<IServiceCollection> configure)
@@ -33,32 +40,67 @@ public sealed class ProcessedMessageStoreStartupCheckTests
         }
     }
 
-    [Fact]
-    public async Task The_in_memory_store_outside_development_stops_the_host()
+    public sealed record StockReserved : Koto.Application.IntegrationEvent;
+
+    public sealed class StockReservedConsumer(IProcessedMessageStore store, ILogger<IntegrationEventConsumerBase<StockReserved>> log)
+        : IntegrationEventConsumerBase<StockReserved>(store, log)
     {
-        var error = await Start(Environments.Production, s => s.AddKotoWolverine());
+        protected override Task ConsumeAsync(StockReserved @event, CancellationToken ct) => Task.CompletedTask;
+    }
+
+    public sealed record PingSent(string Text);
+
+    public static class PingSentHandler
+    {
+        public static void Handle(PingSent message) { }
+    }
+
+    // A Wolverine host whose handlers are exactly the given types.
+    private static Task<Exception?> StartWolverine(string environment, Type handler, Action<IServiceCollection> configure) =>
+        Start(environment, services =>
+        {
+            services.AddWolverine(opts =>
+            {
+                opts.Discovery.DisableConventionalDiscovery().IncludeType(handler);
+            });
+            configure(services);
+        });
+
+    [Fact]
+    public async Task The_in_memory_store_outside_development_stops_a_host_with_consumers()
+    {
+        var error = await StartWolverine(Environments.Production, typeof(StockReservedConsumer), s => s.AddKotoWolverine());
 
         error.Should().BeOfType<InvalidOperationException>()
-            .Which.Message.Should().Contain("AddPostgresProcessedMessageStore").And.Contain("Production");
+            .Which.Message.Should().Contain("StockReservedConsumer").And.Contain("AddPostgresProcessedMessageStore")
+            .And.Contain("Production");
+    }
+
+    // rereview-runtime N9: a publisher without a single consumer had to create the table or set the flag.
+    [Fact]
+    public async Task A_service_without_consumers_needs_no_durable_store()
+    {
+        (await StartWolverine(Environments.Production, typeof(PingSentHandler), s => s.AddKotoWolverine())).Should().BeNull();
     }
 
     [Fact]
     public async Task The_in_memory_store_is_fine_in_development()
     {
-        (await Start(Environments.Development, s => s.AddKotoWolverine())).Should().BeNull();
+        (await StartWolverine(Environments.Development, typeof(StockReservedConsumer), s => s.AddKotoWolverine()))
+            .Should().BeNull();
     }
 
     [Fact]
     public async Task The_in_memory_store_outside_development_is_an_explicit_choice()
     {
-        (await Start(Environments.Production, s => s.AddKotoWolverine(o => o.AllowInMemoryProcessedMessageStore = true)))
-            .Should().BeNull();
+        (await StartWolverine(Environments.Production, typeof(StockReservedConsumer),
+            s => s.AddKotoWolverine(o => o.AllowInMemoryProcessedMessageStore = true))).Should().BeNull();
     }
 
     [Fact]
     public async Task A_durable_store_passes()
     {
-        (await Start(Environments.Production, s =>
+        (await StartWolverine(Environments.Production, typeof(StockReservedConsumer), s =>
         {
             s.AddKotoWolverine();
             s.AddSingleton<IProcessedMessageStore, DurableStore>();

@@ -119,14 +119,16 @@ value is expected is `HttpErrors.ResponseEmpty`.
 |---|---|---|
 | 404 | `HttpErrors.ResourceNotFound` — `general.resource.not-found` | 404 |
 | 409 | `HttpErrors.ResourceConflict` — `general.resource.conflict` | 409 |
-| 400 / 422 | `HttpErrors.RequestInvalid` — `general.request.invalid` (message = response body) | 400 |
 | 429 | `HttpErrors.RateLimited` — `general.remote.rate-limited` (`details.retryAfterSeconds`) | 429 |
 | 503, connection refused, open circuit | `HttpErrors.UpstreamUnavailable` — `general.remote.upstream-unavailable` (`details.statusCode`, null without a response) | 503 |
 | 408, 504, resilience timeout | `HttpErrors.UpstreamTimeout` — `general.remote.upstream-timeout` | 504 |
-| other 5xx, any other status | `HttpErrors.UpstreamFailed` — `general.remote.upstream-failed` (`details.statusCode`) | 502 |
+| 400 / 422, other 5xx, any other status | `HttpErrors.UpstreamFailed` — `general.remote.upstream-failed` (`details.statusCode`) | 502 |
 
 The status column is `KotoApiOptions.StatusCodeFor` in Koto.Api.AspNetCore: a failing dependency shows up
-as 5xx in your metrics, not as clients' bad requests. Override `MapErrorResponse` to add service-specific errors.
+as 5xx in your metrics, not as clients' bad requests. A 400/422 without an envelope is a request *this* service
+built and the other one refused, so it is a 502 too, and its body (an HTML page, a stack trace) never becomes the
+message your clients read. Override `MapErrorResponse(response, body)` to read a remote format you know and map it
+to errors of your own catalog.
 
 ## Service-to-service auth
 

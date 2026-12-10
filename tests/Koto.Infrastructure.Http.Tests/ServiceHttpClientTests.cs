@@ -194,6 +194,24 @@ public sealed class ServiceHttpClientTests
         error.Details["remoteCode"].Should().Be("Weird Code");
     }
 
+    // rereview-runtime N11: the whole body of a foreign 400 (HTML, a stack trace) became the message our client saw,
+    // and general.request.invalid answered our client with 400, as if the client had sent a bad request.
+    [Theory]
+    [InlineData(HttpStatusCode.BadRequest)]
+    [InlineData(HttpStatusCode.UnprocessableEntity)]
+    public async Task A_rejection_without_an_envelope_is_a_failed_dependency_that_keeps_the_body_inside(HttpStatusCode status)
+    {
+        var client = new WeatherClient(DummyClient());
+        const string body = "<html><body><pre>System.ArgumentException: city at Weather.Internal.Parse(String) line 42</pre></body></html>";
+
+        var result = await client.ReadAsync(new HttpResponseMessage(status) { Content = new StringContent(body) });
+
+        var error = result.FirstError.Should().BeOfType<HttpErrors.UpstreamFailed>().Subject;
+        error.StatusCode.Should().Be((int)status);
+        error.Message.Should().NotContain("System.ArgumentException").And.NotContain("<html>");
+        new Koto.Api.AspNetCore.KotoApiOptions().StatusCodeFor(error).Should().Be(502);
+    }
+
     [Fact]
     public async Task Non_envelope_404_maps_to_resource_not_found()
     {
