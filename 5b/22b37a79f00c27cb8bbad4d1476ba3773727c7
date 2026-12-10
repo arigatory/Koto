@@ -1,0 +1,26 @@
+adr/ADR-036-domain-event-road.md
+  s_5ce98adb72880d::t_de02cb31e8aebf 1-179
+src/Koto.Messaging.Wolverine.Postgres/README.md
+  s_5ce98adb72880d::t_993628a37ba241 101-102
+src/Koto.Messaging.Wolverine/README.md
+  s_5ce98adb72880d::t_06bd5e62f45171 12-13,89-130
+  s_5ce98adb72880d::t_aaca51853e9179 131
+docs/review-fixes/r2-event-road.md
+  s_5ce98adb72880d::t_1b2b7df9428a24 1-134
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5b22b37a79f00c27cb8bbad4d1476ba3773727c7",
+  "prompts": {},
+  "sessions": {
+    "s_5ce98adb72880d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a3b8022f-d894-4311-a1b3-c8ecb1abe17a",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
