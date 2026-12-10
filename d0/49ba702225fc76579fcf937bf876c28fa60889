@@ -1,0 +1,76 @@
+docs/principles/ddd.md
+  s_0ac29d50e5666b::t_b923dd9b144eaf 62-64,102,184-188
+skills/koto/SKILL.md
+  s_0ac29d50e5666b::t_2360c3627be238 120
+  s_0ac29d50e5666b::t_5215f1d02760fc 23,26-28,34-36,38,77,79,83-104,108-119,121-125
+src/Koto.Infrastructure.EFCore/README.md
+  s_0ac29d50e5666b::t_979a150092bd02 179-182
+docs/migrations/0.4-to-0.5.md
+  s_0ac29d50e5666b::t_5165a7e6cd7830 355-356,395-441,477,482-488,492,496-498,503-515,541-551,566,568-577,580-587,590-601,613,631-633,637-642,668,724-726,729-731,733-737
+  s_0ac29d50e5666b::t_5d556e98c5fa9e 1496,1498-1499,1501-1502,1506-1507,1513-1514,1519-1521
+  s_0ac29d50e5666b::t_8642c337750f57 700-702
+  s_0ac29d50e5666b::t_5e410b42ae8e39 42-43,50-52,55-57,64-66,68-75,175-189,206-224,228-229,237,251-263,322-339
+  s_0ac29d50e5666b::t_24b759d93989dd 1423-1426,1462-1467,1510-1511
+src/Koto.Messaging.Wolverine/Consuming/ProcessedMessageStoreStartupCheck.cs
+  s_0ac29d50e5666b::t_6af42a706de199 56,59-60,62-65
+skills/koto/references/error-model.md
+  s_0ac29d50e5666b::t_713b4441248889 29-32,34,36-38,42,52-55,59,61-62,64-67,81-83,85,101,105-106,112-113,116,120,124-136
+  s_0ac29d50e5666b::t_2360c3627be238 63
+src/Directory.Build.props
+  s_0ac29d50e5666b::t_be450d5ea71f8e 15
+src/Koto.Validation/README.md
+  s_0ac29d50e5666b::t_979a150092bd02 120-123
+src/Koto.Infrastructure.Http/README.md
+  s_0ac29d50e5666b::t_979a150092bd02 97-100,150-152
+tests/Koto.Messaging.Wolverine.Tests/ProcessedMessageStoreStartupCheckTests.cs
+  s_0ac29d50e5666b::t_3dada4b73dfbc2 55-60
+  s_0ac29d50e5666b::t_2e34235d64b8db 51-54,61-66,95-104
+  s_0ac29d50e5666b::t_5b0c1d75e08189 105
+src/Koto.Api.FastEndpoints/README.md
+  s_0ac29d50e5666b::t_979a150092bd02 207,209-211
+docs/review-fixes/docs-integrator-r2.md
+  s_0ac29d50e5666b::t_b6dc6544617c10 1-65
+src/Koto.Api.AspNetCore/README.md
+  s_0ac29d50e5666b::t_979a150092bd02 155-159
+docs/principles/architecture.md
+  s_0ac29d50e5666b::t_b923dd9b144eaf 132-133,139
+src/Koto.Testing/README.md
+  s_0ac29d50e5666b::t_979a150092bd02 237-241,243-244
+  s_0ac29d50e5666b::t_76e8f8ffd3cf2b 20,127-129
+adr/ADR-030-outbox-and-event-sourcing-guarantees.md
+  s_0ac29d50e5666b::t_1bcaa01a5dc587 10-11,130,239-254
+skills/koto/references/dotnet-service.md
+  s_0ac29d50e5666b::t_15f944e9d75685 3,16,21,31,34,39,44,47,65,112,114,116,119,121-122,126,151,153,168,193,233,237-240
+  s_0ac29d50e5666b::t_329528f2fc5503 246-256,258,274,278,280-281,283-284,287,294,304-307,309
+PLAN.md
+  s_0ac29d50e5666b::t_edbcabf1b26ef3 54
+  s_0ac29d50e5666b::t_be450d5ea71f8e 11,14-15,19-20,32-33,51-53,55-80
+skills/koto/references/domain-as-spec.md
+  s_0ac29d50e5666b::t_2deebebcaac027 205-211,213,216-221,223,226-230,233-234,246-248
+  s_0ac29d50e5666b::t_b789c356dc8908 222
+  s_0ac29d50e5666b::t_a99fc39e971990 3-5,18-20,81-83,107-110,136-138,140-142,149,153,155-156,160-161,165-167,170-173,175-177,180-187
+adr/ADR-029-aggregate-consistency-under-load.md
+  s_0ac29d50e5666b::t_1bcaa01a5dc587 3,7-8,71-72,95-96
+  s_0ac29d50e5666b::t_69b913dc1669cb 97
+CLAUDE.md
+  s_0ac29d50e5666b::t_31d94277f53a7f 11-15,55-58,64,68,70-72,98-100,113-117
+docs/principles/errors-and-results.md
+  s_0ac29d50e5666b::t_574547d2b3c526 138
+  s_0ac29d50e5666b::t_b923dd9b144eaf 108-109,137
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d049ba702225fc76579fcf937bf876c28fa60889",
+  "prompts": {},
+  "sessions": {
+    "s_0ac29d50e5666b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ef2c42f3-69fa-4b51-8c61-985471d0ea28",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
