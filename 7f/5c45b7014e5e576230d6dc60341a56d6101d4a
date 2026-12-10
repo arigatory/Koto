@@ -1,0 +1,19 @@
+tests/Koto.Messaging.Wolverine.Postgres.Tests/ParallelCopiesTests.cs
+  s_46a87581d06ae5::t_3360ea2b53102c 53-56
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "7f5c45b7014e5e576230d6dc60341a56d6101d4a",
+  "prompts": {},
+  "sessions": {
+    "s_46a87581d06ae5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3c657f20-bdf6-4c70-af6b-2a89ab58b204",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
