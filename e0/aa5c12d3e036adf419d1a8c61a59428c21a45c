@@ -1,0 +1,42 @@
+src/Koto.Api.AspNetCore/README.md
+  s_d95e66b789abc2::t_6de58635bdaa3d 95-115,126,152-159
+  s_d95e66b789abc2::t_f473285ad09c38 160
+src/Koto.Api.AspNetCore/KotoExceptionResponse.cs
+  s_d95e66b789abc2::t_ec9308aae22f67 21-23,51,53,55,106,111
+src/Koto.Api.AspNetCore/KotoJson.cs
+  s_d95e66b789abc2::t_4e272153564eb5 11-17,21-23,25-28,32-33,43,47,51-53,56,58,61-62,65,67-136,139-141,182-183
+  s_d95e66b789abc2::t_4bf499e2c7d376 145-149,151,154-158,162-178
+tests/Koto.Api.FastEndpoints.Tests/StrictBindingEndpointTests.cs
+  s_d95e66b789abc2::t_020cb2be9f01d6 43-90,100,115,119-125,203-273,280-291
+src/Koto.Api.FastEndpoints/KotoFastEndpointsConfig.cs
+  s_d95e66b789abc2::t_53d5dab9bf2b55 22,33,38,50,76-77,90-95,101-129,131-134,144-152,154-157,159-160,163,166-171,178-179,181,184-185,187-194,197-198
+  s_d95e66b789abc2::t_4d8062e35625af 237-238
+  s_d95e66b789abc2::t_2fad7543689e14 11,172-177,182
+src/Koto.Api.AspNetCore/KotoModelState.cs
+  s_d95e66b789abc2::t_ec9308aae22f67 14-16,37,39-40,44,50
+  s_d95e66b789abc2::t_b7b58d8a68e320 45
+src/Koto.Api.FastEndpoints/README.md
+  s_d95e66b789abc2::t_68ea8522d1fd5f 105-106,134-137,144-149,155-158,162-166,180-189,207-215
+  s_d95e66b789abc2::t_44466a1398d9c0 216
+tests/Koto.Api.AspNetCore.Tests/StrictBindingTests.cs
+  s_d95e66b789abc2::t_b7b58d8a68e320 245,250,260
+  s_d95e66b789abc2::t_2c31640ef2499a 217-235
+  s_d95e66b789abc2::t_9653b5f9933d88 20-34,41-49,78-80,121-169,175-194,197-198
+  s_d95e66b789abc2::t_7bf99c032b3734 216
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e0aa5c12d3e036adf419d1a8c61a59428c21a45c",
+  "prompts": {},
+  "sessions": {
+    "s_d95e66b789abc2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2280339d-f4c4-4a91-bc92-3f271f6e64ed",
+        "model": "unknown"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
