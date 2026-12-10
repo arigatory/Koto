@@ -1,0 +1,38 @@
+src/Koto.Infrastructure.EFCore/Consistency/DomainEventsCommitGuard.cs
+  s_8da02e34026409::t_1bcd2069b74106 1-40
+src/Koto.Infrastructure.EFCore/KotoDbContext.cs
+  s_8da02e34026409::t_1bcd2069b74106 20-21,28-31,95-96,107,115-123,127-146
+  s_8da02e34026409::t_4aedc65329dd85 124-126
+  s_8da02e34026409::t_0894fc3f8dcc42 147
+tests/Koto.Infrastructure.EFCore.Tests/Consistency/WolverineHostTests.cs
+  s_8da02e34026409::t_4439d7ae70282a 66-78,110,175-187
+  s_8da02e34026409::t_9c6ced74269d4c 188
+src/Koto.Infrastructure.EFCore/EfCoreUnitOfWork.cs
+  s_8da02e34026409::t_827fca638cfb79 5,33-44,53,67,70,72-75,99,101-110,112-113,138,159-162,172-173,179,181-183,187-195,198
+  s_8da02e34026409::t_e8c5a9e50e1a9b 196-197
+  s_8da02e34026409::t_c9ff4cb8fa00af 7,52,57-58,63,136,163-164
+  s_8da02e34026409::t_15abed5525d480 135,144,146-158
+  s_8da02e34026409::t_4aedc65329dd85 186
+src/Koto.Infrastructure.EFCore/README.md
+  s_8da02e34026409::t_ff90ffebbf893a 51-52,125-133,179
+tests/Koto.Infrastructure.EFCore.Tests/Consistency/CommandRepeatTests.cs
+  s_8da02e34026409::t_fd018cca060fdb 196
+  s_8da02e34026409::t_4eed9cd3226a3e 1-193,195,197,199-392
+  s_8da02e34026409::t_8b83d729c6a2dc 194,198
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "20d581818997a645fe38ae245373d8d91b967f47",
+  "prompts": {},
+  "sessions": {
+    "s_8da02e34026409": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "430b6f61-b231-4306-a537-3240fbc8539c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
