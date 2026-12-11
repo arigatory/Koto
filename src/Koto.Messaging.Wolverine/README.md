@@ -58,6 +58,11 @@ instead of a message sent outside any transaction. When the integration event fo
 from an `IDomainEventHandler<TEvent>`: it runs in the same transaction, so the event leaves with the commit of the
 command that raised the domain event.
 
+Work after the commit that stays in the service (a letter, a cache entry) is an integration event the service consumes
+itself. Its type stays out of the assemblies given to `PublishIntegrationEvents`: it goes to the local queue of its
+consumer and never to Kafka, even with a `Topic` constant. An event with neither a consumer nor a contract route is
+dropped without an error (Wolverine's rule for a message without a route).
+
 ## In-process handlers without Kafka
 
 A worker whose handlers live in the same process calls `UseKotoInProcessMessaging` (next to
@@ -188,9 +193,31 @@ an event published from an HTTP request carries that request's `X-Correlation-ID
 2. scheduled retries after 10 s → 30 s → 60 s (with a durable inbox they survive a restart);
 3. only then the dead letter queue.
 
-A more specific policy of the service (`opts.Policies.OnException<MyException>()...`) takes priority over
-this default. The pattern for a consumer: when something the event depends on is not there yet, throw,
-so that the retry happens; a silent `return` loses the data for good.
+The pattern for a consumer: when something the event depends on is not there yet, throw, so that the retry
+happens; a silent `return` loses the data for good.
+
+A handler that calls an outside system (SMTP, a cache) gives itself a longer tail with Wolverine's rule for one
+handler; it is read before the policy above, the other handlers keep it:
+
+```csharp
+public static class LetterRequestedHandler
+{
+    public static void Configure(HandlerChain chain) =>
+        chain.OnException<SmtpException>()
+            .ScheduleRetry(TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(10), TimeSpan.FromHours(1))
+            .Then.MoveToErrorQueue();
+
+    public static Task Handle(LetterRequested letter, IMailer mailer, CancellationToken ct) => mailer.SendAsync(letter, ct);
+}
+```
+
+A service-wide `opts.Policies.OnException<MyException>()` added after `UseKotoKafka` / `UseKotoInProcessMessaging`
+does not change anything: the policy above matches every exception first.
+
+What ends in the dead letter queue stays in the message store (Postgres) until it is replayed: in code,
+`IMessageStore.DeadLetters` — `QueryAsync(new DeadLetterEnvelopeQuery(TimeRange.AllTime()))`, then
+`ReplayMatchingAsync(query)`; from the command line of the service, `dotnet run -- storage replay` (Program.cs ends
+with `return await app.RunJasperFxCommands(args);`). A replayed message runs the handler again.
 
 ## Upgrading from 0.5.0-preview.9
 

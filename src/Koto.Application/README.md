@@ -192,7 +192,8 @@ Every attempt records how long it held its transaction in `koto.transaction.dura
 `committed` / `rolled-back`); one held longer than `AddTransactionBehavior(slowTransaction: …)` (default 500 ms,
 `Timeout.InfiniteTimeSpan` turns it off) is logged at `Warning`: its connection was taken from the pool all that time,
 usually by a call to another system. Make that call before or after the command, or make the command
-`INonTransactionalCommand`.
+`INonTransactionalCommand`. A short computation without network or side effects between the read and the write
+(a password hash, tens of milliseconds) may stay inside, as long as a rate limiter stands before the command.
 
 ## Domain events
 
@@ -218,7 +219,8 @@ public sealed class CreditTheRecipient(IAccountRepository accounts) : IDomainEve
 - A failed result refuses the whole command: `DomainEventRefusedException` rolls everything back, and
   `TransactionBehavior` answers the command with the handler's errors. An exception rolls back and reaches the caller.
 - A handler does not call other systems and does not send commands (`NestedCommandException`): what must happen after
-  the commit is an integration event. A command never sends a command either; the caller (an endpoint, a job, a
+  the commit is an integration event — also when only this service consumes it (a letter, a cache entry): that is the
+  normal road, and the event is versioned, since it waits in the message store across deployments. A command never sends a command either; the caller (an endpoint, a job, a
   consumer) sends commands one after another, each in its own transaction.
 - `AddKotoApplication` finds handlers in the scanned assemblies and checks their dependencies at start. Mark an event
   nothing reacts to with `[NoHandler]` (Koto.Domain); every other event needs a handler. The mark is inherited: an
