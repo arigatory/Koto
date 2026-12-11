@@ -1,0 +1,21 @@
+src/Koto.EventSourcing.Marten/README.md
+  s_46a87581d06ae5::t_3a17d71723fad0 96-97
+docs/migrations/0.4-to-0.5.md
+  s_46a87581d06ae5::t_3a17d71723fad0 553-554
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "08af3215a3c191ed4959ee9416fb6343e24247a2",
+  "prompts": {},
+  "sessions": {
+    "s_46a87581d06ae5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3c657f20-bdf6-4c70-af6b-2a89ab58b204",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
