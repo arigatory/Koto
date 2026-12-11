@@ -245,6 +245,8 @@ Without the generic host: `services.AddLogging()`, `provider.ValidateKoto()` aft
 | Work on a Wolverine message (in-process, Kafka) | a Wolverine handler + `UseKotoInProcessMessaging(asm)` that sends a command through `ICqrsDispatcher`; it takes no storage |
 | Kafka | `opts.UseKotoKafka(kafka, "orders", partitions: 12, asm).PublishIntegrationEvents(contracts)` — partitions ≥ consumer replicas; every contract has `public const string Topic`; an aggregate's event overrides `protected override string? PartitionKey => OrderId.ToString();` |
 | Consume an integration event | `IntegrationEventConsumerBase<TEvent>` in the infrastructure/host project (below) |
+| Work after the commit (a letter, a cache entry) | an integration event the service consumes itself — the normal road. It waits in the store across deployments, so it is versioned. Outside the contract assemblies it never reaches Kafka; with no consumer it is dropped silently |
+| Retries for an outside system (SMTP) | in the Wolverine handler, over Koto's policy: `public static void Configure(HandlerChain chain) => chain.OnException<SmtpException>().ScheduleRetry(TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(10)).Then.MoveToErrorQueue();`. Dead letters: `IMessageStore.DeadLetters` (`QueryAsync`, `ReplayMatchingAsync`) or `dotnet run -- storage replay` with `return await app.RunJasperFxCommands(args);` |
 | Production idempotency | `AddPostgresProcessedMessageStore(cs)` (table `koto.consumed_messages`) |
 
 ```csharp

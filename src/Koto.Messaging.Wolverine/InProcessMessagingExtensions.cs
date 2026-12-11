@@ -70,7 +70,8 @@ public static class InProcessMessagingExtensions
         // subscriptions to several sources the race "the prerequisite event has not been handled yet" is a normal
         // situation: the handler throws, and the message must be RETRIED, not lost. Fast inline retries absorb short
         // races; delayed ones cover long tails (with a durable queue they also survive a restart); dead letter comes
-        // only after all attempts. More specific service policies (by exception type) take precedence.
+        // only after all attempts. A handler's own rule (static Configure(HandlerChain)) is read first; a service-wide
+        // rule added after this one is not: this one matches every exception.
         options.Policies.OnException<Exception>()
             .RetryWithCooldown(
                 TimeSpan.FromMilliseconds(200), TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(3))
