@@ -1,0 +1,37 @@
+src/Koto.Messaging.Wolverine/InProcessMessagingExtensions.cs
+  s_703eda4a50bdcd::t_f5bd9184be9da0 73-74
+docs/review-fixes/r4-identity-notes.md
+  s_703eda4a50bdcd::t_36b56c779423ea 1-125
+skills/koto/references/dotnet-service.md
+  s_703eda4a50bdcd::t_84062fe9bef76f 248-249
+tests/Koto.Messaging.Wolverine.Postgres.Tests/Retries/OwnRetryPolicyTests.cs
+  s_703eda4a50bdcd::t_fe401d99ae7d12 69,73,79,82,133-149
+  s_703eda4a50bdcd::t_1b82748b75881d 1-68,70-72,74-78,80-81,83-132,150-193
+src/Koto.Messaging.Wolverine/README.md
+  s_703eda4a50bdcd::t_f5bd9184be9da0 220
+  s_703eda4a50bdcd::t_6a08e3008afd95 61-65
+  s_703eda4a50bdcd::t_52d8ac202be90e 196-219
+src/Koto.Application/README.md
+  s_703eda4a50bdcd::t_f0a2a903192051 195-196,222-223
+skills/koto/SKILL.md
+  s_703eda4a50bdcd::t_84062fe9bef76f 123
+tests/Koto.Messaging.Wolverine.Tests/InternalIntegrationEventTests.cs
+  s_703eda4a50bdcd::t_45ecf407811a7d 1-87,90-105,107-121,123-125
+  s_703eda4a50bdcd::t_7366b11d3362d6 88-89,106,122
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "85dc191018528c96565907ca92a2dbe6ba37fed9",
+  "prompts": {},
+  "sessions": {
+    "s_703eda4a50bdcd": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a9a8cad8-0b8b-40be-ad88-3959754f177e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
