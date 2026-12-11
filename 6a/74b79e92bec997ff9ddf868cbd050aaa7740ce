@@ -1,0 +1,115 @@
+CLAUDE.md
+  s_fce7cc0f422d0c::t_726afdd352ce1b 11-16,70-71,74-76,79-81,97-98,103-107,110-111,121-129
+  s_fce7cc0f422d0c::t_10a2a1d80d7248 41,77-78,85
+adr/ADR-040-domain-events-in-the-command-transaction.md
+  s_fce7cc0f422d0c::t_054090482b4682 3-4
+adr/ADR-039-analyzers-map-and-store-like-a-database.md
+  s_fce7cc0f422d0c::t_7e571e365753ce 81-83
+  s_fce7cc0f422d0c::t_054090482b4682 3
+docs/principles/ddd.md
+  s_fce7cc0f422d0c::t_e99ff6fd9fde83 30-32,185-187
+docs/principles/errors-and-results.md
+  s_fce7cc0f422d0c::t_e99ff6fd9fde83 128-129,131-132,136-138,144
+src/Koto.Api.FastEndpoints/README.md
+  s_fce7cc0f422d0c::t_29e1f92ebe13b4 4,10-12,15,17-18,20-24,30,39,49,59,66,149-152,159-161,200,216-222,232
+adr/ADR-038-binding-and-startup-checks.md
+  s_fce7cc0f422d0c::t_054090482b4682 3
+README.md
+  s_fce7cc0f422d0c::t_f2bc90383dda2d 415
+adr/ADR-035-command-transaction-and-repeat-in-scope.md
+  s_fce7cc0f422d0c::t_054090482b4682 3
+PLAN.md
+  s_fce7cc0f422d0c::t_af97d3c7ddc56e 11,15-18,25,31-32,57,62-63,69,83-107
+src/Koto.Testing/README.md
+  s_fce7cc0f422d0c::t_4deb3df5e4e3b0 181-184
+src/Koto.Infrastructure.Http/README.md
+  s_fce7cc0f422d0c::t_8dd107cffea1f7 114-120,160-161
+skills/koto/references/dotnet-service.md
+  s_fce7cc0f422d0c::t_b47240be85d300 230,261-263,266-267
+  s_fce7cc0f422d0c::t_9866dec0c2b8e0 7-8,11-24
+  s_fce7cc0f422d0c::t_851a4a22d418dd 53,190
+  s_fce7cc0f422d0c::t_30da2dd3a0d08b 317,319
+  s_fce7cc0f422d0c::t_a3e146807f2784 32-34,39,41,46,106,108,110,112-118,121,146-148,150,165,170,182,186,236,242-245,247,250-259,265,268,284
+  s_fce7cc0f422d0c::t_56d3ed8a5d073e 291,297
+  s_fce7cc0f422d0c::t_128f4804056850 3,315
+  s_fce7cc0f422d0c::t_9b018ea6d340d1 260
+skills/koto/SKILL.md
+  s_fce7cc0f422d0c::t_2ae3ff55ffb297 8-9,89,91,97-98,104,122
+  s_fce7cc0f422d0c::t_67a6557113371d 79,110
+  s_fce7cc0f422d0c::t_d915c03a55a8d5 87-88,90,96,121,123-124,126
+src/Koto.Api.AspNetCore/README.md
+  s_fce7cc0f422d0c::t_0c4d16d0391936 3-4,9-10,14-15,24-26,35-39,48,56,63,82,85-86,118-119,125,162-168,171,180
+docs/review-fixes/docs-integrator-r3.md
+  s_fce7cc0f422d0c::t_a7ed874550b9fc 1-75
+src/Koto.EventSourcing.Marten/README.md
+  s_fce7cc0f422d0c::t_29fc5fa22d6ff7 95-98
+adr/ADR-041-http-success-without-envelope.md
+  s_fce7cc0f422d0c::t_054090482b4682 3-4
+src/Directory.Build.props
+  s_fce7cc0f422d0c::t_378fb702679646 15
+src/Koto.Api.FastEndpoints/Koto.Api.FastEndpoints.csproj
+  s_fce7cc0f422d0c::t_6fdca9981f21fe 6
+samples/Shop/Shop.Tests/ArchitectureTests.cs
+  s_fce7cc0f422d0c::t_ea91898598dc86 43-46
+src/Koto.Validation/README.md
+  s_fce7cc0f422d0c::t_6fdca9981f21fe 125-127
+adr/ADR-026-error-model-and-envelope.md
+  s_fce7cc0f422d0c::t_054090482b4682 3
+skills/koto/references/error-model.md
+  s_fce7cc0f422d0c::t_b0b7344bb04b40 120,122-126,128
+  s_fce7cc0f422d0c::t_56d3ed8a5d073e 9,59,68,71-72,81-82,94,98-99,105
+  s_fce7cc0f422d0c::t_b47240be85d300 80
+  s_fce7cc0f422d0c::t_30da2dd3a0d08b 31
+docs/principles/architecture.md
+  s_fce7cc0f422d0c::t_e99ff6fd9fde83 132-136,139,141-143,145-147
+adr/ADR-034-sensors-instead-of-conventions.md
+  s_fce7cc0f422d0c::t_054090482b4682 3
+  s_fce7cc0f422d0c::t_7e571e365753ce 78
+adr/ADR-029-aggregate-consistency-under-load.md
+  s_fce7cc0f422d0c::t_054090482b4682 3
+docs/migrations/0.4-to-0.5.md
+  s_fce7cc0f422d0c::t_28529866e4ce52 1556,1558-1559,1563-1568,1570,1573,1575,1577-1584
+  s_fce7cc0f422d0c::t_d8aaee2c95c903 150,213-246,307-313,315-333,339-341,378-380,396-397,399,406,413-416
+  s_fce7cc0f422d0c::t_67e54f9780971e 418,420-425,428-436,438-447,450-453,456-473,475-477,479-482,493,498-501,504-506,508-511,514-516,519-521,540-555
+  s_fce7cc0f422d0c::t_f9eb18113d4ea8 852,864-867,896-900
+  s_fce7cc0f422d0c::t_d1851e0da3e893 1569,1631-1632,1680-1687,1729-1738
+  s_fce7cc0f422d0c::t_6bc6fde91d619a 1671,1718
+  s_fce7cc0f422d0c::t_a6b28f4931cfa4 934-936,959-960,963-964,973-977
+  s_fce7cc0f422d0c::t_dbbde3cd480e7a 1754,1758,1760,1767-1778,1781-1795,1797-1798
+  s_fce7cc0f422d0c::t_1fa73ff84d760b 584-613,615,628-631
+  s_fce7cc0f422d0c::t_b1fdad0278c574 26-27,30-31,40-48,55-59,68-71,76-78,81,85-97
+  s_fce7cc0f422d0c::t_a0030c8bc0dc57 929,1116,1121,1347,1364-1365,1374,1383-1384,1411-1412,1425-1426,1428,1454,1464-1465,1483-1485,1506-1509,1513,1547,1549-1553
+  s_fce7cc0f422d0c::t_9dde2a4ca2431e 614,681-757,771,781-791,794-798,800-803,817,819,825-837,839-840
+  s_fce7cc0f422d0c::t_027cbc1582535a 901
+src/Koto.Api.AspNetCore/Koto.Api.AspNetCore.csproj
+  s_fce7cc0f422d0c::t_6fdca9981f21fe 6
+skills/koto/references/domain-as-spec.md
+  s_fce7cc0f422d0c::t_39377fd3535b93 14-15,20
+  s_fce7cc0f422d0c::t_4deb3df5e4e3b0 83-84,109-110,168,170,172,174-177,179-180,183,185-188,216-229,240,245-247
+  s_fce7cc0f422d0c::t_b0b7344bb04b40 189-190,265-266
+adr/ADR-032-http-client-failures-and-retries.md
+  s_fce7cc0f422d0c::t_054090482b4682 3
+adr/ADR-031-messaging-idempotency-and-observability.md
+  s_fce7cc0f422d0c::t_054090482b4682 3
+src/Koto.Application/README.md
+  s_fce7cc0f422d0c::t_f2bc90383dda2d 159-164
+  s_fce7cc0f422d0c::t_e3d9a444b289f7 137,140
+  s_fce7cc0f422d0c::t_19b0235c459925 139
+  s_fce7cc0f422d0c::t_ef2a31516c7061 259-261
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "6a74b79e92bec997ff9ddf868cbd050aaa7740ce",
+  "prompts": {},
+  "sessions": {
+    "s_fce7cc0f422d0c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8c50c70c-7338-4485-ac9c-8bdb46119d7b",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
