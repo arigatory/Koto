@@ -68,6 +68,36 @@ public sealed class SchemaOnStartupTests : IAsyncLifetime
             .Which.Message.Should().Contain("Schema Validation", "Marten names what is missing");
     }
 
+    // Owner's decision of 2026-12-11: the library's tables are created on start in any environment; the domain's are not.
+    [Fact]
+    public async Task Outside_development_the_library_tables_are_created_on_start_and_the_domain_schema_is_left_alone()
+    {
+        var connectionString = await FreshDatabaseAsync();
+
+        var start = () => StartAsync(Environments.Production, connectionString);
+        await start.Should().ThrowAsync<Exception>("the domain's schema is not migrated");
+
+        var tables = await TablesAsync(connectionString);
+        tables.Should().Contain(["wolverine_nodes", "wolverine_incoming_envelopes", "wolverine_outgoing_envelopes", "koto.consumed_messages"]);
+        tables.Should().NotContain(t => t.StartsWith("mt_", StringComparison.Ordinal), "Marten's tables are the domain's schema");
+    }
+
+    private static async Task<List<string>> TablesAsync(string connectionString)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand(
+            """
+            SELECT CASE WHEN table_schema = 'koto' THEN 'koto.' || table_name ELSE table_name END
+            FROM information_schema.tables WHERE table_schema NOT IN ('pg_catalog', 'information_schema')
+            """, connection);
+        var tables = new List<string>();
+        await using var reader = await command.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+            tables.Add(reader.GetString(0));
+        return tables;
+    }
+
     [Fact]
     public async Task An_application_that_owns_its_schema_applies_it_on_start_with_one_line()
     {

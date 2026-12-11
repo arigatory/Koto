@@ -50,6 +50,8 @@ public static class InProcessMessagingExtensions
         options.Services.AddSingletonMarker();
 
         options.Policies.UseDurableLocalQueues();
+        // The library's tables exist before anything starts, in every environment (ADR-030 §8).
+        options.Services.AddSingleton<IHostedService, LibraryTablesOnStart>();
 
         // The dispatcher is built from the scope's provider (the handler chain of a command is resolved per command
         // type), which Wolverine 6 refuses to inline by default: without this a handler that takes it failed on its first

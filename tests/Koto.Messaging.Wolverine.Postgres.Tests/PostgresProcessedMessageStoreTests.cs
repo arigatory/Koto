@@ -32,7 +32,8 @@ public sealed class PostgresProcessedMessageStoreTests
         Npgsql.NpgsqlDataSource dataSource,
         TimeSpan? window = null,
         Action<PostgresProcessedMessageStoreOptions>? configure = null,
-        TimeSpan? claimTimeout = null)
+        TimeSpan? claimTimeout = null,
+        bool createSchema = true)
     {
         var storeOptions = new PostgresProcessedMessageStoreOptions();
         configure?.Invoke(storeOptions);
@@ -43,10 +44,14 @@ public sealed class PostgresProcessedMessageStoreTests
         if (claimTimeout is not null)
             wolverineOptions.IdempotencyClaimTimeout = claimTimeout.Value;
 
-        return new PostgresProcessedMessageStore(
+        var store = new PostgresProcessedMessageStore(
             dataSource,
             Options.Create(storeOptions),
             Options.Create(wolverineOptions));
+        // What the host does when it is starting (ADR-030 §8); the store itself never creates the table.
+        if (createSchema)
+            store.CreateSchemaAsync().GetAwaiter().GetResult();
+        return store;
     }
 
     // The copy being handled: IntegrationEventConsumerBase passes the Wolverine envelope id.
@@ -232,9 +237,9 @@ public sealed class PostgresProcessedMessageStoreTests
             await create.ExecuteNonQueryAsync();
         }
 
-        var store = CreateStore(dataSource, configure: o => { o.Schema = "legacy_named"; o.Table = "processed_messages"; });
+        var store = CreateStore(dataSource, configure: o => { o.Schema = "legacy_named"; o.Table = "processed_messages"; }, createSchema: false);
 
-        var act = () => store.TryClaimAsync("mail", Guid.NewGuid(), Holder);
+        var act = () => store.CreateSchemaAsync();
 
         (await act.Should().ThrowAsync<PostgresException>()).Which.MessageText.Should().Contain("preview.9");
     }
@@ -359,7 +364,7 @@ public sealed class PostgresProcessedMessageStoreTests
         await store.TryClaimAsync("mail", messageId, Holder);
         var other = new NpgsqlConnectionStringBuilder(_fixture.Container.GetConnectionString()) { Database = "other_db" };
         await using var otherSource = NpgsqlDataSource.Create(other.ConnectionString);
-        await CreateStore(otherSource).TryClaimAsync("schema", Guid.NewGuid(), Holder); // the table exists there too
+        CreateStore(otherSource); // the table exists there too
 
         await using var connection = await otherSource.OpenConnectionAsync();
         await using var transaction = await connection.BeginTransactionAsync();
@@ -373,10 +378,10 @@ public sealed class PostgresProcessedMessageStoreTests
     {
         await using var replicaA = DataSource();
         await using var replicaB = DataSource();
-        var a = CreateStore(replicaA, configure: o => o.Schema = "race");
-        var b = CreateStore(replicaB, configure: o => o.Schema = "race");
+        var a = CreateStore(replicaA, configure: o => o.Schema = "race", createSchema: false);
+        var b = CreateStore(replicaB, configure: o => o.Schema = "race", createSchema: false);
 
-        var act = () => Task.WhenAll(a.TryClaimAsync("mail", Guid.NewGuid(), Holder), b.TryClaimAsync("mail", Guid.NewGuid(), Holder));
+        var act = () => Task.WhenAll(a.CreateSchemaAsync(), b.CreateSchemaAsync());
 
         await act.Should().NotThrowAsync();
     }

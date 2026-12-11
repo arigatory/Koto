@@ -19,7 +19,8 @@ namespace Koto.Messaging.Wolverine.Postgres;
 /// claim of its copy there stops the commit.
 /// </para>
 /// <para>
-/// The table (created on first use unless <see cref="PostgresProcessedMessageStoreOptions.AutoCreateSchema"/> is off):
+/// The table, created when the host is starting, in every environment (<see cref="CreateSchemaAsync"/>, ADR-030 §8);
+/// with <see cref="PostgresProcessedMessageStoreOptions.AutoCreateSchema"/> off, create it yourself:
 /// <code>
 /// CREATE TABLE koto.consumed_messages (
 ///     consumer     text        NOT NULL,
@@ -41,8 +42,6 @@ public sealed class PostgresProcessedMessageStore : IProcessedMessageStore
     private readonly PostgresProcessedMessageStoreOptions _options;
     private readonly TimeSpan _window;
     private readonly TimeSpan _claimTimeout;
-    private readonly SemaphoreSlim _schemaLock = new(1, 1);
-    private volatile bool _schemaReady;
 
     /// <summary>Initializes the store. The data source is owned by the caller (DI container).</summary>
     public PostgresProcessedMessageStore(
@@ -71,7 +70,6 @@ public sealed class PostgresProcessedMessageStore : IProcessedMessageStore
     public async Task<MessageClaim> TryClaimAsync(string consumer, Guid messageId, Guid holder, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(consumer);
-        await EnsureSchemaAsync(ct).ConfigureAwait(false);
 
         // A new row, or an existing one left by an earlier attempt of the same copy, abandoned past its timeout, or
         // completed longer ago than the window.
@@ -112,7 +110,6 @@ public sealed class PostgresProcessedMessageStore : IProcessedMessageStore
     /// <inheritdoc/>
     public async Task RenewAsync(string consumer, Guid messageId, Guid holder, CancellationToken ct = default)
     {
-        await EnsureSchemaAsync(ct).ConfigureAwait(false);
         await ExecuteAsync(
             $"UPDATE {QualifiedTable} SET claimed_at = now() WHERE consumer = $1 AND message_id = $2 AND holder = $3 AND completed_at IS NULL",
             consumer, messageId, holder, ct).ConfigureAwait(false);
@@ -158,7 +155,6 @@ public sealed class PostgresProcessedMessageStore : IProcessedMessageStore
     /// <inheritdoc/>
     public async Task CompleteAsync(string consumer, Guid messageId, Guid holder, CancellationToken ct = default)
     {
-        await EnsureSchemaAsync(ct).ConfigureAwait(false);
         await ExecuteAsync(
             $"UPDATE {QualifiedTable} SET completed_at = now() WHERE consumer = $1 AND message_id = $2 AND holder = $3 AND completed_at IS NULL",
             consumer, messageId, holder, ct).ConfigureAwait(false);
@@ -167,7 +163,6 @@ public sealed class PostgresProcessedMessageStore : IProcessedMessageStore
     /// <inheritdoc/>
     public async Task ReleaseAsync(string consumer, Guid messageId, Guid holder, CancellationToken ct = default)
     {
-        await EnsureSchemaAsync(ct).ConfigureAwait(false);
         await ExecuteAsync(
             $"DELETE FROM {QualifiedTable} WHERE consumer = $1 AND message_id = $2 AND holder = $3 AND completed_at IS NULL",
             consumer, messageId, holder, ct).ConfigureAwait(false);
@@ -190,7 +185,6 @@ public sealed class PostgresProcessedMessageStore : IProcessedMessageStore
     /// <returns>The number of deleted rows.</returns>
     public async Task<int> DeleteExpiredAsync(CancellationToken ct = default)
     {
-        await EnsureSchemaAsync(ct).ConfigureAwait(false);
 
         var cmd = _dataSource.CreateCommand(
             $"DELETE FROM {QualifiedTable} WHERE claimed_at < now() - $1 AND coalesce(completed_at, claimed_at) < now() - $1");
@@ -200,29 +194,11 @@ public sealed class PostgresProcessedMessageStore : IProcessedMessageStore
         return await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
-    private async Task EnsureSchemaAsync(CancellationToken ct)
-    {
-        if (_schemaReady)
-            return;
-
-        await _schemaLock.WaitAsync(ct).ConfigureAwait(false);
-        try
-        {
-            if (_schemaReady)
-                return;
-
-            if (_options.AutoCreateSchema)
-                await CreateSchemaAsync(ct).ConfigureAwait(false);
-
-            _schemaReady = true;
-        }
-        finally
-        {
-            _schemaLock.Release();
-        }
-    }
-
-    private async Task CreateSchemaAsync(CancellationToken ct)
+    /// <summary>
+    /// Creates (or migrates) the table, under an advisory lock so that replicas starting together take turns. Run when
+    /// the host is starting, before any message is consumed; never during a claim.
+    /// </summary>
+    public async Task CreateSchemaAsync(CancellationToken ct = default)
     {
         var connection = await _dataSource.OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var connectionGuard = connection.ConfigureAwait(false);
