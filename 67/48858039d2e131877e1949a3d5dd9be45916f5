@@ -1,0 +1,23 @@
+scripts/check-skill-names.py
+  s_703eda4a50bdcd::t_936dbbaed5fc75 1-32,35-38,59-68,71-75,78-97,99-111,114-127
+  s_703eda4a50bdcd::t_3a93b4c92e0563 33-34,39-49,55-58,69-70,76-77,98,112-113
+  s_703eda4a50bdcd::t_a786ef40e0222b 50-54
+.github/workflows/publish.yml
+  s_703eda4a50bdcd::t_b120aff3dcfca0 31-34
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "6748858039d2e131877e1949a3d5dd9be45916f5",
+  "prompts": {},
+  "sessions": {
+    "s_703eda4a50bdcd": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a9a8cad8-0b8b-40be-ad88-3959754f177e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
