@@ -93,8 +93,8 @@ Defaults worth knowing:
 
   The event types of the domain's event-sourced aggregates (the aggregates the application's handlers name) are
   registered up front, so both the check and the migration see the event store. The library's own tables — Wolverine's
-  (envelopes, nodes) and `koto.consumed_messages` — create themselves in every environment (Wolverine's on start, the
-  idempotency table on first use), so the database user in production needs the right to create tables; migrations
+  (envelopes, nodes) and `koto.consumed_messages` — create themselves when the host starts,
+  in every environment, so the database user in production needs the right to create tables; migrations
   manage only the schema of the domain. A test host runs in `Development`
   (`WebApplicationFactory` does by default; with `Host.CreateDefaultBuilder()` call `.UseEnvironment(Environments.Development)`).
 - **Async daemon:** `DaemonMode.HotCold` with more than one replica (one node runs the projections, another takes
