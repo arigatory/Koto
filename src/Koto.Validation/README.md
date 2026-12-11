@@ -122,7 +122,9 @@ For the validator the rule decides, not the type: a missing `Phone` under `MustB
 from the body, `string` may not.) A value the handler parses itself needs no validator: the handler binds the
 refusal with `ForField`.
 
-What is not a value object — a list of lines, a nested object — is required the same way, with the same code:
+Over HTTP a non-nullable list or object is already required by binding (400 before any validator). For a request
+that does not come over HTTP — a message, a job — what is not a value object is required the same way, with the same
+code:
 
 ```csharp
 RuleFor(x => x.Lines).MustBePresent();   // missing → general.value.is-required; an empty list is the order's rule

@@ -125,23 +125,23 @@ API-слой (`ToHttpResult`, `ToActionResult`, эндпоинты FastEndpoints
   "correlationId": "0f3c…", "timestamp": "2026-11-08T02:11:09Z" }
 ```
 
-- `success` — дискриминатор; `result` на отказе всегда `null` (и для struct-результатов); `errors` всегда массив; `field` в camelCase по сегментам; `timestamp` — UTC из `TimeProvider`.
-- Успех тоже в конверте (`200`), команды без значения — `200` с `result: null`. Не-JSON ответы (файлы, SSE) вне конверта.
+- На HTTP конверт — только отказ (ADR-041); статус отличает успех от отказа, на других транспортах — `success`. `result` на отказе всегда `null` (и для struct-результатов); `errors` всегда массив; `field` в camelCase по сегментам; `timestamp` — UTC из `TimeProvider`.
+- Успех на HTTP — сам результат (`200`), команда без значения — `204` без тела; в теле успеха нет времени и корреляции. Ответы не от эндпоинта (401, 403, 404 неизвестного маршрута, 405, 415, 429) — тоже конверт (`UseKotoErrorResponses()`). Не-JSON ответы (файлы, SSE) вне конверта.
 - Тип результата — то, что уходит на провод: `Guid`, DTO, `PagedList<T>`. Типизированный идентификатор как результат команды сериализуется объектом `{ "value": … }` — возвращайте `order.Id.Value`.
-- `Envelope<T>` живёт в `Koto.Application`: SignalR-хаб или Kafka reply возвращают тот же тип.
-- HTTP-статус — грубый класс для инфраструктуры, не второй код: `*.not-found` 404, `*.already-*`/`*.conflict` 409, `*.unauthorized` 401, `*.forbidden` 403, `*.rate-limited` 429, `*.upstream-unavailable` 503, `*.upstream-timeout` 504, `*.upstream-failed` 502, `general.*`/`validation.*`/привязано к полю 400, остальное 422, исключение 500. При нескольких ошибках статус задаёт первая (`Combine` сохраняет порядок). Переопределение: `AddKotoApi(o => o.Map("payments.gateway.failed", 502))`.
+- `Envelope<T>` живёт в `Koto.Application`: для SignalR-хаба или Kafka reply это весь ответ.
+- HTTP-статус — грубый класс для инфраструктуры, не второй код: `*.not-found` 404, `*.already-*`/`*.conflict` 409, `*.unauthorized` 401, `*.forbidden` 403, `*.rate-limited` 429, `*.upstream-unavailable` 503, `*.upstream-timeout` 504, `*.upstream-failed` 502, `general.*`/`validation.*` 400 (запрос не понят), остальное 422, исключение 500. Статус — только по коду: поле его не меняет, отказ домена с полем — 422 (ревизия ADR-026 §3.5). При нескольких ошибках статус задаёт первая (`Combine` сохраняет порядок). Переопределение: `AddKotoApi(o => o.Map("payments.gateway.failed", 502))`.
 
 ## Гарантии контракта «код → данные»
 
-1. Компилятор: обязательные данные — параметры record, без них ошибку не создать. Анализаторы: формат кода (`KOTO003`), «не найдено» без `.not-found` (`KOTO004`), отброшенный результат (`KOTO001`), проброс одной `FirstError` (`KOTO002`), `.Value` без проверки (`KOTO005`).
-2. Старт приложения: команда без хендлера или с двумя, обёртка результата в `ICommand<Result<T>>`, nullable результат запроса, `TransactionBehavior` без `IUnitOfWork` и `IUnitOfWork` без `TransactionBehavior`, behaviors не в порядке Logging → Validation → Transaction, валидатор не на команду, валидаторы без `AddValidationBehavior()` — приложение не запускается.
-3. Привязка запроса: ненулевое свойство (и `null` в `List<string>`, ненулевое `init`-свойство) без значения — 400 `general.value.is-required` с `field` до хендлера; `T?` необязателен; нечитаемое тело — `general.request.malformed`.
+1. Компилятор: обязательные данные — параметры record, без них ошибку не создать. Анализаторы: формат кода (`KOTO003`), «не найдено» без `.not-found` (`KOTO004`), отброшенный результат (`KOTO001`), проброс одной `FirstError` (`KOTO002`), `.Value` без проверки (`KOTO005`), вложенная команда (`KOTO006`), внешний вызов и второе соединение в транзакции команды (`KOTO007`/`KOTO008`, предупреждения).
+2. Старт приложения: команда без хендлера или с двумя, обёртка результата в `ICommand<Result<T>>`, nullable результат запроса, `TransactionBehavior` без `IUnitOfWork` и `IUnitOfWork` без `TransactionBehavior`, доменное событие без обработчика и `[NoHandler]`, хендлер Wolverine с хранилищем, behaviors не в порядке Logging → Validation → Transaction, валидатор не на команду, валидаторы без `AddValidationBehavior()` — приложение не запускается.
+3. Привязка запроса: ненулевое свойство — в теле, маршруте и query string (и `null` в `List<string>` и в значениях `Dictionary<string, string>`, ненулевое `init`-свойство) — без значения — 400 `general.value.is-required` с `field` до хендлера; `T?` необязателен; нечитаемое тело — `general.request.malformed`.
 4. Тесты: `ErrorCatalog.ShouldBeValid` (формат, уникальность, конструируемость), `ErrorCatalog.ShouldBeCovered` (каждую ошибку называет тест), `ErrorCatalog.EnrichmentShouldBeComplete` (хендлер, который может ответить ошибкой с более полной формой, строит её).
 5. `EnrichmentGuard` на границе API — то же, что п. 4, во время работы: исключение в Development, предупреждение в проде.
 
 ## Исключения
 
-Только для неожиданного: баг, упавшая база. Их ловит один ответ на исключения (`KotoExceptionResponse`: `UseKotoApi()` / `UseKotoExceptionHandler()`) и отдаёт тот же конверт с `general.server.internal-error` и 500; брошенный клиентом запрос — 499 без тела. Исключение, на которое клиент может отреагировать, превращается в ошибку каталога: `AddKotoApi(o => o.Map<PaymentGatewayTimeoutException>(e => new PaymentGatewayTimedOut(e.Gateway)))`. Ожидаемый исход — всегда `Result`, никогда исключение: конфликт версий агрегата — `general.aggregate.conflict` после повторов `TransactionBehavior`, тайм-аут другого сервиса — `general.remote.upstream-timeout` от `ServiceHttpClient`.
+Только для неожиданного: баг, упавшая база. Их ловит один ответ на исключения (`KotoExceptionResponse`: `UseKotoApi()` / `UseKotoErrorResponses()`) и отдаёт тот же конверт с `general.server.internal-error` и 500; брошенный клиентом запрос — 499 без тела. Исключение, на которое клиент может отреагировать, превращается в ошибку каталога: `AddKotoApi(o => o.Map<PaymentGatewayTimeoutException>(e => new PaymentGatewayTimedOut(e.Gateway)))`. Ожидаемый исход — всегда `Result`, никогда исключение: конфликт версий агрегата — `general.aggregate.conflict` после повторов `TransactionBehavior`, тайм-аут другого сервиса — `general.remote.upstream-timeout` от `ServiceHttpClient`.
 
 ## Нет Maybe\<T\>
 

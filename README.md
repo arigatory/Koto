@@ -412,7 +412,7 @@ public sealed class CancelOrderEndpoint : CommandEndpoint<CancelOrderCommand>
 
 **A value is parsed once.** The email rule lives once, in `Email.Create`: the handler parses the field, binds a
 refusal to it (`ForField`) and works with the email from then on. A validator checks only what never reaches the
-domain, such as the paging of a query (a GET's query string is not checked by binding); when a request is wrong in
+domain, such as the paging of a query (a page left out is already refused by binding: the type requires it); when a request is wrong in
 several places, every error comes back, not the first one.
 
 <!-- snippet:koto/validator -->

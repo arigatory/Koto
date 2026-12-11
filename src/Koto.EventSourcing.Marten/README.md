@@ -92,8 +92,10 @@ Defaults worth knowing:
   - The application owns its schema: one line, `builder.Services.AddKotoMarten(connectionString).ApplyAllDatabaseChangesOnStartup();`.
 
   The event types of the domain's event-sourced aggregates (the aggregates the application's handlers name) are
-  registered up front, so both the check and the migration see the event store. Wolverine's envelope tables are not
-  the application's schema: Wolverine creates them itself in every environment. A test host runs in `Development`
+  registered up front, so both the check and the migration see the event store. The library's own tables — Wolverine's
+  (envelopes, nodes) and `koto.consumed_messages` — create themselves in every environment (Wolverine's on start, the
+  idempotency table on first use), so the database user in production needs the right to create tables; migrations
+  manage only the schema of the domain. A test host runs in `Development`
   (`WebApplicationFactory` does by default; with `Host.CreateDefaultBuilder()` call `.UseEnvironment(Environments.Development)`).
 - **Async daemon:** `DaemonMode.HotCold` with more than one replica (one node runs the projections, another takes
   over when it dies); `DaemonMode.Solo` only with a single replica. `null` — no daemon, no async projections.

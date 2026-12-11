@@ -1,32 +1,33 @@
 # Koto.Api.FastEndpoints
 
 FastEndpoints integration for Koto DDD building blocks. Builds on **Koto.Api.AspNetCore**
-(the `Envelope<T>` response, `KotoApiOptions` status classifier, `EnrichmentGuard`).
+(the `Envelope<T>` of a refusal, `KotoApiOptions` status classifier, `EnrichmentGuard`).
 
 ## What's included
 
 | Type | Purpose |
 |---|---|
-| `CommandEndpoint<TCommand>` | Dispatches a void command → `Envelope<object?>` with `result: null` |
-| `CommandEndpoint<TCommand, TResult>` | Dispatches a result command → `Envelope<TResult>` |
-| `QueryEndpoint<TQuery, TResult>` | Dispatches a query → `Envelope<TResult>` |
+| `CommandEndpoint<TCommand>` | Dispatches a void command → 204 without a body |
+| `CommandEndpoint<TCommand, TResult>` | Dispatches a result command → 200 with the result |
+| `QueryEndpoint<TQuery, TResult>` | Dispatches a query → 200 with the result |
 | `MappedCommandEndpoint<TRequest, TCommand[, TResult]>` | Maps an HTTP request DTO to a command via `ToCommand` — keeps server-derived fields out of the wire contract |
 | `MappedQueryEndpoint<TRequest, TQuery, TResult>` | Maps an HTTP request DTO to a query via `ToQuery` |
-| `UseKotoFastEndpoints()` / `MapKotoFastEndpoints()` | `UseFastEndpoints` with binding and validator failures rendered as the envelope, strict binding (a non-nullable property is required), and commands/queries with nothing in the body (no properties, or route-only) accepted without one |
+| `UseKotoFastEndpoints()` / `MapKotoFastEndpoints()` | `UseFastEndpoints` with binding and validator failures rendered as the envelope, strict binding (a non-nullable property is required, in the body or, for a request without one, in the route and query string), and commands/queries with nothing in the body (no properties, or route-only) accepted without one |
 | `ClaimsPrincipalExtensions.GetUserId()` | Reads the user id from the `NameIdentifier` claim (`TryGetUserId` for the no-throw path) |
-| `CorrelationIdMiddleware` | Takes `X-Correlation-ID` (or the request's trace id) into `CorrelationContext` (Koto.Application), echoes it in the response and in every envelope |
-| `UseKotoApi()` | Correlation id + `KotoExceptionResponse` (Koto.Api.AspNetCore): 500 envelope for the unexpected, mapped exceptions as their errors, 499 for an abandoned request |
+| `CorrelationIdMiddleware` | Takes `X-Correlation-ID` (or the request's trace id) into `CorrelationContext` (Koto.Application), echoes it in the response header and in every envelope |
+| `UseKotoApi()` | Correlation id + `UseKotoErrorResponses()` (Koto.Api.AspNetCore): 500 envelope for the unexpected, mapped exceptions as their errors, 499 for an abandoned request, and the envelope for answers no endpoint wrote (401, 403, unknown route 404, 405, 415, 429) |
 
-Every response of a Koto endpoint is the envelope: `200` with `success: true` on success, the status
-chosen by `KotoApiOptions` (404 / 409 / 400 / 422 …) with `success: false` and **all** errors on
-failure. The base classes declare `Envelope<TResult>` as the FastEndpoints response type, so the
-generated OpenAPI matches what is sent.
+A Koto endpoint answers the result itself (200) or 204 for a command without a value
+([ADR-041](https://github.com/arigatory/Koto/blob/main/adr/ADR-041-http-success-without-envelope.md)); a refusal is the
+envelope with the status chosen by `KotoApiOptions` (404 / 409 / 400 / 422 …), `success: false` and **all** errors.
+The base classes declare the result (or 204) for success and `Envelope<object?>` for failures, so the generated OpenAPI
+matches what is sent.
 
 ## Setup
 
 ```csharp
 // Program.cs
-builder.Services.AddKotoApi();          // Koto.Api.AspNetCore + correlation id + exception handler
+builder.Services.AddKotoApi();          // Koto.Api.AspNetCore + correlation id + error responses
 // Or customize the error → status classifier and answer known exceptions with errors of the catalog:
 builder.Services.AddKotoApi(o => o
     .Map("payments.gateway.failed", 502)
@@ -35,7 +36,7 @@ builder.Services.AddFastEndpoints();
 // ... other services
 
 var app = builder.Build();
-app.UseKotoApi();                        // correlation id middleware + exception handler
+app.UseKotoApi();                        // correlation id middleware + error responses
 app.UseKotoFastEndpoints();              // instead of UseFastEndpoints(): binding errors in the envelope too
 app.Run();
 ```
@@ -45,7 +46,7 @@ app.Run();
 `HandleAsync` is sealed on all base endpoints — you only write `Configure()`:
 
 ```csharp
-// Void command → 200 { success: true, result: null }
+// Void command → 204
 public class DeleteOrderEndpoint : CommandEndpoint<DeleteOrderCommand>
 {
     public override void Configure()
@@ -55,14 +56,14 @@ public class DeleteOrderEndpoint : CommandEndpoint<DeleteOrderCommand>
     }
 }
 
-// Command with result → 200 { success: true, result: "7c9e…" }
+// Command with result → 200 "7c9e…"
 // The result type is what goes to the wire: return the Guid of a new order, not its OrderId.
 public class PlaceOrderEndpoint : CommandEndpoint<PlaceOrderCommand, Guid>
 {
     public override void Configure() => Post("/orders");
 }
 
-// Query → 200 / 404 (*.not-found) with the envelope
+// Query → 200 with the OrderDto / 404 (*.not-found) with the envelope
 public class GetOrderEndpoint : QueryEndpoint<GetOrderQuery, OrderDto>
 {
     public override void Configure()
@@ -145,16 +146,19 @@ Nested values are named by their path (`lines[1].sku`, `tags[1]`). A value the r
 (`POST /orders/{orderId}/cancel` with `record CancelOrderCommand(Guid OrderId, string Reason)`) or in the query string
 (`POST /search?dryRun=true` with `record SearchCommand(string Text, bool DryRun)`), and a property with a
 FastEndpoints binding attribute (`[FromClaim]`, `[FromHeader]`, `[QueryParam]`, …), is not required in the body —
-FastEndpoints fills it after the body. So `MustBePresent()` is needed only for what the type cannot say. Responses are
-not affected. The full table of what the type says is in Koto.Api.AspNetCore's README.
+FastEndpoints fills it after the body. A request without a body (a GET, a command only from the route) is checked
+against the route and the query string the same way: `record FindOrdersQuery(OrderStatus? Status, int Page, int PageSize)`
+without `page` is `general.value.is-required` with `field: "page"`; `T?`, a parameter with a default value and a property
+with a binding attribute may be absent. A `null` body is `general.request.malformed`. Responses are not affected. The full table of what the type says is in Koto.Api.AspNetCore's README.
 
 ## Binding and validator failures
 
 FastEndpoints' own failures (JSON binding, `Validator<TRequest>` rules) are sent through the same
 envelope with status 400: a failure carrying a Koto `Error` in `CustomState` (`MustBeValueObject`)
 keeps its code, any other rule gets a code of its own — `validation.not-empty.failed` — with `details.rule`. A body
-that cannot be read answers as in Minimal APIs and MVC: a value of the wrong type is `general.request.malformed` bound
-to its field, a document that is not JSON is `general.request.malformed` without a field. The `field` is camelCased
+that cannot be read answers as in Minimal APIs and MVC: a value of the wrong type — in the body, the route or the query
+string — is `general.request.malformed` bound to its field, a document that is not JSON is `general.request.malformed`
+without a field. The `field` is camelCased
 per path segment (`items[0].name`), matching the JSON property names.
 
 ## Vertical slices: `ICommand` is Koto's
@@ -193,7 +197,7 @@ using Koto.Application;              // inside the namespace: wins over FastEndp
 
 Status codes come from `KotoApiOptions` (Koto.Api.AspNetCore): exact code → custom rules →
 `*.not-found` 404 → `*.already-*` / `*.conflict` 409 → `*.unauthorized` 401 → `*.forbidden` 403 →
-`general.*` / `validation.*` / field-bound 400 → **422** fallback. Customize via
+`general.*` / `validation.*` 400 → **422** fallback; a field does not change the status. Customize via
 `AddKotoApi(o => o.Map("payments.gateway.failed", 502))`.
 
 ## Exceptions
@@ -209,8 +213,13 @@ status of its code, logged at Information.
 - Strict binding (see Koto.Api.AspNetCore): optional request properties become nullable; `null` elements of
   `List<string>` and a non-nullable `init` property left `null` are refused. A value from the route or the query string
   is not required in the body.
-- A value of the wrong type is `general.request.malformed` with `field` (it was `validation.binding.failed`); a document
-  that is not JSON is `general.request.malformed` without a field.
+- A success is the result itself (200) and a void command answers 204; the base endpoints declare `TResult`, not
+  `Envelope<TResult>` (code that named `Endpoint<…, Envelope<T>>` changes). Refusals are unchanged. `UseKotoApi()` also
+  answers 401/403/404/405/415/429 with the envelope.
+- A field-bound domain refusal answers 422, not 400: the status comes from the code alone.
+- A value of the wrong type (body, route, query string) is `general.request.malformed` with `field` (it was
+  `validation.binding.failed`); a document that is not JSON and a `null` body are `general.request.malformed` without a
+  field. A GET is checked by strict binding too.
 - `KotoFastEndpointsConfig.ApplyKotoDefaults` is gone: a configurator assigned in `UseKotoFastEndpoints(c => …)` /
   `MapKotoFastEndpoints(c => …)` runs after Koto's own. Delete the call.
 - `GlobalExceptionHandler` and `Koto.Api.FastEndpoints.Middleware.CorrelationContext` / `ICorrelationIdAccessor` are
@@ -220,5 +229,5 @@ Guide with before/after code: [From 0.5.0-preview.9 to preview.10](https://githu
 
 ## Upgrading from 0.4
 
-0.5 replaces `app.UseFastEndpoints()` with `app.UseKotoFastEndpoints()`, seals `HandleAsync` on every base endpoint (`SendCommandAsync` / `SendQueryAsync` are gone — endpoints implement `Configure()` only) and sends every response as the `Envelope<T>`. The step-by-step guide for the whole suite, with before/after code, is
+0.5 replaces `app.UseFastEndpoints()` with `app.UseKotoFastEndpoints()`, seals `HandleAsync` on every base endpoint (`SendCommandAsync` / `SendQueryAsync` are gone — endpoints implement `Configure()` only) and sends every refusal as the `Envelope<T>` (a success stays the bare result). The step-by-step guide for the whole suite, with before/after code, is
 [docs/migrations/0.4-to-0.5.md](https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md).

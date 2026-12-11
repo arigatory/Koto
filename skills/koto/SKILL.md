@@ -5,8 +5,8 @@ description: |
   (arigatory on nuget.org): scaffolding a new Koto microservice or worker, adding an
   aggregate / value object / command / query / endpoint / event handler to a Koto
   service, defining or returning errors (Error catalog, Result, AppResult,
-  EnrichedError, Envelope), publishing or consuming events (outbox, translators,
-  Kafka, in-process), calling another service, writing domain, handler or scenario
+  EnrichedError, Envelope), reacting to domain events, publishing or consuming
+  integration events (outbox, Kafka, in-process), calling another service, writing domain, handler or scenario
   tests with Koto.Testing, reading Koto API responses in a client, migrating a
   service from Koto 0.4 or an earlier 0.5 preview, choosing Koto packages, embedding
   the koto-agent React chat widget, releasing Koto itself, or when the user mentions
@@ -76,7 +76,7 @@ order.Cancel("Again", now).Should().BeFailureWith<OrderAlreadyCancelled>().Which
 
 ## What the build, the start and the tests already check
 
-Do not memorise these: write the code, build, start, run the tests, do what the message says.
+Do not memorise these: build, start, run the tests, do what the message says.
 
 | Rule | Mechanism |
 |---|---|
@@ -84,28 +84,30 @@ Do not memorise these: write the code, build, start, run the tests, do what the 
 | All errors are passed on, not `FirstError` | `KOTO002` |
 | Error code `context.entity.problem`, ≥3 kebab-case segments | `KOTO003` |
 | "Not found" is `….not-found` | `KOTO004` (warning) |
-| `.Value` only after a check (`if`, pattern, `switch`, `Combine`, LINQ `Where(r => r.IsSuccess)`); never `#pragma` | `KOTO005` (not in test projects) |
-| Presence of request values: `T` required, `T?` optional (with or without `= null`), no `null` in `List<string>`, `init` properties too | strict binding → 400 `general.value.is-required` with `field` |
-| A body that cannot be read | `general.request.malformed` |
+| `.Value` only after a check the compiler follows (`if`, pattern, `switch`, a `bool`, `Combine`, `?.`, LINQ); a result written over is checked again; never `#pragma` | `KOTO005` (not in test projects) |
+| A command never sends a command | `KOTO006` + `NestedCommandException` |
+| No HTTP call and no second connection inside a transactional command | `KOTO007` / `KOTO008` (warnings) |
+| Presence of request values (body, route, query string): `T` required, `T?` optional, no `null` in `List<string>` or `Dictionary<string, string>` values, `init` properties too | strict binding → 400 `general.value.is-required` with `field` |
+| A body that cannot be read, `null` as the body, a route or query value not of its type | `general.request.malformed` |
 | One handler per command/query, bare non-nullable result | start-up check |
 | Dependencies of handlers and behaviors registered | start-up check (reads constructors) |
 | Behaviors in order Logging → Validation → Transaction, across all `AddKotoApplication` calls | start-up check |
 | Validators only for commands/queries, only with `AddValidationBehavior()` | start-up check |
-| `IUnitOfWork` registered ⇒ `AddTransactionBehavior()` or `WithoutTransactions()` | start-up check |
-| Every domain event of an EF aggregate has a handler or `[NotPublished]`; no Wolverine EF scraping | start-up check |
-| A domain event handler that loads aggregates commits | start-up check (`UseKotoInProcessMessaging`) |
+| `IUnitOfWork` registered ⇒ `AddTransactionBehavior()` | start-up check |
+| Every domain event has an `IDomainEventHandler<T>` or `[NoHandler]` | start-up check |
+| A Wolverine handler takes no storage — it sends a command | start-up check |
 | A durable idempotency store when the service has consumers, outside `Development` | start-up check |
 | Partitions of created Kafka topics | required `partitions` of `UseKotoKafka` |
 | Parallel writes to one aggregate | concurrency token + repeat → 409 `general.aggregate.conflict` |
 | A part of an aggregate loads with the root | EF model check |
 | No save that would drop domain events | exception from `KotoDbContext` |
-| Pure domain, no clock, every error named by a running test, fuller errors always built, events survive the queue, current domain map | eight one-line tests ([list](references/domain-as-spec.md#tests-the-rules-as-sentences)) |
+| Pure domain, no clock, every error named by a running test, fuller errors always built, no result shaped like the envelope, current domain map | eight one-line tests ([list](references/domain-as-spec.md#tests-the-rules-as-sentences)) |
 
 Outside the generic host the start-up checks run on `provider.ValidateKoto()` or at the first dispatch.
 
 ## Conventions
 
-The places where code written from memory of other libraries goes wrong.
+Where code written from memory of other libraries goes wrong.
 
 1. **Always-valid domain.** Value objects and aggregates: private constructor + static factory that can refuse (`Email.Create(string) → Result<Email>`). A factory parses and never says "required".
 2. **A refusal is a value.** A domain operation returns `Result<T>`, or `Result` (ends with `return Result.Ok;`). No `Unit`, no exceptions for rules.
@@ -116,10 +118,10 @@ The places where code written from memory of other libraries goes wrong.
 7. **Strongly-typed IDs** (`sealed record OrderId(Guid Value) : StronglyTypedId<Guid>(Value)`) inside the domain; raw `Guid` in commands and results.
 8. **Time is a parameter:** `DateTimeOffset now`, from `TimeProvider` in the handler. A domain event has no clock: a moment that matters is a property filled from `now`. An integration event sets `OccurredAt = clock.GetUtcNow()`.
 9. **Repositories are application ports:** `IOrderRepository : IRepository<Order, OrderId>`; `Add`/`Delete` sync, `GetByIdAsync` → `TAgg?`. Writes go through aggregates; `TransactionBehavior` commits.
-10. **One command changes one aggregate.** Reading a second one: a read-only argument or a domain service. Changing a second one: `DomainEventHandler<TEvent>` with a compensation — [recipe](references/domain-as-spec.md#a-rule-over-two-aggregates). Nothing else.
-11. **A value the handler needs, the handler parses** and binds the refusal: `if (email.IsFailure) return email.Errors.ForField(nameof(command.Email));`. A validator is for what only the request needs: presence the type cannot express (`MustBePresent()`), an optional value (`MustBeValueObjectOrNull`), `Must(…).WithErrorCode("ctx.entity.problem")`.
-12. **A command may run more than once.** The handler runs in one database transaction; a lost write race rolls everything back and repeats it in the same scope. An HTTP write or a message must be safe to repeat (a key from the operation, never `Guid.NewGuid()` per attempt). A slow external call goes before or after the command, or the command is `INonTransactionalCommand`.
-13. **Events leave through the outbox only.** `IDomainEvent` stays in the service; `IIntegrationEvent` is a versioned contract. Domain → integration: `DomainEventTranslator<,>`. From a command: `IIntegrationEventPublisher` (leaves with the commit). Consumers derive from `IntegrationEventConsumerBase<T>` and **throw** to retry.
+10. **One command, one transaction.** Reading a second aggregate: a read-only argument or a domain service. Changing it: an `IDomainEventHandler<TEvent>` of the first one's event, in the same transaction; its refusal refuses the command — [recipe](references/domain-as-spec.md#a-rule-over-two-aggregates). A sequence of commands is the caller's (endpoint, job, consumer).
+11. **A value the handler needs, the handler parses** and binds the refusal: `if (email.IsFailure) return email.Errors.ForField(nameof(command.Email));`. A validator is for what never reaches the domain: paging and filters of a query (`GreaterThanOrEqualTo`, `InclusiveBetween`), an optional value the handler does not parse (`MustBeValueObjectOrNull`), `Must(…).WithErrorCode("ctx.entity.problem")`.
+12. **A command may run more than once.** A lost write race rolls everything back and repeats the handler in the same scope: an HTTP write or a message must be safe to repeat (a key from the operation, never `Guid.NewGuid()` per attempt). The transaction holds a pooled connection for the whole handler — in the review, 6 of 12 commands with a 1.5 s outside call failed on a pool of 3: call other systems before or after the command (or `INonTransactionalCommand`), read through the command's own connection; `koto.transaction.duration` and a Warning show transactions over 500 ms.
+13. **One road.** Only the Koto unit of work commits. `IDomainEvent` stays in the service; an `IIntegrationEvent` (versioned contract) leaves with the commit, published by a domain event handler. Wolverine handlers and `IntegrationEventConsumerBase<T>` send a command and never touch storage.
 14. **Tests name the rule:** `BeFailureWith<T>().Which…`, `HaveRaised<T>()`, `BeSuccess().Which` instead of `.Value`. Interacting rules: `Scenario`; invariants under load: `Concurrently.SendAsync`. After a behaviour change read the diff of `docs/domain-map.md` and commit it.
-15. **Clients** branch on `success`, act on `errors[].code` and `details`, show `message` at `field`. The HTTP status is a coarse class.
+15. **Clients** read a 2xx body as the result (204: none), the envelope only on 4xx/5xx: act on `errors[].code` and `details`, show `message` at `field`. The status is a coarse class from the code alone.
 16. **License traps:** never MediatR v13+, MassTransit v9+, FluentAssertions v8+. FluentValidation v12 is fine.

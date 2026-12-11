@@ -111,7 +111,13 @@ value is expected is `HttpErrors.ResponseEmpty`.
   `RemoteError` (the remote `code`, `message`, `field` and `details`) on failure. Domain codes cross the
   service boundary intact, so `if (result.FirstError.Code == "wallet.account.insufficient-funds")`
   works without parsing JSON by hand. A malformed remote code becomes `general.remote.unknown-error`
-  with the original code in `details.remoteCode`.
+  with the original code in `details.remoteCode`. A Koto service answers a success with the bare result (ADR-041) or
+  204; the client reads both forms, so services on different previews understand each other.
+- An envelope whose only error is one of the codes Koto writes for an answer no endpoint gave
+  (`general.request.unauthorized`, `general.request.forbidden`, `general.route.not-found`, `general.method.not-allowed`,
+  `general.media-type.unsupported`, `general.request.rate-limited`, `general.request.refused`,
+  `general.server.internal-error`) is mapped by its status, like a body-less answer: a remote 401 means this service is
+  misconfigured, so it is our 502, not our 401.
 - Any other body: deserialized as `T` on a success status, otherwise mapped through `MapErrorResponse`.
 - No answer at all: a failed result, not an exception. Only the cancellation of the caller's own token is thrown.
 
@@ -151,6 +157,8 @@ services.AddAuthentication().AddServiceKey(configuration["ServiceAuth:Key"]!);
   without a Koto envelope is `UpstreamFailed` (502) and its body stays in the log; override `MapErrorResponse` to read
   a partner's own error format.
 - Timeouts: 3 s an attempt, 10 s a call. `ICorrelationIdAccessor` comes from `Koto.Application`; nothing to wire.
+- A remote 401/403/unknown route/405/415/429/500 now carries a Koto envelope; it is read by its status as before (502,
+  404 `ResourceNotFound`, 429 `RateLimited`), not as the remote's refusal.
 
 Guide with before/after code: [From 0.5.0-preview.9 to preview.10](https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md#from-050-preview9-to-preview10).
 

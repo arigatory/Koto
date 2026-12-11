@@ -1,6 +1,6 @@
 # ADR-034: Датчики вместо конвенций в прикладном слое и на HTTP-краю
 
-**Статус:** ✅ Принято  
+**Статус:** ✅ Принято · **Ревизовано ADR-038, ADR-039 и ADR-042 (2026-12-11)**: `WithoutTransactions()` удалён (команда, которая коммитит сама, — `INonTransactionalCommand`)  
 **Дата:** 2026-12-10  
 **Дополняет:** ADR-026 (модель ошибок), ADR-027 (простота счастливого пути), ADR-009 (валидация), ADR-012 (Clean и Vertical Slice).  
 **Источник:** ревью 0.5.0-preview.9 (`docs/koto-review-2026-12`: review-core Ф1–Ф4, Ф7, Ф8, Ф10–Ф12; probe-a п.1–4, 8; probe-b M6; runtime I5).
@@ -75,7 +75,7 @@
 | Проверка | Пакет |
 |---|---|
 | `AddTransactionBehavior()` без `IUnitOfWork` | Application |
-| `IUnitOfWork` без `AddTransactionBehavior()`; явный отказ — `o.WithoutTransactions()` | Application |
+| `IUnitOfWork` без `AddTransactionBehavior()`; явный отказ — `o.WithoutTransactions()` (удалён ADR-042: `INonTransactionalCommand`) | Application |
 | Хендлер и behaviors каждой команды/запроса разрешаются в scope (ловит `ILogger<>` без `AddLogging()`, незарегистрированный репозиторий) | Application |
 | Валидаторы есть, а `AddValidationBehavior()` нет | Validation |
 | Валидатор на тип, который не команда, не запрос и не часть одного из них (дочерние валидаторы и `FastEndpoints.Validator<T>` разрешены) | Validation |

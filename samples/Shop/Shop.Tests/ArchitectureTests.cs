@@ -40,5 +40,9 @@ public class ArchitectureTests
     [Fact]
     public void Every_error_reaches_clients_in_its_fullest_form() =>
         ErrorCatalog.EnrichmentShouldBeComplete(typeof(Order).Assembly, typeof(PlaceOrderHandler).Assembly);
+
+    [Fact]
+    public void No_result_looks_like_the_envelope() =>
+        ResultShapes.ShouldNotLookLikeTheEnvelope(typeof(PlaceOrderHandler).Assembly);
     #endregion
 }

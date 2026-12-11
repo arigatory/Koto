@@ -8,11 +8,12 @@ Open-source набор NuGet-пакетов для DDD, CQRS, Event Sourcing и 
   предварительная — `0.5.0-preview.9` от 2026-11-30 (WolverineFx 6, Marten 9.64): модель ошибок и конверт (ADR-026), результат без `Unit`,
   неявный переход домен → приложение, проверки слоёв, карта домена (ADR-027), анализаторы `KOTO001` /
   `KOTO002` (ADR-028), фабрика значения только разбирает, `MustBeValueObjectOrNull` и `MustBePresent` (ревизия ADR-009).
-  Готовится `0.5.0-preview.10` (ветка `fix/review-2026-12`, не опубликована): исправления по ревью 2026-12 и повторному
-  ревью (ADR-029…039) — конкуренция и повтор команды в том же scope под транзакцией на время хендлера, одна дорога
-  событий через outbox, `DomainEventHandler<TEvent>` для правила на два агрегата, идемпотентность (потребитель, событие)
-  с отметкой в транзакции работы, HTTP-повторы только с ключом, анализаторы `KOTO003`–`KOTO005`, строгая привязка и
-  стартовые проверки, домен без часов, хранилище в памяти Koto.Testing как база.
+  Готовится `0.5.0-preview.10` (ветка `fix/review-2026-12`, не опубликована): исправления по трём ревью 2026-12
+  (ADR-029…043) — конкуренция и повтор команды в том же scope под транзакцией на время хендлера; одна дорога (коммитит
+  только единица работы Koto, хендлеры Wolverine и консьюмеры отправляют команду, вложенных команд нет); доменные события
+  синхронные, в транзакции команды; идемпотентность (потребитель, событие) с отметкой в транзакции команды; HTTP-успех
+  без конверта, статус только по коду; HTTP-повторы только с ключом; анализаторы `KOTO003`–`KOTO008`; строгая привязка и
+  стартовые проверки; домен без часов; хранилище в памяти Koto.Testing как база.
 - **Главный критерий:** код домена читается как спецификация, примеры понятны новичку, сложность берёт на себя
   библиотека. Эталон — `samples/Shop` (компилируется и тестируется в CI); рядом `samples/Shop.WithoutKoto` —
   тот же сервис без Koto. Сниппеты README и скилла копируются из примера: `python3 scripts/sync-snippets.py`
@@ -37,7 +38,7 @@ Open-source набор NuGet-пакетов для DDD, CQRS, Event Sourcing и 
 - Messaging: **Wolverine** + WolverineFx.Kafka
 - Event Sourcing: **Marten** (PostgreSQL)
 - ORM: **EF Core 10**
-- API: **FastEndpoints** + **Koto.Api.AspNetCore** (`AppResult<T>` → `Envelope<T>`: Minimal API, MVC, FastEndpoints)
+- API: **FastEndpoints** + **Koto.Api.AspNetCore** (`AppResult<T>` → результат или `Envelope<T>` отказа: Minimal API, MVC, FastEndpoints)
 - Observability: Serilog + OpenTelemetry .NET
 - Validation: FluentValidation **v12** (диапазон `[12.0.0,13.0.0)`, Apache 2.0)
 - Testing: xUnit + NSubstitute + AwesomeAssertions + Testcontainers.NET
@@ -66,16 +67,22 @@ Open-source набор NuGet-пакетов для DDD, CQRS, Event Sourcing и 
   Behaviors регистрируются как open generic и закрываются по **конкретному** типу команды/запроса.
   Стартовые проверки (`IKotoStartupCheck`, `Koto.Application/Startup`; вне generic host — `provider.ValidateKoto()`): у
   команды/запроса ровно один хендлер, результат не nullable, зависимости хендлеров и behaviors есть (по конструкторам, без создания), `IUnitOfWork` без
-  `AddTransactionBehavior()` — ошибка (явный отказ `WithoutTransactions()`), валидатор только на команду/запрос.
+  `AddTransactionBehavior()` — ошибка (команда, которая коммитит сама, — `INonTransactionalCommand`), валидатор только на
+  команду/запрос, у доменного события есть обработчик или `[NoHandler]`, хендлер Wolverine не берёт хранилище.
 - Конкуренция (ADR-029, ADR-035): у каждого агрегата токен (`xmin` / `Version`), транзакция БД держится всё время
   хендлера; при конфликте `TransactionBehavior` откатывает всё (трекер, outbox, очередь интеграционных событий, сырой
-  SQL) и повторяет команду в том же scope (`AddTransactionBehavior(maxAttempts)`), затем отвечает
-  `general.aggregate.conflict` (409). Хендлер может выполниться несколько раз — внешние вызовы идемпотентны.
-  Конфликт EF и Marten приходит как BCL `System.Data.DBConcurrencyException`.
+  SQL) и повторяет команду в том же scope (`AddTransactionBehavior(maxAttempts, slowTransaction)`), затем отвечает
+  `general.aggregate.conflict` (409). Хендлер может выполниться несколько раз — внешние вызовы идемпотентны; транзакция
+  держит соединение пула, поэтому внешний вызов — до или после команды (`KOTO007`), чтение — через соединение команды
+  (`KOTO008`); долгие транзакции видны в `koto.transaction.duration`. Конфликт EF и Marten приходит как BCL
+  `System.Data.DBConcurrencyException`.
+- Вложенных команд нет (ADR-042): команда и обработчик доменного события не отправляют команд (`KOTO006`,
+  `NestedCommandException`). Составление — через доменные события; последовательность команд собирает вызывающий
+  (эндпоинт, задача, консьюмер), каждая своей транзакцией.
 
 ### Result, Error, AppResult, Envelope (v0.5, ADR-026, ADR-027)
 - Три слоя: домен возвращает `Result` / `Result<T>` (ошибки `Error`), хендлеры — `AppResult` / `AppResult<T>`
-  (ошибки `EnrichedError`), API отдаёт `Envelope<T>` `{ success, result, errors[{code,message,field,details}], correlationId, timestamp }`.
+  (ошибки `EnrichedError`), API отдаёт успех как есть, а отказ — `Envelope<T>` `{ success, result, errors[{code,message,field,details}], correlationId, timestamp }`.
 - Операция без значения — `Result`, заканчивается `return Result.Ok;`. Типа `Unit` нет.
 - Доменный исход входит в `AppResult` неявно: `return new OrderNotFound(id);`, `return x.Errors;`,
   `return order.Cancel(reason, now);`. `ForField("email")` / `Enrich<MeetupFull>(full => …)` — только когда хендлеру есть что добавить.
@@ -87,16 +94,21 @@ Open-source набор NuGet-пакетов для DDD, CQRS, Event Sourcing и 
   (заголовок, статус), пробрасывать её нельзя — ошибка компиляции `KOTO002`.
 - `Result.Combine(...)`, `Result.Sequence/Traverse` собирают все ошибки.
 - Результат нельзя отбрасывать: `order.Cancel(...);` отдельной строкой — ошибка компиляции `KOTO001`
-  (намеренный сброс: `_ = …`); `.Value` без проверки — `KOTO005`. Анализаторы (`src/Koto.Analyzers`, ADR-028, ADR-033)
+  (намеренный сброс: `_ = …`); `.Value` без проверки — `KOTO005`; вложенная команда — `KOTO006`, HTTP и второе
+  соединение в транзакции команды — предупреждения `KOTO007`/`KOTO008`. Анализаторы (`src/Koto.Analyzers`, ADR-028, ADR-033, ADR-043)
   едут внутри пакета `Koto.Domain` и проверяют сам репозиторий.
 - Время в домен приходит параметром `DateTimeOffset now`; хендлер берёт его из `TimeProvider`. `DomainEvent` часов не читает
   и `OccurredAt` не имеет (момент — поле события из `now`); `IntegrationEvent.OccurredAt` обязателен, его задаёт производитель.
   Проверка — `Layers.DomainShouldNotReadTheClock`.
-- HTTP-статус — грубый класс (`*.not-found` 404, `*.already-*`/`*.conflict` 409, `*.rate-limited` 429,
-  `*.upstream-unavailable`/`-timeout`/`-failed` 503/504/502, `general.*`/с полем 400, иначе 422), при нескольких
+- На HTTP успех — сам результат (200) или 204 без тела, конверт — только у отказа (ADR-041); ответы не от эндпоинта
+  (401/403/404/405/415/429) — тоже конверт (`UseKotoErrorResponses()`).
+- HTTP-статус — грубый класс только по коду, поле его не меняет (`*.not-found` 404, `*.already-*`/`*.conflict` 409,
+  `*.rate-limited` 429, `*.upstream-unavailable`/`-timeout`/`-failed` 503/504/502, `general.*`/`validation.*` 400 — запрос
+  не понят, иначе 422, в том числе отказ домена с полем), при нескольких
   ошибках решает первая; `KotoApiOptions.Map<TException>(e => error)` для исключений, на которые клиент может
   отреагировать. Остальные исключения — 500. Классификатор один — `ErrorHttpStatus` (API и карта домена). Привязка
-  запроса строгая: ненулевое поле (и `null` в `List<string>`, ненулевое `init`-свойство) без значения — 400 с `field`,
+  запроса строгая: ненулевое поле в теле, маршруте и query string (и `null` в `List<string>` и значениях словаря, ненулевое
+  `init`-свойство) без значения — 400 с `field`,
   `T?` необязателен; нечитаемое тело — `general.request.malformed`.
 - Нет `Maybe<T>` — используем C# nullable (`T?`, `??`, `?.`). Нет `ErrorType` enum — смысл несёт код.
 
@@ -106,15 +118,15 @@ Open-source набор NuGet-пакетов для DDD, CQRS, Event Sourcing и 
 - `IIntegrationCommand` — команда другому сервису (fire-and-forget через Kafka).
 - `IIntegrationCommand<TResult>` — команда с ответом (HTTP или Kafka request/reply).
 - Правило: префикс `Integration` = пересекает границу сервиса.
-- Одна дорога публикации (ADR-030): доменные и интеграционные события пишет в outbox `IUnitOfWork.CommitAsync` в транзакции
-  коммита; под транзакцией Wolverine (`AutoApplyTransactions`) доменные события забирает скрейпер Koto
-  (`KotoDomainEventScraper`). `PublishDomainEventsFromEntityFrameworkCore` запрещён стартовой проверкой. Доменное → интеграционное —
-  `DomainEventTranslator<,>` (детерминированный `EventId`); событие без обработчика — ошибка старта или `[NotPublished]`.
-- Правило на два агрегата (ADR-036): второй агрегат меняет `DomainEventHandler<TEvent>` — `Then` (команда через диспетчер),
-  `IfRefused` (компенсация), один раз на (обработчик, `EventId`); обработчик доменного события без коммита — ошибка старта;
-  VO в доменных событиях переживают очередь (`DomainEventJson`, тест `DomainEvents.ShouldSurviveTheQueue`).
-- Потребитель обрабатывает событие один раз на пару (класс потребителя, `EventId`) — `IntegrationEventConsumerBase<T>` (ADR-031);
-  отметка пишется в транзакции работы, корреляция — только заголовком (ADR-037).
+- Одна дорога (ADR-042): коммитит только единица работы Koto. Хендлеры Wolverine и консьюмеры отправляют команду через
+  `ICqrsDispatcher` и хранилище не трогают (стартовая проверка); `AutoApplyTransactions`/`[Transactional]` не нужны.
+- Доменные события синхронные (ADR-040, заменил ADR-036): `IDomainEventHandler<TEvent>` исполняется в транзакции команды
+  (кругами, до десяти), отказ обработчика — отказ команды; правило на два агрегата — такой обработчик. В outbox идут
+  только интеграционные события: их публикует обработчик доменного события, они уходят с коммитом. Событие без
+  обработчика — ошибка старта или `[NoHandler]` (наследуется).
+- Потребитель обрабатывает событие один раз на пару (класс потребителя, `EventId`) — `IntegrationEventConsumerBase<T>.ToCommand`;
+  отметка пишется в транзакции команды (EF и Marten), отказ — ответ, конфликт и `IsTooEarly` — повтор; корреляция —
+  только заголовком (ADR-037).
 
 ### Архитектура
 - Поддерживаются Clean Architecture и Vertical Slice Architecture.

@@ -178,6 +178,10 @@ public void Every_error_is_named_by_a_test() =>
 [Fact]
 public void Every_error_reaches_clients_in_its_fullest_form() =>
     ErrorCatalog.EnrichmentShouldBeComplete(typeof(Order).Assembly, typeof(PlaceOrderHandler).Assembly);
+
+[Fact]
+public void No_result_looks_like_the_envelope() =>
+    ResultShapes.ShouldNotLookLikeTheEnvelope(typeof(PlaceOrderHandler).Assembly);
 ```
 <!-- /snippet -->
 

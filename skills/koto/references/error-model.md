@@ -6,7 +6,7 @@ One failure travels as a value from the aggregate to the client. Three layers, o
 |---|---|---|---|
 | Domain | `Result` / `Result<T>` | `Error` — abstract, every error is a record | Koto.Domain |
 | Application (handlers, dispatcher) | `AppResult` / `AppResult<T>` | `EnrichedError` — `Inner` + `Field` + `Details` | Koto.Application |
-| API (HTTP, SignalR, Kafka reply) | `Envelope<T>` | `EnvelopeError` `{ code, message, field, details }` | Koto.Application (`Envelope`), Koto.Api.* (HTTP status) |
+| API | HTTP: the result itself, a refusal as `Envelope<T>`; SignalR, Kafka reply: `Envelope<T>` | `EnvelopeError` `{ code, message, field, details }` | Koto.Application (`Envelope`), Koto.Api.* (HTTP status) |
 
 ## 1. Define errors as records
 
@@ -28,7 +28,7 @@ public sealed record EmailAlreadyRegistered(string Email)
 
 - `Error` is abstract; code `context.entity.problem`, ≥3 kebab-case segments (`KOTO003`/`KOTO004` check it; `ErrorCatalog.ShouldBeValid` — uniqueness).
 - The record's properties are `details` on the wire, camelCase; a `StronglyTypedId` is sent as its value.
-- `Errors.General` (create with `new`): `ValueIsRequired()`, `InvalidLength(Min, Max)`, `CollectionIsTooSmall(Min, Actual)`, `CollectionIsTooLarge(Max, Actual)`. No shared "not found"; prefer a record of your own whenever the rule has a name.
+- `Errors.General` (create with `new`): `ValueIsRequired()`, `InvalidLength(Min, Max)`, `CollectionIsTooSmall(Min, Actual)`, `CollectionIsTooLarge(Max, Actual)`. No shared "not found"; prefer a record of your own.
 - `Message` is `init`-able: `new OrderNotFound(id) { Message = "…" }`. No `Field` on a domain error, no `ErrorType` enum.
 
 ## 2. Results in the domain
@@ -56,21 +56,20 @@ Add to an error only when the handler knows something the domain does not:
 
 ## 4. Validation (Koto.Validation)
 
-Binding comes first: `T` must be sent, `T?` may be absent, an unreadable body is `general.request.malformed`. The handler parses the values it needs (`if (email.IsFailure) return email.Errors.ForField(nameof(command.Email));`). A validator covers what only the request needs, and `ValidationBehavior` answers one error per failure, bound to its field:
+Binding comes first: `T` must be sent (body, route, query string), `T?` may be absent, an unreadable body is `general.request.malformed`. The handler parses the values it needs (`if (email.IsFailure) return email.Errors.ForField(nameof(command.Email));`). A validator covers what never reaches the domain, and `ValidationBehavior` answers one error per failure, bound to its field:
 
 | Rule | Answer |
 |---|---|
-| `MustBePresent()` (what the type cannot make required) | `general.value.is-required` when missing |
 | `MustBeValueObjectOrNull(Phone.Create)` | absent is fine; a present value keeps the factory's record (`shop.phone.malformed`) |
 | `MustBeValueObject(Email.Create)` | required and parsed — only when the handler does not parse it itself |
 | plain FluentValidation | `validation.<rule>.failed` (`validation.not-empty.failed`) with `details.rule` |
 | `Must(…)` / `MustAsync(…)` | always `.WithErrorCode("shop.order.too-big")` — a full code is kept |
 
-## 5. On the wire: `Envelope<T>`
+## 5. On the wire: the result, or the envelope of a refusal
 
 ```json
-HTTP 200  { "success": true,  "result": "7c9e…", "errors": [],
-            "correlationId": "0f3c…", "timestamp": "2026-11-29T12:05:00Z" }
+HTTP 200  { "id": "7c9e…", "lines": [ … ] }
+HTTP 204
 
 HTTP 409  { "success": false, "result": null,
             "errors": [ { "code": "shop.order.already-cancelled", "message": "The order is already cancelled.",
@@ -78,9 +77,9 @@ HTTP 409  { "success": false, "result": null,
             "correlationId": "0f3c…", "timestamp": "2026-11-29T12:05:09Z" }
 ```
 
-- Success is wrapped too; a command without a value answers 200 with `result: null`. `details` is the record properties of the whole chain; `field` is camelCased.
-- Return `Guid`, a DTO record, `PagedList<T>` — not a typed id or an aggregate.
-- Minimal API / MVC: `dispatcher.SendAsync(cmd, ct).ToHttpResultAsync(httpContext)` / `.ToActionResultAsync(this)`. Other transports: `appResult.ToEnvelope(timeProvider.GetUtcNow(), correlationId)`.
+- On HTTP a success is the result itself (a void command: 204); only a refusal is the envelope. `details` is the record properties of the whole chain; `field` is camelCased.
+- Return `Guid`, a DTO record, `PagedList<T>` — not a typed id or an aggregate; never a type with both `Success` and `Errors` (`ResultShapes.ShouldNotLookLikeTheEnvelope`).
+- Minimal API / MVC: `dispatcher.SendAsync(cmd, ct).ToHttpResultAsync(httpContext)` / `.ToActionResultAsync(this)`. Other transports: `appResult.ToEnvelope(timeProvider.GetUtcNow(), correlationId)` is the whole answer.
 
 ### HTTP status — a coarse class (`ErrorHttpStatus`, the same for the API and the domain map)
 
@@ -92,17 +91,18 @@ HTTP 409  { "success": false, "result": null,
 | code contains `.already-` or ends with `.conflict` (`general.aggregate.conflict` after the command repeats ran out) | 409 |
 | code ends with `.unauthorized` / `.forbidden` | 401 / 403 |
 | code ends with `.rate-limited` / `.upstream-unavailable` / `.upstream-timeout` / `.upstream-failed` | 429 / 503 / 504 / 502 |
-| code starts with `general.` or `validation.`, or the error is bound to a `field` | 400 |
+| code starts with `general.` or `validation.` — a request not understood; a `field` does not change the status | 400 |
 | anything else — a business rule said no | 422 (`FallbackStatusCode`) |
 | an exception mapped with `Map<TException>(e => error)` | the status of that error's code |
 | a request aborted by the client | 499, no body |
-| any other exception (`UseKotoApi` / `UseKotoExceptionHandler`) | 500 |
+| an answer no endpoint wrote (401, 403, unknown route 404, 405, 415, 429) | its own status, `general.request.*`, `general.route.not-found`, … |
+| any other exception (`UseKotoApi` / `UseKotoErrorResponses`) | 500 |
 
 Configure with `AddKotoApi(o => o.Map(...))` / `AddKotoAspNetCore(o => o.Map(...))`. Map an exception only when a client can act on it.
 
 ## 6. Clients
 
-- Branch on `success`; on failure switch on `errors[].code`, read `details`, show `message` at the input named by `field`, the rest globally. 4xx/5xx bodies are the same envelope.
+- Branch on the status: 2xx is the result (204: none), 4xx/5xx the envelope — switch on `errors[].code`, read `details`, show `message` at the input named by `field`, the rest globally. One helper: `if (res.ok) return res.status === 204 ? undefined : res.json(); throw toEnvelope(await res.json().catch(() => null), res.status)` — a body that is not an envelope (a proxy's page) becomes an error from the status.
 - Another Koto service: `ServiceHttpClient.ReadResultAsync<T>(Http.GetAsync(…, ct), ct)` → `Result<T>` ([dotnet-service.md](dotnet-service.md#calling-another-service)).
 
 ## 7. Tests
@@ -117,20 +117,12 @@ Also `BeSuccess()` (`.Which` is the value), `HaveValue(x)`, `HaveError<TError>()
 
 ## Migration
 
-Guide with before/after code: `docs/migrations/0.4-to-0.5.md`. Bump every Koto package at once, build, start once, run the tests, and do what the compiler, the start-up checks and the one-line tests say. What they do **not** say:
+Guide with before/after code: `docs/migrations/0.4-to-0.5.md`. Bump every Koto package at once, build, start once, run the tests, and do what the compiler, the start-up checks and the one-line tests say. What they do **not** say (preview.9 → preview.10):
 
-### From 0.5.0-preview.9 to preview.10
+1. On HTTP a success is the result itself, a void command answers 204; a field-bound domain refusal is 422, not 400. Clients change with the server.
+2. A non-nullable request value missing or `null` (body, route, query string) is 400 `general.value.is-required`: make optional ones `T?`. Plain FluentValidation rules answer `validation.<rule>.failed`.
+3. A write conflict repeats the command, then answers 409 `general.aggregate.conflict`; a domain event handler's refusal refuses the command; an integration event leaves only with the commit.
+4. Remote failures are 502/503/504/429; writes are retried only with `WithIdempotencyKey`.
+5. Deploy consumers once they have caught up (new table `koto.consumed_messages`); Marten outside `Development` checks the schema instead of changing it.
 
-1. Domain events have no `OccurredAt` (a moment is a property from `now`); integration events need `{ OccurredAt = clock.GetUtcNow() }` and have no `CorrelationId` (header only).
-2. Strict binding: a non-nullable request property missing or `null` is 400 `general.value.is-required`; make optional ones `T?`. An unreadable body is `general.request.malformed`. Plain FluentValidation rules answer `validation.<rule>.failed`.
-3. A write conflict is a result: the command repeats in its own scope inside one transaction, then answers 409 `general.aggregate.conflict`. Remove `try/catch` of concurrency exceptions; make external writes idempotent.
-4. EF Core: a `Version` migration on non-PostgreSQL providers. Raw SQL in a handler is part of the command.
-5. `IIntegrationEventPublisher` sends with the commit. A domain event changing another aggregate → `DomainEventHandler<TEvent>`.
-6. Idempotency: the Postgres table is `koto.consumed_messages`; preview.9's `processed_messages` stays for old replicas — drop it after the rollout. Deploy when consumers have caught up.
-7. HTTP clients: POST/PUT/PATCH/DELETE are retried only with `WithIdempotencyKey`; remote failures are 502/503/504/429 (a foreign 400 is 502).
-8. Scheduling: the Quartz job key is `JobId` — delete old keys once.
-9. Commit the rewritten `docs/domain-map.md`; add the new one-line tests ([list](domain-as-spec.md#tests-the-rules-as-sentences)).
-
-### From earlier 0.5 previews and from 0.4
-
-The guide has a section per preview. Not seen by the compiler: void commands answer 200 instead of 204 and every body is the envelope (0.4); `MustBeValueObject` reports a missing value as `general.value.is-required`, and a value object's own "required" error is deleted (preview.4); clients read `success` and `errors[].code/message/field/details`.
+From earlier previews and 0.4: the guide has a section per preview.

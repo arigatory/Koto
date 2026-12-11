@@ -129,16 +129,19 @@ HTTP Request
         → aggregate.DoSomething()                     // Result<T>, Error из каталога
           → AddDomainEvent(new SomethingHappenedDomainEvent())
         → IRepository.Add(aggregate)
-        → IUnitOfWork.CommitAsync()                   // TransactionBehavior: транзакция на весь хендлер, outbox в ней
+        → IUnitOfWork.CommitAsync()                   // TransactionBehavior: транзакция на весь хендлер
+          → ChangeTheOther : IDomainEventHandler<SomethingHappened>   // второй агрегат, в той же транзакции;
+                                                                      // отказ обработчика = отказ команды
+          → AnnounceIt : IDomainEventHandler<SomethingHappened>
+              → IIntegrationEventPublisher.PublishAsync(V1)           // в outbox, уходит с коммитом
                                                        // конфликт версии → откат всего, повтор в том же scope
       ← AppResult<T>                                   // Errors: EnrichedError (ForField / Enrich)
-  ← Envelope<T> + HTTP-статус из KotoApiOptions        // { success, result, errors[], correlationId, timestamp }
+  ← 200 результат / 204; отказ — Envelope + статус по коду   // { success, result, errors[], correlationId, timestamp }
 
-Wolverine (async, from outbox):
-  → SomethingHappenedHandler                          // in-process подписчик (UseKotoInProcessMessaging)
-  → ChangeTheOther : DomainEventHandler<SomethingHappened>   // второй агрегат: команда через диспетчер, компенсация
-  → SomethingHappenedTranslator : DomainEventTranslator<SomethingHappened, SomethingHappenedV1>
-      → outbox → Kafka → other microservices           // EventId выводится из доменного: повтор не дублирует
-
-Интеграционное событие из самой команды: IIntegrationEventPublisher.PublishAsync(...) — уходит с коммитом команды.
+Outbox → Kafka → другие сервисы
+  → IntegrationEventConsumerBase<SomethingHappenedV1>.ToCommand(e)   // консьюмер отправляет одну команду;
+      → ICqrsDispatcher.SendAsync(command)                          // отметка «обработано» в её транзакции
 ```
+
+Одна дорога (ADR-042): коммитит только единица работы Koto. Хендлер Wolverine и консьюмер отправляют команду и
+хранилище не трогают; команда не отправляет команду (`NestedCommandException`, `KOTO006`).

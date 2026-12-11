@@ -11,13 +11,13 @@ Shop.Domain/
   Customers/   Customer.cs  Email.cs  CustomerErrors.cs
   Orders/      Order.cs  OrderLine.cs  OrderErrors.cs  OrderEvents.cs
 Shop.Application/
-  Customers/   RegisterCustomer.cs  ICustomerRepository.cs
-  Orders/      PlaceOrder.cs  CancelOrder.cs  GetOrder.cs  IOrderRepository.cs  OrderNotFound.cs
+  Customers/   RegisterCustomer.cs  OpenOrders.cs  ICustomerRepository.cs
+  Orders/      PlaceOrder.cs  CancelOrder.cs  FindOrders.cs  AnnounceTheCancellation.cs  IOrderRepository.cs
 ```
 
 - Folders are named after the business (`Orders/`), never after the kind of class (`Entities/`, `Errors/`).
 - `<Aggregate>Errors.cs` reads as the list of its rules; same for `<Aggregate>Events.cs`.
-- A use case is one file: the command (or query), its validator if any, its handler.
+- A use case is one file: the command (or query), its validator if any, its handler; reactions to an event too.
 
 ## An aggregate
 
@@ -80,7 +80,8 @@ Write every aggregate to this recipe:
 | Creation | A private constructor and a static factory named by the business verb. `Result<Order> Place(...)`, `Result<Customer> Register(Email email)` when it can refuse; the aggregate itself when it cannot |
 | Time | A `DateTimeOffset now` parameter |
 | What happened | `AddDomainEvent(new <PastTense>DomainEvent(...))` after the state changed: a fact in business words — ids, value objects, numbers. The base adds only `EventId`; a moment that matters is a property from `now` |
-| An event nobody in the service reacts to | `[NotPublished]` |
+| An event nobody in the service reacts to | `[NoHandler]` — inherited: for an event-sourced aggregate mark one base type of its events |
+| A part inside the aggregate | `sealed class Line : Entity<LineId>` with an `internal` constructor; changed only through the root |
 | A new identity | `OrderId.New()` — `Guid.NewGuid()` lives only in the id type |
 | State | `{ get; }` or `{ get; private set; }`. Nothing outside the aggregate changes it |
 | EF Core | If the context needs it, add `private Order() { }` and nothing else for the database |
@@ -105,8 +106,8 @@ public sealed record CancellationWindowClosed(DateTimeOffset ClosedAt)
 ```
 
 - One record per rule, named so that `return new <Name>(…)` reads as the reason: `OrderAlreadyCancelled`, not `InvalidState`. Prefer it to the shared `Errors.General.*`.
-- The properties are what the client needs to react: the limit, the time, the id.
-- Code `<context>.<entity>.<problem>`: `.not-found` → 404, `.already-` → 409, otherwise 422 (400 when bound to a field).
+- The properties are what the client needs to react: the limit, the time, the id — primitives (`decimal Rubles`), since `details` is JSON.
+- Code `<context>.<entity>.<problem>`: `.not-found` → 404, `.already-` → 409, otherwise 422; a field never changes it.
 - An error only a handler can detect (`OrderNotFound`, `EmailAlreadyRegistered`) lives in the application project.
 
 ## A value object
@@ -164,24 +165,29 @@ the aggregate, no two changed aggregates in one handler, no rule in the handler:
 |---|---|
 | Changes A, reads B ("a banned member cannot join") | B is a **read-only argument**: `meetup.Join(member, now)` → `if (member.IsBanned) return new BannedMemberCannotJoin(member.Id);`. Or pass only the fact: `meetup.Join(member.Id, member.IsBanned, now)` |
 | Changes A from a decision over A and B ("the price for this customer and order") | A **domain service**: a static class named by the business with a pure function → `Result<T>`; A takes the decision: `var price = Pricing.For(customer, order); if (price.IsFailure) return price.Errors; return order.Confirm(price.Value, now);` |
-| Changes A and B ("points sent are received") | A changes in its command and raises an event; B changes in a `DomainEventHandler<TEvent>` |
+| Changes A and B ("an order counts against the customer's limit") | A changes in its command and raises an event; B changes in an `IDomainEventHandler<TEvent>` |
 
+<!-- snippet:koto/domain-event-handler -->
 ```csharp
-public sealed class CreditTheRecipient : DomainEventHandler<PointsSent>
+public sealed class CountTheOpenOrder(ICustomerRepository customers) : IDomainEventHandler<OrderPlacedDomainEvent>
 {
-    protected override ICommand Then(PointsSent sent) =>
-        new ReceivePoints(sent.TransferId, sent.To, sent.Points);
+    public async Task<AppResult> HandleAsync(OrderPlacedDomainEvent placed, CancellationToken ct)
+    {
+        var customer = await customers.GetByIdAsync(placed.CustomerId, ct);
+        if (customer is null) return new CustomerNotFound(placed.CustomerId.Value);
 
-    protected override ICommand? IfRefused(PointsSent sent, IReadOnlyList<EnrichedError> errors) =>
-        new ReturnPoints(sent.TransferId, sent.From, sent.Points);      // undo A's change
+        return customer.TakeOrder();
+    }
 }
 ```
+<!-- /snippet -->
 
-`Then` is an ordinary command (validation, commit, repeat on conflict); the base handles each event once, so B needs no
-idempotency of its own. B's refusal is a business outcome: `IfRefused` returns the command that undoes A's change, and
-that command must not refuse for the same reason (points go back even to a frozen account). Without `IfRefused` a
-refusal goes to the dead letter queue. Between the two transactions an observer sees A changed and B not yet.
-Wiring and guarantees: README of Koto.Messaging.Wolverine.
+The handler runs inside the command's transaction, after A's changes are saved and before the commit: it sees them,
+and its refusal refuses the command — nothing is saved, the client gets the refusal (`shop.customer.too-many-open-orders`).
+No compensation, no idempotency of its own. Events its aggregate raises run the next round (at most ten: a cycle stops
+the command). It never sends a command (`KOTO006`); a slow call to another system does not belong here (`KOTO007`).
+Telling other services is the same kind of handler: it calls `IIntegrationEventPublisher`, and the event leaves with
+the commit (`Shop.Application/Orders/AnnounceTheCancellation.cs`).
 
 The read aggregate of the first two forms is not locked; a rule that must hold while B changes at the same moment means
 the data belongs in one aggregate. Test the rule on the aggregate and the order of refusals in a `Scenario`.
@@ -206,9 +212,21 @@ public void An_order_cannot_be_cancelled_once_the_window_has_closed()
   names the starting point (`OrderPlacedAtNoon()`). The value is `.Should().BeSuccess().Which`, not `.Value`.
 - Assert the refusal by type and data (`BeFailureWith<T>().Which…`), what happened by the event (`HaveRaised<T>()`),
   and that a refusal changed nothing (`HaveRaisedNothing()` / `NotHaveRaised<T>()`).
-- `using Koto.Testing.Assertions;` gives `Should()` on results and aggregates, `using AwesomeAssertions;` on the rest.
 - An event-sourced aggregate starts from `Given.History<Account>(new AccountOpened(id), new CoinsDeposited(10))`.
-- A test clock: `sealed class Clock(DateTimeOffset now) : TimeProvider { public override DateTimeOffset GetUtcNow() => now; }`.
+- A test clock that a story moves on:
+
+<!-- snippet:koto/test-clock -->
+```csharp
+internal sealed class Clock(DateTimeOffset now) : TimeProvider
+{
+    private DateTimeOffset _now = now;
+
+    public void Advance(TimeSpan by) => _now += by;
+
+    public override DateTimeOffset GetUtcNow() => _now;
+}
+```
+<!-- /snippet -->
 
 Eight one-line tests every service has (`using Koto.Testing.Architecture;`, `using Koto.Testing.Catalog;`):
 
@@ -219,13 +237,14 @@ Eight one-line tests every service has (`using Koto.Testing.Architecture;`, `usi
 [Fact] public void Every_error_has_a_valid_and_unique_code() => ErrorCatalog.ShouldBeValid(typeof(Order).Assembly, typeof(PlaceOrderHandler).Assembly);
 [Fact] public void Every_error_is_named_by_a_test() => ErrorCatalog.ShouldBeCovered(typeof(ArchitectureTests).Assembly, typeof(Order).Assembly, typeof(PlaceOrderHandler).Assembly);
 [Fact] public void Every_error_reaches_clients_in_its_fullest_form() => ErrorCatalog.EnrichmentShouldBeComplete(typeof(Order).Assembly, typeof(PlaceOrderHandler).Assembly);
-[Fact] public void Every_domain_event_survives_the_queue() => DomainEvents.ShouldSurviveTheQueue(typeof(Order).Assembly);   // with Wolverine
+[Fact] public void No_result_looks_like_the_envelope() => ResultShapes.ShouldNotLookLikeTheEnvelope(typeof(PlaceOrderHandler).Assembly);
 [Fact] public void The_domain_map_is_up_to_date() => DomainMap.ShouldBeUpToDate("../docs/domain-map.md", [typeof(Order).Assembly, typeof(PlaceOrderHandler).Assembly]);
 ```
 
 `ShouldBeCovered` counts an error named (by type or by code) in a test that runs. The map test writes
-`docs/domain-map.md` from the code — operations with their refusals and events, domain services, errors with their
-HTTP status, every command's answers — and fails once when it changed: run again and commit. Read it first in an
+`docs/domain-map.md` from the code — operations with their refusals and events, entities and facts with their
+conditions, errors with their HTTP status, every command's answers and what its domain events set off in its
+transaction — and fails once when it changed: run again and commit. Read it first in an
 unfamiliar service; after a change of behaviour read its diff (it shows no conditions: read those in the code diff).
 Never edit it by hand.
 
@@ -243,6 +262,5 @@ await shop.Fails<OrderAlreadyCancelled>(new CancelOrderCommand(order, "Again, la
 
 ## Specifications next to the code
 
-A spec (OpenSpec, a PRD) describes a change not built yet. Once built, the rules are in the domain and its tests, "what
-does the system do" is the domain map, "why" is an ADR; the spec is archived. When a spec and the code disagree, the
-code is right. Link to the domain map instead of copying rules into a document.
+A spec describes a change not built yet; once built, the rules are the domain and its tests, "what" is the domain map,
+"why" an ADR. When a spec and the code disagree, the code is right.

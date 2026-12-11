@@ -1,18 +1,18 @@
 # Koto.Api.AspNetCore
 
-ASP.NET Core integration for Koto results: map a handler's `AppResult<T>` to the Koto **Envelope**
-response from **Minimal APIs**, **MVC controllers** or any other ASP.NET Core host.
+ASP.NET Core integration for Koto results: map a handler's `AppResult<T>` to an HTTP answer — the result itself on
+success, the Koto **Envelope** on a refusal — from **Minimal APIs**, **MVC controllers** or any other ASP.NET Core host.
 `Koto.Api.FastEndpoints` builds on this package.
 
 ## What you get
 
-- `ToHttpResult()` / `ToHttpResultAsync()` — `AppResult<T>` → `IResult` (Minimal API)
-- `ToActionResult()` / `ToActionResultAsync()` — `AppResult<T>` → `ActionResult<Envelope<T>>` (MVC)
+- `ToHttpResult()` / `ToHttpResultAsync()` — `AppResult<T>` → `IResult`: `Ok<T>` (200), `NoContent` (204 for `AppResult`), the envelope on failure (Minimal API)
+- `ToActionResult()` / `ToActionResultAsync()` — `AppResult<T>` → `ActionResult<T>`; `AppResult` → `IActionResult` (204) (MVC)
 - `KotoApiOptions` — the coarse error → HTTP status classifier and the guard mode
 - `EnrichmentGuard` — fails fast (Development) when a handler forgot a fuller typed error
 - `ServerError` — the error behind every 500 (`general.server.internal-error`)
-- `KotoJson.UseStrictBinding()` — a non-nullable property of a request is required (`general.value.is-required` + `field`)
-- `KotoExceptionResponse` / `UseKotoExceptionHandler()` — exceptions as the envelope: 500, mapped errors, 499 for an abandoned request
+- `KotoJson.UseStrictBinding()` — a non-nullable property of a request (and a `Dictionary<string, string>` value) is required (`general.value.is-required` + `field`)
+- `UseKotoErrorResponses()` — exceptions as the envelope (500, mapped errors, 499 for an abandoned request) and the envelope for answers no endpoint wrote: 401 `general.request.unauthorized`, 403 `general.request.forbidden`, the 404 of an unknown route `general.route.not-found`, 405 `general.method.not-allowed`, 415 `general.media-type.unsupported`, 429 `general.request.rate-limited`, another bodiless 4xx/5xx `general.request.refused` / `general.server.internal-error` (records `NotSignedIn`, `NotAllowed`, `NoSuchRoute`, `MethodNotAllowed`, `MediaTypeNotSupported`, `TooManyRequests`, `RequestRefused`). `HEAD` and 304 get no body
 
 Only application results are accepted. A domain `Result<T>` has no `ToHttpResult`: returned from a
 handler it becomes an `AppResult<T>` implicitly (see `Koto.Application`).
@@ -21,7 +21,9 @@ handler it becomes an `AppResult<T>` implicitly (see `Koto.Application`).
 
 ```json
 HTTP 200
-{ "success": true,  "result": { "id": "…" }, "errors": [], "correlationId": "0f3c…", "timestamp": "2026-11-08T02:11:03Z" }
+{ "id": "…" }
+
+HTTP 204
 
 HTTP 422
 { "success": false, "result": null,
@@ -30,9 +32,11 @@ HTTP 422
   "correlationId": "0f3c…", "timestamp": "2026-11-08T02:11:09Z" }
 ```
 
-Void commands respond `200` with `"result": null`. Failures are sent as `Envelope<object?>` — the same
-keys with `result: null` — so `Envelope<T>` is the declared schema for the endpoint (`.Produces<Envelope<T>>()`
-in Minimal API, automatic in `Koto.Api.FastEndpoints`) and OpenAPI documents real properties.
+A success is the result itself ([ADR-041](https://github.com/arigatory/Koto/blob/main/adr/ADR-041-http-success-without-envelope.md)):
+no time, no correlation id in its body, so two identical GETs answer the same bytes; a command without a value answers
+`204`. Failures are sent as `Envelope<object?>` with `result: null` — declare `.Produces<T>()` and
+`.Produces<Envelope<object?>>(400)` in Minimal API (automatic in `Koto.Api.FastEndpoints`). A result must not look like
+the envelope (both `Success` and `Errors`): `ResultShapes.ShouldNotLookLikeTheEnvelope` in Koto.Testing checks it.
 Non-JSON responses (files, streams) stay outside the envelope. `timestamp` comes from the registered `TimeProvider` (`TimeProvider.System` unless you
 register another one before `AddKotoAspNetCore`).
 
@@ -41,7 +45,7 @@ register another one before `AddKotoAspNetCore`).
 ```csharp
 builder.Services.AddKotoAspNetCore(); // optional: o => o.Map("payments.gateway.failed", 502)
 // ...
-app.UseKotoExceptionHandler();        // exceptions and binding failures as the envelope
+app.UseKotoErrorResponses();          // exceptions, binding failures and bodiless 4xx/5xx as the envelope
 ```
 
 Minimal API:
@@ -49,14 +53,14 @@ Minimal API:
 ```csharp
 app.MapPost("/orders", (PlaceOrderCommand cmd, ICqrsDispatcher dispatcher, HttpContext ctx, CancellationToken ct)
     => dispatcher.SendAsync(cmd, ct).ToHttpResultAsync(ctx))
-   .Produces<Envelope<Guid>>();   // the raw id goes to the wire, not the OrderId
+   .Produces<Guid>();   // the raw id goes to the wire, not the OrderId
 ```
 
 MVC controller:
 
 ```csharp
 [HttpPost]
-public Task<ActionResult<Envelope<Guid>>> Place(PlaceOrderCommand cmd, CancellationToken ct)
+public Task<ActionResult<Guid>> Place(PlaceOrderCommand cmd, CancellationToken ct)
     => _dispatcher.SendAsync(cmd, ct).ToActionResultAsync(this);
 ```
 
@@ -75,10 +79,11 @@ Clients react to `errors[].code`; the status exists for the machinery that never
 | `*.forbidden` | 403 |
 | `*.rate-limited` | 429 |
 | `*.upstream-unavailable` / `*.upstream-timeout` / `*.upstream-failed` (a dependency failed, see Koto.Infrastructure.Http) | 503 / 504 / 502 |
-| `general.*`, `validation.*`, error bound to a field | 400 |
+| `general.*`, `validation.*` — a request not understood | 400 |
 | everything else | **422** (`FallbackStatusCode`) |
 
-A failed result is a rule violation the client can act on — never 500. For several errors the
+Only the code decides: a field (`ForField`) does not change the status, so a refusal of the domain bound to a field is
+422. A failed result is a rule violation the client can act on — never 500. For several errors the
 **first** one decides, and `Result.Combine` keeps the order you wrote. Customize:
 
 ```csharp
@@ -110,13 +115,14 @@ in every Koto host, FastEndpoints included: a value of the wrong type is `genera
 a field. The serializer's own message is not sent to the client.
 
 MVC answers through `ApiBehaviorOptions.InvalidModelStateResponseFactory` (`KotoModelState.ToEnvelope`); Minimal APIs
-throw binding failures (`RouteHandlerOptions.ThrowOnBadRequest`) to `app.UseKotoExceptionHandler()`. Responses are
+throw binding failures (`RouteHandlerOptions.ThrowOnBadRequest`) to `app.UseKotoErrorResponses()`; a missing query
+value there is `general.request.malformed` without `is-required` (FastEndpoints checks a GET field by field). Responses are
 not made strict. For your own `JsonSerializerOptions`: `options.UseStrictBinding()`; to answer a `JsonException` the
 same way: `KotoJson.ErrorsFor(exception)`.
 
 ## Exceptions
 
-Exceptions are for the unexpected. `app.UseKotoExceptionHandler()` answers them with the envelope and logs each once,
+Exceptions are for the unexpected. `app.UseKotoErrorResponses()` answers them with the envelope and logs each once,
 at the level it deserves:
 
 | Exception | Status | Body | Log |
@@ -153,11 +159,16 @@ Override with `o.EnrichmentGuard = EnrichmentGuardMode.Off / Warn / Throw`.
 
 - Strict binding: a non-nullable property missing or `null` is a 400 `general.value.is-required` with `field`; make
   optional properties nullable (`string? Note` may be absent with or without `= null`). `List<string>` refuses `null`
-  elements, a non-nullable `init` property left `null` is required. Minimal APIs need `app.UseKotoExceptionHandler()`
-  for the envelope.
+  elements and `Dictionary<string, string>` refuses `null` values, a non-nullable `init` property left `null` is
+  required. Minimal APIs need `app.UseKotoErrorResponses()` for the envelope.
+- A success is the result itself, a void command answers 204: `ToHttpResult` gives `Ok<T>` / `NoContent`,
+  `ToActionResult` gives `ActionResult<T>` / `IActionResult`; `ResolveStatusCode(AppResult)` on success is 204.
+  Refusals are unchanged.
+- A field-bound domain refusal answers 422, not 400 (`ErrorHttpStatus.Of(code)`).
+- `UseKotoExceptionHandler()` is `UseKotoErrorResponses()`: it also answers 401/403/404/405/415/429 with the envelope.
 - A body of the wrong shape is `general.request.malformed` in every host: with `field` for a value of the wrong type,
   without one for a document that is not JSON; the message does not repeat the serializer's.
-- `UseKotoExceptionHandler(ctx => …)` → `UseKotoExceptionHandler()`; `Map<TException>(e => error)` for exceptions a
+- `UseKotoExceptionHandler(ctx => …)` → `UseKotoErrorResponses()`; `Map<TException>(e => error)` for exceptions a
   client can act on; an aborted request is 499 without a body.
 - New status classes: `*.rate-limited` 429, `*.upstream-unavailable` 503, `*.upstream-timeout` 504,
   `*.upstream-failed` 502.
@@ -166,5 +177,5 @@ Guide with before/after code: [From 0.5.0-preview.9 to preview.10](https://githu
 
 ## Upgrading from 0.4
 
-0.5 replaces Problem Details with the `Envelope<T>` (void commands answer 200, not 204), renames `KotoHttpErrorOptions` to `KotoApiOptions` (`MapSuffix` / `MapPrefix` → `Map(rule)`), accepts only `AppResult<T>` in `ToHttpResult` / `ToActionResult`, and deletes `KotoProblemDetails`. The step-by-step guide for the whole suite, with before/after code, is
+0.5 replaces Problem Details with the `Envelope<T>` of a refusal (a success stays the bare result, a void command 204), renames `KotoHttpErrorOptions` to `KotoApiOptions` (`MapSuffix` / `MapPrefix` → `Map(rule)`), accepts only `AppResult<T>` in `ToHttpResult` / `ToActionResult`, and deletes `KotoProblemDetails`. The step-by-step guide for the whole suite, with before/after code, is
 [docs/migrations/0.4-to-0.5.md](https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md).

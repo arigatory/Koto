@@ -134,9 +134,10 @@ Errors found by a validator are bound to their field by the library (see `Koto.V
 
 Do not return `x.FirstError` — it is one error of several, and the compiler rejects it (`KOTO002`). Return `x.Errors`.
 
-## Envelope — one shape for every transport
+## Envelope — the shape of a refusal; the whole answer on transports without a status
 
-```json
+```jsonc
+// SignalR / Kafka reply: success too; on HTTP a success is the bare result (ADR-041)
 { "success": true,  "result": { "id": "…" }, "errors": [], "correlationId": "0f3c…", "timestamp": "2026-11-08T02:11:03Z" }
 
 { "success": false, "result": null,
@@ -155,11 +156,12 @@ public async Task<Envelope<ChatReplyDto>> Ask(AskCommand command)          // Si
 }
 ```
 
-On HTTP every failure is sent as `Envelope<object?>`, so `result` is `null` whatever the result type;
-`ToEnvelope<T>` on a typed transport (a hub method returning `Envelope<Guid>`) yields `default(T)` on
-failure, so prefer reference DTOs there. `field` is camelCased per path segment to match the JSON the
-client sent; `success` is the discriminator clients branch on. HTTP status codes remain meaningful and
-are chosen by the API layer (`Koto.Api.AspNetCore`).
+On HTTP a success is the result itself (a void command: 204) and only a failure is the envelope, sent as
+`Envelope<object?>` ([ADR-041](https://github.com/arigatory/Koto/blob/main/adr/ADR-041-http-success-without-envelope.md));
+on another transport (SignalR, a Kafka reply) `ToEnvelope` is the whole answer and `success` is the discriminator.
+`ToEnvelope<T>` on a typed transport (a hub method returning `Envelope<Guid>`) yields `default(T)` on failure, so prefer
+reference DTOs there. `field` is camelCased per path segment to match the JSON the client sent. HTTP status codes are
+chosen by the API layer (`Koto.Api.AspNetCore`) from the code alone (`ErrorHttpStatus.Of(code)`).
 
 ## Pipeline behaviors
 
@@ -254,6 +256,9 @@ EF Core with `ToPagedListAsync` in `Koto.Infrastructure.EFCore`.
 - Domain events are handled inside the commit by `IDomainEventHandler<TEvent>` (ADR-040); `DomainEventJson` is gone.
 - `WithoutTransactions()`, `IUnitOfWork.HasActiveTransaction` / `CurrentTransaction` and nested commands are gone: a
   command sent inside a command throws `NestedCommandException` (ADR-042). `IEventSourcedRepository.SaveAsync` is gone.
+- `AddTransactionBehavior(maxAttempts, slowTransaction)`: a transaction longer than the threshold (500 ms) is logged at
+  `Warning` and measured in `koto.transaction.duration`.
+- `ErrorHttpStatus.Of(code, fallback)`: the status comes from the code alone; a field-bound domain refusal is 422.
 
 Guide with before/after code: [From 0.5.0-preview.9 to preview.10](https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md#from-050-preview9-to-preview10).
 
