@@ -22,6 +22,8 @@ public static class WolverineOptionsExtensions
         ArgumentException.ThrowIfNullOrWhiteSpace(postgresConnectionString);
 
         options.PersistMessagesWithPostgresql(postgresConnectionString);
+        // Wolverine's tables are the library's, not the domain's: built on start in every environment (ADR-030 §8).
+        options.AutoBuildMessageStorageOnStartup = JasperFx.AutoCreate.CreateOrUpdate;
         options.Policies.UseDurableOutboxOnAllSendingEndpoints();
         options.UseEntityFrameworkCoreTransactions();
         return options;

@@ -47,10 +47,15 @@ public sealed class ParallelCopiesTests(PostgresContainerFixture fixture)
         public int Value;
     }
 
-    private static PostgresProcessedMessageStore Replica(NpgsqlDataSource dataSource) => new(
-        dataSource,
-        Options.Create(new PostgresProcessedMessageStoreOptions { Schema = "replicas" }),
-        Options.Create(new KotoWolverineOptions()));
+    private static PostgresProcessedMessageStore Replica(NpgsqlDataSource dataSource)
+    {
+        var store = new PostgresProcessedMessageStore(
+            dataSource,
+            Options.Create(new PostgresProcessedMessageStoreOptions { Schema = "replicas" }),
+            Options.Create(new KotoWolverineOptions()));
+        store.CreateSchemaAsync().GetAwaiter().GetResult(); // what the host does when it is starting
+        return store;
+    }
 
     [Fact]
     public async Task Two_replicas_receiving_one_event_at_once_consume_it_once_and_the_loser_is_retried()

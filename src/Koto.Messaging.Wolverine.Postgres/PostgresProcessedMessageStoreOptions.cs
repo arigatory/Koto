@@ -13,8 +13,9 @@ public sealed class PostgresProcessedMessageStoreOptions
     public string Table { get; set; } = "consumed_messages";
 
     /// <summary>
-    /// When <c>true</c> (default), the schema, table, and index are created on first use
-    /// (<c>CREATE ... IF NOT EXISTS</c>). Disable when migrations are managed externally.
+    /// When <c>true</c> (default), the schema, table and index are created when the host is starting, in every
+    /// environment (<c>CREATE … IF NOT EXISTS</c>). Turned off, nothing creates them: create the table yourself before
+    /// the service starts (its DDL is in the remarks of <see cref="PostgresProcessedMessageStore"/>), or every claim fails.
     /// </summary>
     public bool AutoCreateSchema { get; set; } = true;
 

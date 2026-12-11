@@ -282,3 +282,16 @@ Wolverine. Событие уходит вместе с коммитом и от�
   их не создаёт, и хост падает на `wolverine_nodes`.
 - Тестовый хост работает в `Development` (`WebApplicationFactory` по умолчанию); хост на `Host.CreateDefaultBuilder()`
   вызывает `.UseEnvironment(Environments.Development)`. Тесты: `tests/Koto.EventSourcing.Marten.Tests/SchemaOnStartupTests.cs`.
+
+**Служебные таблицы библиотеки (решение владельца 2026-12-11).** Таблицы Wolverine (`wolverine_nodes`, входящие и
+исходящие конверты, DLQ и прочие) и `koto.consumed_messages` одинаковы у всех сервисов и не зависят от домена, поэтому
+создаются на старте хоста в любом окружении, а не во время запросов; миграциями управляется только схема домена.
+Реализация: `UseKotoInProcessMessaging` регистрирует `LibraryTablesOnStart` — в `StartingAsync`, до любого `StartAsync`,
+`IMessageStore.Admin.MigrateAsync(AutoCreate.CreateOrUpdate)`; `UseKotoDurableOutbox` явно задаёт
+`AutoBuildMessageStorageOnStartup = CreateOrUpdate`; `AddPostgresProcessedMessageStore` регистрирует
+`ProcessedMessageTableOnStart` (`CreateSchemaAsync` под advisory lock в `StartingAsync`), ленивое создание при первом
+захвате удалено. `PostgresProcessedMessageStoreOptions.AutoCreateSchema = false` выключает создание: таблицу (DDL — в
+remarks `PostgresProcessedMessageStore`) создают сами до старта, иначе каждый захват падает. Тесты:
+`Koto.Messaging.Wolverine.Postgres.Tests/Startup/LibraryTablesOnStartTests` (EF Core, Production) и
+`Koto.EventSourcing.Marten.Tests/SchemaOnStartupTests` (Marten вне Development: служебные таблицы есть, `mt_*` нет).
+
