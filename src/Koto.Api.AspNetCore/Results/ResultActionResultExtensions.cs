@@ -16,9 +16,38 @@ public static class ResultActionResultExtensions
     {
         ArgumentNullException.ThrowIfNull(result);
         ArgumentNullException.ThrowIfNull(controller);
-        return result.IsSuccess
-            ? controller.Ok(result.Value)
-            : Refusal(result.Errors, result.ResolveStatusCode(controller.HttpContext), controller, correlationId);
+        if (result.IsFailure)
+            return Refusal(result.Errors, result.ResolveStatusCode(controller.HttpContext), controller, correlationId);
+        return result.Value switch
+        {
+            NoBody => controller.NoContent(),
+            Outcome outcome => throw OutcomeAnswers.NotAnAnswer(outcome),
+            var value => controller.Ok(value),
+        };
+    }
+
+    /// <summary>
+    /// Answers a command with an <see cref="Outcome"/>: <paramref name="answer"/> says what the client hears for each
+    /// outcome (a value with 200, <see cref="NoBody"/> for 204, or an error); a refusal of the command is answered as it
+    /// is. The compiler checks that the answer names every outcome (KOTO009).
+    /// </summary>
+    public static ActionResult<TResult> ToActionResult<TOutcome, TResult>(
+        this AppResult<TOutcome> result, ControllerBase controller, Func<TOutcome, AppResult<TResult>> answer, string? correlationId = null)
+        where TOutcome : Outcome
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        ArgumentNullException.ThrowIfNull(answer);
+        return OutcomeAnswers.Answer(result, answer).ToActionResult(controller, correlationId);
+    }
+
+    /// <summary>Awaits a command with an <see cref="Outcome"/> and answers it — <c>.ToActionResultAsync(this, answer: Answer)</c>.</summary>
+    public static async Task<ActionResult<TResult>> ToActionResultAsync<TOutcome, TResult>(
+        this Task<AppResult<TOutcome>> pending, ControllerBase controller, Func<TOutcome, AppResult<TResult>> answer, string? correlationId = null)
+        where TOutcome : Outcome
+    {
+        ArgumentNullException.ThrowIfNull(pending);
+        var result = await pending.ConfigureAwait(false);
+        return result.ToActionResult(controller, answer, correlationId);
     }
 
     /// <summary>Maps a result without a value: 204 without a body on success, the envelope on failure.</summary>

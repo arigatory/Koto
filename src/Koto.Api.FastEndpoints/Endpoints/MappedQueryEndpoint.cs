@@ -21,6 +21,7 @@ public abstract class MappedQueryEndpoint<TRequest, TQuery, TResult> : Endpoint<
     protected abstract TQuery ToQuery(TRequest request);
 
     /// <inheritdoc/>
-    public sealed override Task HandleAsync(TRequest req, CancellationToken ct) =>
-        this.SendDispatchAsync(Resolve<App.ICqrsDispatcher>().QueryAsync<TResult>(ToQuery(req), ct), ct);
+    public sealed override async Task HandleAsync(TRequest req, CancellationToken ct) =>
+        await this.SendAppResultAsync(await Resolve<App.ICqrsDispatcher>().QueryAsync<TResult>(ToQuery(req), ct).ConfigureAwait(false), ct)
+            .ConfigureAwait(false);
 }
