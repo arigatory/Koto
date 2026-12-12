@@ -93,8 +93,10 @@ public static partial class KotoFastEndpointsConfig
     /// <c>string? Note</c> may be absent. A value this request carries in the route (<c>POST /orders/{orderId}/cancel</c>)
     /// or the query string (<c>POST /search?dryRun=true</c>), and a property with a FastEndpoints binding attribute
     /// (<c>[FromClaim]</c>, <c>[FromHeader]</c>, <c>[QueryParam]</c>…), is not required in the body. A body that cannot
-    /// be read answers as in every Koto host (<see cref="KotoJson.ErrorsFor(System.Text.Json.JsonException)"/>).
-    /// Responses are not affected.
+    /// be read answers as in every Koto host (<see cref="KotoJson.ErrorsFor(System.Text.Json.JsonException)"/>). An empty
+    /// body with <c>Content-Type: application/json</c> where none is expected — a GET, HEAD, DELETE or OPTIONS, a request
+    /// whose every property comes from the route or the query string — reads as an empty object, so the route and the
+    /// query string decide. Responses are not affected.
     /// </summary>
     public static Config UseStrictBinding(this Config config)
     {
@@ -105,12 +107,11 @@ public static partial class KotoFastEndpointsConfig
         var strict = serializer.Options.TypeInfoResolver;
         var relaxed = new System.Collections.Concurrent.ConcurrentDictionary<(Type, string), JsonSerializerOptions>();
 
-        serializer.RequestDeserializer = (request, type, context, ct) =>
+        serializer.RequestDeserializer = async (request, type, context, ct) =>
         {
-            if (context is not null)
-                return NotNull(request.ReadFromJsonAsync(type, context.Options, ct));
-            var options = serializer.Options;
-            if (BoundOutsideTheBody(request, type) is { Count: > 0 } names)
+            var names = BoundOutsideTheBody(request, type);
+            var options = context?.Options ?? serializer.Options;
+            if (context is null && names is { Count: > 0 })
             {
                 // A copy per request type and set of names: the names are the type's own properties, so few.
                 options = relaxed.GetOrAdd((type, string.Join(',', names)), _ =>
@@ -126,7 +127,12 @@ public static partial class KotoFastEndpointsConfig
                 });
             }
 
-            return NotNull(request.ReadFromJsonAsync(type, options, ct));
+            // A client that sends "Content-Type: application/json" on every request (a fetch helper) sends it on a GET
+            // and on a command with nothing in the body too: no body there is an empty object, and the strict binding
+            // of the route and the query string answers the rest.
+            if (ExpectsNoBody(request, type, names) && await IsEmptyAsync(request, ct).ConfigureAwait(false))
+                return JsonSerializer.Deserialize("{}", type, options);
+            return await NotNull(request.ReadFromJsonAsync(type, options, ct)).ConfigureAwait(false);
         };
         config.Binding.JsonExceptionTransformer = exception =>
         {
@@ -134,6 +140,26 @@ public static partial class KotoFastEndpointsConfig
             return new ValidationFailure(errors[0].Field ?? string.Empty, errors[0].Message) { CustomState = errors };
         };
         return config;
+    }
+
+    // A GET, HEAD, DELETE or OPTIONS, or a request type whose every property comes from the route or the query string.
+    private static bool ExpectsNoBody(HttpRequest request, Type type, SortedSet<string>? boundElsewhere) =>
+        HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method) || HttpMethods.IsDelete(request.Method)
+        || HttpMethods.IsOptions(request.Method)
+        || Settable.GetOrAdd(type, SettableProperties).All(property => boundElsewhere?.Contains(property) == true);
+
+    private static async ValueTask<bool> IsEmptyAsync(HttpRequest request, CancellationToken ct)
+    {
+        if (request.ContentLength is { } length)
+            return length == 0;
+        if (request.HttpContext.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpRequestBodyDetectionFeature>() is { CanHaveBody: false })
+            return true;
+        // A body of unknown length (chunked): look at its first byte and put it back.
+        request.EnableBuffering();
+        var first = new byte[1];
+        var read = await request.Body.ReadAsync(first, ct).ConfigureAwait(false);
+        request.Body.Position = 0;
+        return read == 0;
     }
 
     // The JSON literal null reads as no request at all; FastEndpoints would make an empty one and fill it from the

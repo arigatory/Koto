@@ -35,6 +35,24 @@ public class ErrorHttpStatusTests
     public void A_refusal_of_the_domain_is_422_and_a_request_not_understood_is_400(string code, int status) =>
         ErrorHttpStatus.Of(code).Should().Be(status);
 
+    // Owner decision 3c of round 4: a status the library answers by itself has its own exact code, not a class read
+    // from the ending — a domain's game.phase.not-allowed or knowledge.document.unsupported stays a refusal (422).
+    [Theory]
+    [InlineData("general.method.not-allowed", 405)]
+    [InlineData("general.media-type.unsupported", 415)]
+    [InlineData("general.server.internal-error", 500)]
+    [InlineData("general.server.unavailable", 503)]
+    public void A_status_the_library_answers_by_itself_has_an_exact_code(string code, int status) =>
+        ErrorHttpStatus.Of(code).Should().Be(status);
+
+    [Theory]
+    [InlineData("game.phase.not-allowed")]
+    [InlineData("connectors.host.not-allowed")]
+    [InlineData("knowledge.document.unsupported")]
+    [InlineData("shop.server.internal-error")]
+    public void The_same_ending_in_a_domain_code_is_a_refusal(string code) =>
+        ErrorHttpStatus.Of(code).Should().Be(422);
+
     [Fact]
     public void The_fallback_is_the_callers_choice() =>
         ErrorHttpStatus.Of("shop.order.too-many-lines", fallback: 409).Should().Be(409);

@@ -19,8 +19,11 @@ namespace Koto.Api.AspNetCore;
 /// <item>an exception mapped with <see cref="KotoApiOptions.Map{TException}"/> — its catalog error with the status
 /// the classifier gives the error's code;</item>
 /// <item>a request body that could not be bound — 400 with what <see cref="KotoJson.ErrorsFor(JsonException)"/> says
-/// (<c>general.value.is-required</c> per field, <see cref="RequestIsMalformed"/>); any other unreadable request
-/// (<see cref="BadHttpRequestException"/>) — its status with <see cref="RequestIsMalformed"/>.</item>
+/// (<c>general.value.is-required</c> per field, <see cref="RequestIsMalformed"/>); a route, query or header value of a
+/// Minimal API endpoint that is missing or does not parse — 400 with <c>general.value.is-required</c> or
+/// <see cref="RequestIsMalformed"/> bound to its field, read from the endpoint's parameters; any other unreadable
+/// request (<see cref="BadHttpRequestException"/>) — its status with the error of that status (413
+/// <see cref="RequestRefused"/>).</item>
 /// </list>
 /// </summary>
 public static class KotoExceptionResponse
@@ -56,8 +59,12 @@ public static class KotoExceptionResponse
         }
         else if (exception is BadHttpRequestException badRequest)
         {
-            errors = [EnrichedError.From(new RequestIsMalformed("The request could not be read."))];
+            // A value outside the body that is missing or does not parse, named by the endpoint's parameters; a
+            // request refused for another reason (a body too large: 413) keeps its status and the error of that status.
             status = badRequest.StatusCode;
+            errors = status == StatusCodes.Status400BadRequest
+                ? KotoParameters.ErrorsFor(httpContext) ?? [EnrichedError.From(new RequestIsMalformed("The request could not be read."))]
+                : [EnrichedError.From(KotoStatusCodeResponse.ErrorFor(status))];
             logger.LogDebug(exception, "The request could not be read (CorrelationId: {CorrelationId})", correlationId);
         }
         else if (options.ErrorFor(exception) is { } mapped)

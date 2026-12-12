@@ -25,6 +25,7 @@ public abstract class ServiceHttpClient
     {
         "general.request.unauthorized", "general.request.forbidden", "general.route.not-found", "general.method.not-allowed",
         "general.media-type.unsupported", "general.request.rate-limited", "general.request.refused", "general.server.internal-error",
+        "general.server.unavailable",
     };
 
     /// <summary>The underlying <see cref="HttpClient"/> configured via DI.</summary>
@@ -39,10 +40,12 @@ public abstract class ServiceHttpClient
     /// <summary>
     /// Sends a request and reads its response into a domain <see cref="Result{T}"/>:
     /// <c>return await ReadResultAsync&lt;PaymentId&gt;(Http.PostAsJsonAsync("/charges", body, ct), ct);</c>.
-    /// A Koto <see cref="Envelope{T}"/> body is unwrapped: its result on success, its errors as
-    /// <see cref="RemoteError"/>s on failure — except a refusal no endpoint wrote (<see cref="CodesReadByStatus"/>),
-    /// which is mapped by its status. Any other body is deserialized as <typeparamref name="T"/> on a
-    /// success status, or mapped through <see cref="MapErrorResponse"/> otherwise. A transport failure (timeout,
+    /// A success status carries the result itself (ADR-041: a Koto service never wraps a success in an envelope), so
+    /// its body is <typeparamref name="T"/> — even one with <c>success</c> and <c>errors</c> properties of its own; an
+    /// empty body or <c>null</c> is <see cref="HttpErrors.ResponseEmpty"/>. Any other status is a refusal: a Koto
+    /// <see cref="Envelope{T}"/> gives its errors as <see cref="RemoteError"/>s — except a refusal no endpoint wrote
+    /// (<see cref="CodesReadByStatus"/>), which is mapped by its status like any other body, through
+    /// <see cref="MapErrorResponse"/>. A transport failure (timeout,
     /// open circuit, refused connection) is a failed result too (<see cref="HttpErrors"/>), not an exception;
     /// only the cancellation of <paramref name="ct"/> is thrown.
     /// </summary>
@@ -58,15 +61,6 @@ public abstract class ServiceHttpClient
         using var response = received.Response!;
         var body = received.Body!;
 
-        if (TryReadEnvelope<T>(body, out var envelope) && !NoEndpointWrote(envelope.Errors))
-        {
-            if (!envelope.Success)
-                return Result<T>.Failure(envelope.Errors.Select(RemoteError.From));
-            return envelope.Result is null
-                ? Result<T>.Failure(new HttpErrors.ResponseEmpty())
-                : Result<T>.Success(envelope.Result);
-        }
-
         if (response.IsSuccessStatusCode)
         {
             if (string.IsNullOrWhiteSpace(body))
@@ -76,15 +70,14 @@ public abstract class ServiceHttpClient
                 : new HttpErrors.ResponseEmpty();
         }
 
-        return MapErrorResponse(response, body);
+        return Result<T>.Failure(Refusal(response, body));
     }
 
     /// <summary>
     /// Sends a request that returns no value and reads its response into a domain <see cref="Result"/>:
     /// <c>return await ReadResultAsync(Http.PostAsync($"/charges/{id}/refund", null, ct), ct);</c>.
-    /// A Koto envelope body is unwrapped: success, or its errors as <see cref="RemoteError"/>s. Without an
-    /// envelope a success status is <see cref="Result.Ok"/> and any other status goes through
-    /// <see cref="MapErrorResponse"/>. Transport failures are failed results, as in
+    /// A success status is <see cref="Result.Ok"/>, whatever the body; any other status is a refusal, read as in
+    /// <see cref="ReadResultAsync{T}(Task{HttpResponseMessage}, CancellationToken)"/>. Transport failures are failed results, as in
     /// <see cref="ReadResultAsync{T}(Task{HttpResponseMessage}, CancellationToken)"/>.
     /// </summary>
     /// <param name="sending">The call in flight, e.g. <c>Http.DeleteAsync(uri, ct)</c>.</param>
@@ -99,14 +92,7 @@ public abstract class ServiceHttpClient
         using var response = received.Response!;
         var body = received.Body!;
 
-        if (TryReadEnvelope<object?>(body, out var envelope) && !NoEndpointWrote(envelope.Errors))
-        {
-            return envelope.Success
-                ? Result.Ok
-                : Result.Failure(envelope.Errors.Select(RemoteError.From));
-        }
-
-        return response.IsSuccessStatusCode ? Result.Ok : MapErrorResponse(response, body);
+        return response.IsSuccessStatusCode ? Result.Ok : Result.Failure(Refusal(response, body));
     }
 
     /// <summary>
@@ -167,10 +153,16 @@ public abstract class ServiceHttpClient
 
     private sealed record Received(HttpResponseMessage? Response, string? Body, Error? Failure);
 
+    // A refusal: the errors of a Koto envelope, unless no endpoint wrote it; any other body by its status.
+    private IEnumerable<Error> Refusal(HttpResponseMessage response, string body) =>
+        TryReadEnvelope(body, out var envelope) && !envelope.Success && !NoEndpointWrote(envelope.Errors)
+            ? envelope.Errors.Select(RemoteError.From)
+            : [MapErrorResponse(response, body)];
+
     private static bool NoEndpointWrote(IReadOnlyList<EnvelopeError> errors) =>
         errors is [var only] && CodesReadByStatus.Contains(only.Code);
 
-    private static bool TryReadEnvelope<T>(string body, out Envelope<T> envelope)
+    private static bool TryReadEnvelope(string body, out Envelope<object?> envelope)
     {
         envelope = null!;
         if (string.IsNullOrWhiteSpace(body) || body.TrimStart()[0] != '{')
@@ -189,7 +181,7 @@ public abstract class ServiceHttpClient
                 return false;
             }
 
-            envelope = JsonSerializer.Deserialize<Envelope<T>>(body, Json)!;
+            envelope = JsonSerializer.Deserialize<Envelope<object?>>(body, Json)!;
             return envelope is not null;
         }
         catch (JsonException)

@@ -12,7 +12,7 @@ success, the Koto **Envelope** on a refusal — from **Minimal APIs**, **MVC con
 - `EnrichmentGuard` — fails fast (Development) when a handler forgot a fuller typed error
 - `ServerError` — the error behind every 500 (`general.server.internal-error`)
 - `KotoJson.UseStrictBinding()` — a non-nullable property of a request (and a `Dictionary<string, string>` value) is required (`general.value.is-required` + `field`)
-- `UseKotoErrorResponses()` — exceptions as the envelope (500, mapped errors, 499 for an abandoned request) and the envelope for answers no endpoint wrote: 401 `general.request.unauthorized`, 403 `general.request.forbidden`, the 404 of an unknown route `general.route.not-found`, 405 `general.method.not-allowed`, 415 `general.media-type.unsupported`, 429 `general.request.rate-limited`, another bodiless 4xx/5xx `general.request.refused` / `general.server.internal-error` (records `NotSignedIn`, `NotAllowed`, `NoSuchRoute`, `MethodNotAllowed`, `MediaTypeNotSupported`, `TooManyRequests`, `RequestRefused`). `HEAD` and 304 get no body
+- `UseKotoErrorResponses()` — exceptions as the envelope (500, mapped errors, 499 for an abandoned request) and the envelope for answers no endpoint wrote: 401 `general.request.unauthorized`, 403 `general.request.forbidden`, the 404 of an unknown route `general.route.not-found`, 405 `general.method.not-allowed`, 415 `general.media-type.unsupported`, 429 `general.request.rate-limited`, 503 `general.server.unavailable` (the rate limiter's default status), another bodiless 4xx `general.request.refused` (its status in `details.status`), another 5xx `general.server.internal-error` (records `NotSignedIn`, `NotAllowed`, `NoSuchRoute`, `MethodNotAllowed`, `MediaTypeNotSupported`, `TooManyRequests`, `ServiceUnavailable`, `RequestRefused`, `ServerError`). `HEAD` and 304 get no body
 
 Only application results are accepted. A domain `Result<T>` has no `ToHttpResult`: returned from a
 handler it becomes an `AppResult<T>` implicitly (see `Koto.Application`).
@@ -73,6 +73,7 @@ Clients react to `errors[].code`; the status exists for the machinery that never
 |---|---|
 | exact code from `Map(code, status)` | as configured |
 | custom rules from `Map(error => status?)` | as configured |
+| the answers the library writes by itself, by the whole code: `general.method.not-allowed`, `general.media-type.unsupported`, `general.server.internal-error`, `general.server.unavailable` | 405, 415, 500, 503 |
 | `*.not-found` | 404 |
 | `*.already-*`, `*.conflict` | 409 |
 | `*.unauthorized` | 401 |
@@ -81,6 +82,10 @@ Clients react to `errors[].code`; the status exists for the machinery that never
 | `*.upstream-unavailable` / `*.upstream-timeout` / `*.upstream-failed` (a dependency failed, see Koto.Infrastructure.Http) | 503 / 504 / 502 |
 | `general.*`, `validation.*` — a request not understood | 400 |
 | everything else | **422** (`FallbackStatusCode`) |
+
+The library's own codes are matched whole, never by their ending: a domain's `game.phase.not-allowed` or
+`knowledge.document.unsupported` is a refusal (422). Every code the library sends by itself leaves with the status the
+classifier gives it, so the domain map and a client's retry policy read the status the response carries.
 
 Only the code decides: a field (`ForField`) does not change the status, so a refusal of the domain bound to a field is
 422. A failed result is a rule violation the client can act on — never 500. For several errors the
@@ -114,9 +119,16 @@ in every Koto host, FastEndpoints included: a value of the wrong type is `genera
 (`{"reason":5}` → `field: reason`); a document that is not JSON (`{"reason":`) is `general.request.malformed` without
 a field. The serializer's own message is not sent to the client.
 
+The same rule holds outside the body — the route, the query string, a header — in every host: a non-nullable value the
+request leaves out (`GET /orders?page=2` for `string status`, `int page` without a default, `[FromHeader(Name = "X-Tenant")]
+string tenant`) is 400 `general.value.is-required` with its field (`status`, `page`, `x-Tenant`: fields are camelCase on
+the wire); a value that is there but not of its type (`page=x`, an unknown enum name) is `general.request.malformed` with
+its field; `string? note` and `int pageSize = 20` stay optional. Minimal APIs read it from the endpoint's parameters
+(`IParameterBindingMetadata`, `[AsParameters]` included), MVC from the model state — a non-nullable value type without a
+default is required there too (`IsBindingRequired`).
+
 MVC answers through `ApiBehaviorOptions.InvalidModelStateResponseFactory` (`KotoModelState.ToEnvelope`); Minimal APIs
-throw binding failures (`RouteHandlerOptions.ThrowOnBadRequest`) to `app.UseKotoErrorResponses()`; a missing query
-value there is `general.request.malformed` without `is-required` (FastEndpoints checks a GET field by field). Responses are
+throw binding failures (`RouteHandlerOptions.ThrowOnBadRequest`) to `app.UseKotoErrorResponses()`. Responses are
 not made strict. For your own `JsonSerializerOptions`: `options.UseStrictBinding()`; to answer a `JsonException` the
 same way: `KotoJson.ErrorsFor(exception)`.
 
@@ -130,6 +142,8 @@ at the level it deserves:
 | mapped with `Map<TException>(e => error)` | from the error's code | the error | Information |
 | `OperationCanceledException` while the client abandoned the request | 499 | none | Debug |
 | a request body that could not be bound | 400 | `general.value.is-required` per field, or `general.request.malformed` | Debug |
+| a Minimal API route, query or header value missing or not of its type | 400 | `general.value.is-required` / `general.request.malformed` with the field | Debug |
+| another `BadHttpRequestException` (413 body too large…) | its status | the error of that status (`general.request.refused`) | Debug |
 | anything else | 500 | `general.server.internal-error` (no details) | Error |
 
 ```csharp
@@ -172,6 +186,13 @@ Override with `o.EnrichmentGuard = EnrichmentGuardMode.Off / Warn / Throw`.
   client can act on; an aborted request is 499 without a body.
 - New status classes: `*.rate-limited` 429, `*.upstream-unavailable` 503, `*.upstream-timeout` 504,
   `*.upstream-failed` 502.
+- A route, query or header value a Minimal API or MVC endpoint needs and the request leaves out is 400
+  `general.value.is-required` with its field (was `general.request.malformed` without one in Minimal APIs); in MVC a
+  non-nullable value type without a default (`[FromQuery] int page`) is now required — give it a default
+  (`int page = 1`) or make it `int?` if it may be absent.
+- `ErrorHttpStatus.Of` knows the library's own answers by their whole code: `general.method.not-allowed` 405,
+  `general.media-type.unsupported` 415, `general.server.internal-error` 500 (all were 400). A bodiless 503 is
+  `general.server.unavailable` (was `general.server.internal-error`).
 
 Guide with before/after code: [From 0.5.0-preview.9 to preview.10](https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md#from-050-preview9-to-preview10).
 

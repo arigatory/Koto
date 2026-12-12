@@ -114,16 +114,23 @@ public sealed class KotoServerAnswersTests
         crash.FirstError.Should().BeOfType<HttpErrors.UpstreamFailed>().Which.StatusCode.Should().Be(500);
     }
 
+    // Every error Koto.Api.AspNetCore writes for an answer no endpoint wrote, found by reflection: a new one cannot be
+    // forgotten here. RequestIsMalformed is written by binding, for a request the endpoint read.
     [Fact]
     public void The_codes_read_by_status_are_the_codes_Koto_writes_for_answers_no_endpoint_wrote()
     {
-        Error[] written =
-        [
-            new NotSignedIn(), new NotAllowed(), new NoSuchRoute(), new MethodNotAllowed(), new MediaTypeNotSupported(),
-            new TooManyRequests(), new RequestRefused(418), new ServerError(),
-        ];
+        var written = typeof(ServerError).Assembly.GetExportedTypes()
+            .Where(type => typeof(Error).IsAssignableFrom(type) && !type.IsAbstract && type != typeof(RequestIsMalformed))
+            .Select(type =>
+            {
+                var constructor = type.GetConstructors().OrderBy(c => c.GetParameters().Length).First();
+                var arguments = constructor.GetParameters().Select(p => p.ParameterType.IsValueType ? Activator.CreateInstance(p.ParameterType) : null);
+                return ((Error)constructor.Invoke([.. arguments])).Code;
+            })
+            .ToArray();
 
-        ServiceHttpClient.CodesReadByStatus.Should().BeEquivalentTo(written.Select(error => error.Code));
+        written.Should().Contain(["general.server.internal-error", "general.server.unavailable"]);
+        ServiceHttpClient.CodesReadByStatus.Should().BeEquivalentTo(written);
     }
 
     [Fact]

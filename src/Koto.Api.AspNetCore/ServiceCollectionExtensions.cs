@@ -13,8 +13,9 @@ public static class ServiceCollectionExtensions
     /// Registers <see cref="KotoApiOptions"/> (error → status classifier, guard mode), a
     /// <see cref="TimeProvider"/> for envelope timestamps (unless one is already registered) and the
     /// <see cref="EnrichmentGuard"/>, and makes request binding strict for Minimal APIs and MVC (<see cref="KotoJson"/>):
-    /// a missing or <c>null</c> non-nullable value is answered with <c>general.value.is-required</c> and its field —
-    /// by MVC's invalid-model-state response, and for Minimal APIs by <c>app.UseKotoErrorResponses()</c>
+    /// a missing or <c>null</c> non-nullable value — in the body, the route, the query string or a header — is answered
+    /// with <c>general.value.is-required</c> and its field, a value of the wrong type with <c>general.request.malformed</c>
+    /// and its field — by MVC's invalid-model-state response, and for Minimal APIs by <c>app.UseKotoErrorResponses()</c>
     /// (binding failures are thrown to it: <see cref="RouteHandlerOptions.ThrowOnBadRequest"/>).
     /// </summary>
     /// <param name="services">The service collection.</param>
@@ -34,6 +35,7 @@ public static class ServiceCollectionExtensions
         services.PostConfigure<RouteHandlerOptions>(o => o.ThrowOnBadRequest = true);
         services.PostConfigure<JsonOptions>(o => o.JsonSerializerOptions.UseStrictBinding());
         services.PostConfigure<ApiBehaviorOptions>(o => o.InvalidModelStateResponseFactory = KotoModelState.ToEnvelope);
+        services.PostConfigure<MvcOptions>(o => o.ModelMetadataDetailsProviders.Add(new KotoBindingMetadata()));
         return services;
     }
 }

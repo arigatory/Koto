@@ -407,6 +407,73 @@ public class StrictBindingEndpointTests
             Arg.Is<FindThingsQuery>(q => q.Status == "new" && q.Page == 2 && q.Tag == null && q.Size == 20 && q.Text == "tea"),
             Arg.Any<CancellationToken>());
     }
+
+    // ── review4-core Н4-4: a client that sends "Content-Type: application/json" on every request ─────────
+
+    // An empty body with the JSON header: Content-Length 0, or no length at all (what a fetch helper sends on a GET).
+    private static HttpRequestMessage EmptyJson(HttpMethod method, string uri, bool withLength)
+    {
+        var request = new HttpRequestMessage(method, uri)
+        {
+            Content = withLength ? new ByteArrayContent([]) : new StreamContent(new NoLengthStream()),
+        };
+        request.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
+        return request;
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_get_with_the_json_header_and_no_body_reads_the_query_string(bool withLength)
+    {
+        var dispatcher = Substitute.For<ICqrsDispatcher>();
+        dispatcher.QueryAsync<int>(Arg.Any<IQuery<int>>(), Arg.Any<CancellationToken>()).Returns(AppResult<int>.Success(3));
+        using var host = await StartAsync(dispatcher);
+        var client = host.GetTestClient();
+
+        var complete = await client.SendAsync(EmptyJson(HttpMethod.Get, "/things?status=new&page=2", withLength));
+        var missing = await client.SendAsync(EmptyJson(HttpMethod.Get, "/things?page=2", withLength));
+
+        complete.StatusCode.Should().Be(HttpStatusCode.OK, await complete.Content.ReadAsStringAsync());
+        await dispatcher.Received(1).QueryAsync<int>(
+            Arg.Is<FindThingsQuery>(q => q.Status == "new" && q.Page == 2 && q.Size == 20), Arg.Any<CancellationToken>());
+        (await ErrorsOf(missing)).Select(e => (e.Code, e.Field)).Should().Equal(("general.value.is-required", "status"));
+    }
+
+    [Theory]
+    [InlineData("/reset", true)]
+    [InlineData("/reset", false)]
+    [InlineData("/things/{id}/archive", true)]
+    [InlineData("/things/{id}/archive", false)]
+    public async Task A_command_with_nothing_in_the_body_takes_the_json_header_and_no_body(string route, bool withLength)
+    {
+        var dispatcher = Accepting();
+        using var host = await StartAsync(dispatcher);
+
+        var response = await host.GetTestClient().SendAsync(
+            EmptyJson(HttpMethod.Post, route.Replace("{id}", Guid.NewGuid().ToString(), StringComparison.Ordinal), withLength));
+
+        response.StatusCode.Should().Be(HttpStatusCode.NoContent, await response.Content.ReadAsStringAsync());
+        dispatcher.ReceivedCalls().Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_command_that_reads_a_body_still_refuses_an_empty_one()
+    {
+        var dispatcher = Substitute.For<ICqrsDispatcher>();
+        using var host = await StartAsync(dispatcher);
+
+        var response = await host.GetTestClient().SendAsync(EmptyJson(HttpMethod.Post, "/ping", withLength: true));
+
+        (await ErrorsOf(response)).Select(e => (e.Code, e.Field)).Should().Equal(("general.request.malformed", (string?)null));
+        dispatcher.ReceivedCalls().Should().BeEmpty();
+    }
+
+    // An empty stream that does not tell its length: the request goes without Content-Length.
+    private sealed class NoLengthStream : MemoryStream
+    {
+        public override bool CanSeek => false;
+    }
 }
 
 /// <summary>Exceptions through <c>UseKotoApi()</c>: mapped ones answer with their error, the correlation id travels.</summary>
