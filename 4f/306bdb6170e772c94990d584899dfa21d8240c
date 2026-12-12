@@ -1,0 +1,100 @@
+skills/koto/references/error-model.md
+  s_b041a82ecf773b::t_1d80f62970a983 86,91
+  s_b041a82ecf773b::t_f5348f946be9e9 14,18,113,115-120
+  s_b041a82ecf773b::t_698c4df96acfad 30
+docs/principles/architecture.md
+  s_b041a82ecf773b::t_58ecb7640b6d33 142-143,146-154
+CLAUDE.md
+  s_b041a82ecf773b::t_d22e645de46f1a 11-13,15-20,74-76,78-87,107-108,114-116,119-120,138-139,141-142
+  s_b041a82ecf773b::t_088a0c94235908 14
+adr/ADR-043-handler-sensors.md
+  s_b041a82ecf773b::t_7c9fde145ef76a 3,101-106
+scripts/check-skill-names.py
+  s_b041a82ecf773b::t_adc09db94c02c2 56-59,63-64
+adr/ADR-035-command-transaction-and-repeat-in-scope.md
+  s_b041a82ecf773b::t_7c9fde145ef76a 3,152-164
+adr/ADR-040-domain-events-in-the-command-transaction.md
+  s_b041a82ecf773b::t_7c9fde145ef76a 3,307-314
+src/Directory.Build.props
+  s_b041a82ecf773b::t_33e14b7221aafc 15
+docs/migrations/0.4-to-0.5.md
+  s_b041a82ecf773b::t_a2130116d8b186 49-55,105-129,182,242-256,283-284
+  s_b041a82ecf773b::t_97befde9b53f12 1320-1425,1529-1530,2090-2091,2128-2132,2179,2181-2185,2224-2226,2228,2239,2251-2260
+  s_b041a82ecf773b::t_532a690eccca31 293-306,364-365,372-373,375-376,392-393,399-498
+  s_b041a82ecf773b::t_02e3cad622bc5b 680-714,749-773,801,823-824,834-859
+  s_b041a82ecf773b::t_be55882da2d63a 999-1000,1048-1068,1104-1120,1126-1179,1200-1202,1233-1240
+  s_b041a82ecf773b::t_8f3e696936f446 860
+src/Koto.Domain/README.md
+  s_b041a82ecf773b::t_cee88f1b5180f5 222
+adr/ADR-039-analyzers-map-and-store-like-a-database.md
+  s_b041a82ecf773b::t_7c9fde145ef76a 3,179-186
+docs/principles/errors-and-results.md
+  s_b041a82ecf773b::t_58ecb7640b6d33 129,132,136-138
+src/Koto.Infrastructure.EFCore/README.md
+  s_b041a82ecf773b::t_cee88f1b5180f5 42-47,49-59
+  s_b041a82ecf773b::t_4a2d8f843b4da9 48
+src/Koto.Messaging.Wolverine/README.md
+  s_b041a82ecf773b::t_cee88f1b5180f5 267-274
+docs/review-fixes/docs-integrator-r4.md
+  s_b041a82ecf773b::t_db9795527e53e9 1-45,49-96
+  s_b041a82ecf773b::t_234ee6cd26627b 46-48
+  s_b041a82ecf773b::t_2b1575d73fe7f1 97-99
+adr/ADR-038-binding-and-startup-checks.md
+  s_b041a82ecf773b::t_7c9fde145ef76a 3,181-188
+docs/principles/ddd.md
+  s_b041a82ecf773b::t_58ecb7640b6d33 192-202
+adr/ADR-041-http-success-without-envelope.md
+  s_b041a82ecf773b::t_7c9fde145ef76a 3,251-259
+PLAN.md
+  s_b041a82ecf773b::t_7a95fae4aefed1 18-21,60-62,113-148
+skills/koto/references/dotnet-service.md
+  s_b041a82ecf773b::t_09e0982f281418 121,125-126,129,214
+  s_b041a82ecf773b::t_828e41ff9f6be4 287-288,303-311,313-317,321-322,327-331,344-352
+  s_b041a82ecf773b::t_eac1769f4c17cb 368
+  s_b041a82ecf773b::t_698c4df96acfad 14-15
+  s_b041a82ecf773b::t_adc09db94c02c2 158
+  s_b041a82ecf773b::t_59fd2410a364a4 3,5,7-10,264-266
+  s_b041a82ecf773b::t_4130a426505f47 20,25-26,131-141,156-157,159-212,273-275,296-297,318-320,323-326,332-342,372,375-378,381-384,400-401
+  s_b041a82ecf773b::t_a3b726d5bd3a60 130,213,343,402
+adr/ADR-042-one-road.md
+  s_b041a82ecf773b::t_7c9fde145ef76a 3,155-166
+skills/koto/references/workflow.md
+  s_b041a82ecf773b::t_26982d28297654 31
+skills/koto/SKILL.md
+  s_b041a82ecf773b::t_303bac638469b9 35,87,89-93,99-103,120,125,128
+  s_b041a82ecf773b::t_7f29cddb0d6ab5 96,108,126,129
+  s_b041a82ecf773b::t_1d80f62970a983 107
+  s_b041a82ecf773b::t_adc09db94c02c2 127
+skills/koto/references/domain-as-spec.md
+  s_b041a82ecf773b::t_26982d28297654 77,198-203,206-211,258
+  s_b041a82ecf773b::t_09e0982f281418 185-188,193-197,204-205
+  s_b041a82ecf773b::t_fd54dba785f1ce 150,261-264
+adr/ADR-037-consumer-completion-in-the-work-transaction.md
+  s_b041a82ecf773b::t_7c9fde145ef76a 3,175-180
+adr/ADR-018-testing-ddd-helpers.md
+  s_b041a82ecf773b::t_370ac6f0c9b65f 3,190-196
+adr/ADR-026-error-model-and-envelope.md
+  s_b041a82ecf773b::t_91bb9b281dcab3 3,140-148
+adr/ADR-031-messaging-idempotency-and-observability.md
+  s_b041a82ecf773b::t_fbf0aef1d6ffd4 3,149-155
+adr/ADR-032-http-client-failures-and-retries.md
+  s_b041a82ecf773b::t_158cb782c56ff1 3,127-133
+adr/ADR-034-sensors-instead-of-conventions.md
+  s_b041a82ecf773b::t_ffa024848cb7e9 3,182-189
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4f306bdb6170e772c94990d584899dfa21d8240c",
+  "prompts": {},
+  "sessions": {
+    "s_b041a82ecf773b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f51e791e-a0a6-46d5-8e75-981c632390ff",
+        "model": "unknown"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
