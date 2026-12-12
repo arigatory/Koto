@@ -85,3 +85,44 @@ public sealed class AuditAnyEvent : IDomainEventHandler<IDomainEvent>
 {
     public Task<AppResult> HandleAsync(IDomainEvent domainEvent, CancellationToken ct) => Task.FromResult(AppResult.Ok);
 }
+
+/// <summary>
+/// Probe R5-2 of review 5: a concrete base event with a handler. An event derived from it is raised, the handler of
+/// the base is never called, so the start stops.
+/// </summary>
+public record ParcelEvent(Guid Parcel) : DomainEvent;
+
+public record ParcelMoved(Guid Parcel) : ParcelEvent(Parcel);
+
+public sealed record ParcelDelivered(Guid Parcel) : ParcelMoved(Parcel);
+
+public sealed class OnAnyParcelEvent : IDomainEventHandler<ParcelEvent>
+{
+    public Task<AppResult> HandleAsync(ParcelEvent domainEvent, CancellationToken ct) => Task.FromResult(AppResult.Ok);
+}
+
+public sealed class OnParcelMoved : IDomainEventHandler<ParcelMoved>
+{
+    public Task<AppResult> HandleAsync(ParcelMoved domainEvent, CancellationToken ct) => Task.FromResult(AppResult.Ok);
+}
+
+public sealed class OnParcelDelivered : IDomainEventHandler<ParcelDelivered>
+{
+    public Task<AppResult> HandleAsync(ParcelDelivered domainEvent, CancellationToken ct) => Task.FromResult(AppResult.Ok);
+}
+
+/// <summary>Lawful: a concrete base event marked [NoHandler] that nobody handles, with a derived event.</summary>
+[NoHandler]
+public record SealRecorded(Guid Parcel) : DomainEvent;
+
+public sealed record SealBroken(Guid Parcel) : SealRecorded(Parcel);
+
+/// <summary>Lawful: an abstract base with a handler for every leaf.</summary>
+public abstract record CrateEvent(Guid Crate) : DomainEvent;
+
+public sealed record CrateOpened(Guid Crate) : CrateEvent(Crate);
+
+public sealed class OnCrateOpened : IDomainEventHandler<CrateOpened>
+{
+    public Task<AppResult> HandleAsync(CrateOpened domainEvent, CancellationToken ct) => Task.FromResult(AppResult.Ok);
+}

@@ -5,7 +5,7 @@ namespace Koto.Application;
 
 /// <summary>
 /// Finds commands and queries that are wired incorrectly among scanned types: no handler, more than one,
-/// a result wrapper declared as the result type, or a nullable result.
+/// a result wrapper declared as the result type, a nullable result, or a query handler that takes the unit of work.
 /// </summary>
 internal static class HandlerRegistrationValidator
 {
@@ -31,6 +31,12 @@ internal static class HandlerRegistrationValidator
             else if (handlers.Count > 1)
                 problems.Add($"{request.FullName}: {handlers.Count} handlers ({string.Join(", ", handlers.Select(h => h.Name))})");
 
+            foreach (var handler in handlers ?? [])
+            {
+                if (WritingQueryProblem(request, handler) is { } writes)
+                    problems.Add(writes);
+            }
+
             if (ResultWrapperProblem(request) is { } wrapper)
                 problems.Add(wrapper);
             else if (handlers is { Count: 1 } && NullableResultProblem(request, handlers[0]) is { } nullable)
@@ -38,6 +44,23 @@ internal static class HandlerRegistrationValidator
         }
 
         return problems;
+    }
+
+    // A query handler with the unit of work can write and commit by itself: no transaction, no repeat after a conflict.
+    private static string? WritingQueryProblem(Type request, Type handler)
+    {
+        if (!typeof(IQueryBase).IsAssignableFrom(request))
+            return null;
+
+        var unitOfWork = handler.GetConstructors()
+            .SelectMany(c => c.GetParameters())
+            .Select(p => p.ParameterType)
+            .FirstOrDefault(typeof(IUnitOfWork).IsAssignableFrom);
+        return unitOfWork is null
+            ? null
+            : $"{request.FullName}: {handler.Name} takes {unitOfWork.Name}, and a query that writes is a command: declare " +
+              "the request as ICommand<TValue> with an ICommandHandler (AddTransactionBehavior() commits it), or remove " +
+              "the parameter if the query only reads.";
     }
 
     // IQuery<OrderDto?> compiles, but AppResult never carries null: "nothing there" is an error of the catalog.

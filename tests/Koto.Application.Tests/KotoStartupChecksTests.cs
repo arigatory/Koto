@@ -306,6 +306,27 @@ public class KotoStartupChecksTests
     }
 
     [Fact]
+    public void A_handler_of_an_event_that_other_events_derive_from_stops_the_start()
+    {
+        var services = new ServiceCollection();
+        services.AddKotoApplication(EventRules);
+
+        var thrown = Validate(services).Should().Throw<InvalidOperationException>().Which.Message;
+        var lines = thrown.Split('\n');
+
+        lines.Should().ContainSingle(l => l.Contains("EventRules.OnAnyParcelEvent handles"))
+            .Which.Should().Contain("EventRules.OnAnyParcelEvent handles EventRules.ParcelEvent")
+            .And.Contain("EventRules.ParcelDelivered, EventRules.ParcelMoved derive from it")
+            .And.Contain("make ParcelEvent abstract")
+            .And.Contain("handle each concrete event")
+            .And.Contain("a service");
+        lines.Should().ContainSingle(l => l.Contains("EventRules.OnParcelMoved handles"))
+            .Which.Should().Contain("EventRules.ParcelDelivered derives from it");
+        // Lawful: a leaf handler, a [NoHandler] base without a handler, an abstract base with handlers of its leaves.
+        thrown.Should().NotContain("OnParcelDelivered").And.NotContain("Seal").And.NotContain("Crate");
+    }
+
+    [Fact]
     public void A_domain_event_handler_is_not_contravariant()
     {
         // The compiler must not promise what the dispatcher does not do: a handler of DomainEvent is no handler of an event.
