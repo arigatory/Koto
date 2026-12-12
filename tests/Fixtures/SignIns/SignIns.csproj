@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Test fixture: a command with an outcome and the endpoints that answer it (owner's decision A1 of round 4), for the domain map. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\Koto.Domain\Koto.Domain.csproj" />
+    <ProjectReference Include="..\..\..\src\Koto.Application\Koto.Application.csproj" />
+    <ProjectReference Include="..\..\..\src\Koto.Api.FastEndpoints\Koto.Api.FastEndpoints.csproj" />
+  </ItemGroup>
+
+</Project>

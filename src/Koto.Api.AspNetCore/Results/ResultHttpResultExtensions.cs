@@ -17,9 +17,28 @@ public static class ResultHttpResultExtensions
     {
         ArgumentNullException.ThrowIfNull(result);
         ArgumentNullException.ThrowIfNull(httpContext);
-        return result.IsSuccess
-            ? TypedResults.Ok(result.Value)
-            : Refusal(result.Errors, result.ResolveStatusCode(httpContext), httpContext, correlationId);
+        if (result.IsFailure)
+            return Refusal(result.Errors, result.ResolveStatusCode(httpContext), httpContext, correlationId);
+        return result.Value switch
+        {
+            NoBody => TypedResults.NoContent(),
+            Outcome outcome => throw OutcomeAnswers.NotAnAnswer(outcome),
+            var value => TypedResults.Ok(value),
+        };
+    }
+
+    /// <summary>
+    /// Answers a command with an <see cref="Outcome"/>: <paramref name="answer"/> says what the client hears for each
+    /// outcome (a value with 200, <see cref="NoBody"/> for 204, or an error); a refusal of the command is answered as it
+    /// is. The compiler checks that the answer names every outcome (KOTO009).
+    /// </summary>
+    public static IResult ToHttpResult<TOutcome, TResult>(
+        this AppResult<TOutcome> result, HttpContext httpContext, Func<TOutcome, AppResult<TResult>> answer, string? correlationId = null)
+        where TOutcome : Outcome
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        ArgumentNullException.ThrowIfNull(answer);
+        return OutcomeAnswers.Answer(result, answer).ToHttpResult(httpContext, correlationId);
     }
 
     /// <summary>Maps a result without a value: 204 without a body on success, the envelope on failure.</summary>
@@ -44,6 +63,19 @@ public static class ResultHttpResultExtensions
         return result.ToHttpResult(httpContext, correlationId);
     }
 
+    /// <summary>
+    /// Awaits a command with an <see cref="Outcome"/> and answers it —
+    /// <c>dispatcher.SendAsync(command, ct).ToHttpResultAsync(ctx, answer: Answer)</c>.
+    /// </summary>
+    public static async Task<IResult> ToHttpResultAsync<TOutcome, TResult>(
+        this Task<AppResult<TOutcome>> pending, HttpContext httpContext, Func<TOutcome, AppResult<TResult>> answer, string? correlationId = null)
+        where TOutcome : Outcome
+    {
+        ArgumentNullException.ThrowIfNull(pending);
+        var result = await pending.ConfigureAwait(false);
+        return result.ToHttpResult(httpContext, answer, correlationId);
+    }
+
     /// <summary>Awaits a dispatch without a value and maps the result.</summary>
     public static async Task<IResult> ToHttpResultAsync(
         this Task<AppResult> pending, HttpContext httpContext, string? correlationId = null)
@@ -54,7 +86,7 @@ public static class ResultHttpResultExtensions
     }
 
     /// <summary>
-    /// The HTTP status for <paramref name="result"/>: 200 on success; on failure the
+    /// The HTTP status for <paramref name="result"/>: 200 on success (204 for <see cref="NoBody"/>); on failure the
     /// <see cref="EnrichmentGuard"/> runs and <see cref="KotoApiOptions"/> classifies the first error.
     /// </summary>
     public static int ResolveStatusCode<T>(this AppResult<T> result, HttpContext httpContext)
@@ -62,7 +94,7 @@ public static class ResultHttpResultExtensions
         ArgumentNullException.ThrowIfNull(result);
         ArgumentNullException.ThrowIfNull(httpContext);
         if (result.IsSuccess)
-            return StatusCodes.Status200OK;
+            return result.Value is NoBody ? StatusCodes.Status204NoContent : StatusCodes.Status200OK;
         httpContext.GetEnrichmentGuard()?.Check(result.Errors);
         return httpContext.GetKotoApiOptions().StatusCodeFor(result.FirstError);
     }

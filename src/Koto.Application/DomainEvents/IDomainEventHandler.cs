@@ -20,10 +20,11 @@ namespace Koto.Application;
 /// A handler does not call other systems (the rollback cannot take a call back, and a repeated command calls again)
 /// and does not send commands: what must happen after the commit is an integration event, even when the same service
 /// listens to it. <c>AddKotoApplication</c> finds handlers in the scanned assemblies; several handlers of one event run
-/// in the order of their full type names.
+/// in the order of their full type names. Handlers are found by the exact type of the event: a handler of a base event
+/// type or an interface would never run, so the service does not start with one.
 /// </summary>
 /// <typeparam name="TEvent">The domain event this handler reacts to.</typeparam>
-public interface IDomainEventHandler<in TEvent>
+public interface IDomainEventHandler<TEvent>
     where TEvent : IDomainEvent
 {
     /// <summary>Reacts to <paramref name="domainEvent"/>: <c>AppResult.Ok</c>, or the errors that refuse the command.</summary>

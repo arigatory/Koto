@@ -64,6 +64,35 @@ public Task<ActionResult<Guid>> Place(PlaceOrderCommand cmd, CancellationToken c
     => _dispatcher.SendAsync(cmd, ct).ToActionResultAsync(this);
 ```
 
+## Steps around a command and a command with an outcome
+
+In Minimal API and MVC the step before the command is the code before `SendAsync`, the step after it is the code after
+the `await` (an exception there must not change the answer: the command has committed). What the step before takes
+and must give back whatever happens goes to `HttpContext.Response.RegisterForDispose(…)`.
+
+A command that succeeds with an `Outcome` (Koto.Domain) is answered with `answer:` — what the client hears for each
+outcome: a value (200), `NoBody.Value` (204) or an error (the envelope). A refusal of the command is answered as it is.
+
+```csharp
+app.MapPost("/sign-in", async (SignInCommand command, ICqrsDispatcher dispatcher, HttpContext http, CancellationToken ct) =>
+    await dispatcher.SendAsync(command, ct).ToHttpResultAsync(http, answer: SignInAnswers.Answer));
+
+public static class SignInAnswers
+{
+    public static AppResult<TokenPairDto> Answer(SignInOutcome outcome) => outcome switch
+    {
+        SignedIn signedIn => signedIn.Tokens.ToDto(),
+        WrongPassword wrong => new WrongCredentials(wrong.AttemptsLeft),
+        _ => throw Outcome.Unanswered(outcome),
+    };
+}
+```
+
+MVC: `.ToActionResultAsync(this, answer: Answer)`. Write the answer as a method: the compiler infers `TResult` from it,
+checks that it names every outcome (`KOTO009`), and the domain map reads it (a lambda in a method of a class is read
+too). Mapping an outcome without `answer:` does not compile (`KOTO010`); at run time an outcome sent as a success body
+throws (500) instead of reaching the client.
+
 ## Status codes — a class for infrastructure, not a second error code
 
 Clients react to `errors[].code`; the status exists for the machinery that never reads the body
@@ -171,6 +200,8 @@ Override with `o.EnrichmentGuard = EnrichmentGuardMode.Off / Warn / Throw`.
 
 ## Upgrading from 0.5.0-preview.9
 
+- `ToHttpResult(Async)` / `ToActionResult(Async)` take `answer:` for a command with an `Outcome`; `NoBody` answers 204.
+  `ToHttpResult` on an outcome without `answer:` no longer compiles (`KOTO010`).
 - Strict binding: a non-nullable property missing or `null` is a 400 `general.value.is-required` with `field`; make
   optional properties nullable (`string? Note` may be absent with or without `= null`). `List<string>` refuses `null`
   elements and `Dictionary<string, string>` refuses `null` values, a non-nullable `init` property left `null` is

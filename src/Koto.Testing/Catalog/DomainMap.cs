@@ -46,7 +46,8 @@ public static class DomainMap
         map.Append("calls through an interface (a repository, a service) are not followed. HTTP is the status Koto's API answers ");
         map.Append("by default (`KotoApiOptions`), read from the code alone: a field does not change it. ");
         map.Append("A command first answers its binding: a field it must carry and left out (a field bound from the route ");
-        map.Append("answers in the route instead).\n");
+        map.Append("answers in the route instead). `endpoint` is the endpoint of the command: its check before the command ");
+        map.Append("and its answer to an outcome (a Minimal API or MVC answer is read when it is a method or a lambda of a class).\n");
 
         WriteAggregates(map, types.Where(IsAggregate), docs, behavior);
         WriteEntities(map, behavior.Entities, types.Where(IsAggregate).ToArray(), docs, behavior);
@@ -313,6 +314,8 @@ public static class DomainMap
             if (does.Count > 0)
                 map.Append('\n').Append(string.Join(" ", does)).Append('\n');
             WriteReactions(map, facts.Reactions);
+            if (ResultOf(request) is { } outcome && typeof(Outcome).IsAssignableFrom(outcome) && OutcomesOf(outcome) is { Count: > 0 } outcomes)
+                map.Append("\nOutcomes: ").Append(string.Join(", ", outcomes.Select(type => $"`{type.Name}`"))).Append(".\n");
 
             if (facts.Answers.Count == 0 && facts.Required.Count == 0)
                 continue;
@@ -333,7 +336,7 @@ public static class DomainMap
                 var error = answer.Error is null
                     ? $"rule `{answer.Rule}`"
                     : answer.Cause is null ? $"`{answer.Error.Name}`" : $"`{answer.Error.Name}` (enriches `{answer.Cause.Name}`)";
-                var origin = answer.Origin is "validator" or "handler" ? answer.Origin : $"`{answer.Origin}`";
+                var origin = answer.Origin is "validator" or "handler" or "endpoint" ? answer.Origin : $"`{answer.Origin}`";
                 map.Append($"| `{code}` | {status} | {field} | {error} | {origin} |\n");
             }
         }

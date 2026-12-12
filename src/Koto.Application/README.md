@@ -219,6 +219,8 @@ public sealed class CreditTheRecipient(IAccountRepository accounts) : IDomainEve
 }
 ```
 
+- A handler handles one concrete event: Koto finds handlers by the exact type of the event, so a handler of
+  `DomainEvent`, of an abstract event or of an interface would never run — the service does not start with one.
 - A handler may change other aggregates through their repositories and publish integration events. Several handlers
   of one event run in the order of their full type names; events its changes raise are handled in the next round, up
   to `DomainEventDispatcher.MaxRounds` (10): a longer chain is a cycle and stops the commit with the chain in the message.
@@ -262,6 +264,8 @@ EF Core with `ToPagedListAsync` in `Koto.Infrastructure.EFCore`.
   sends with the commit (`IIntegrationEventOutbox`).
 - One `CorrelationContext` / `ICorrelationIdAccessor` here, for the whole library; `LoggingBehavior` logs success at `Debug`.
 - Domain events are handled inside the commit by `IDomainEventHandler<TEvent>` (ADR-040); `DomainEventJson` is gone.
+- `IDomainEventHandler<TEvent>` is no longer contravariant (`in` is gone): a handler of a base event or an interface
+  stops the start instead of never running.
 - `WithoutTransactions()`, `IUnitOfWork.HasActiveTransaction` / `CurrentTransaction` and nested commands are gone: a
   command sent inside a command throws `NestedCommandException` (ADR-042). `IEventSourcedRepository.SaveAsync` is gone.
 - `AddTransactionBehavior(maxAttempts, slowTransaction)`: a transaction longer than the threshold (500 ms) is logged at

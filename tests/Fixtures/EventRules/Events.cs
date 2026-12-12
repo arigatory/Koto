@@ -66,3 +66,22 @@ public sealed class Catalogue
 {
     public Rack? Rack { get; init; }
 }
+
+/// <summary>
+/// Owner's decision A3 of round 4: a handler of a base type or an interface is never called (Koto looks the handlers of
+/// an event up by its exact type), so the start stops instead of letting the rule silently not run.
+/// </summary>
+public sealed class AuditEveryLedgerEvent : IDomainEventHandler<LedgerEvent>
+{
+    public Task<AppResult> HandleAsync(LedgerEvent domainEvent, CancellationToken ct) => Task.FromResult(AppResult.Ok);
+}
+
+public sealed class AuditEveryEvent : IDomainEventHandler<DomainEvent>
+{
+    public Task<AppResult> HandleAsync(DomainEvent domainEvent, CancellationToken ct) => Task.FromResult(AppResult.Ok);
+}
+
+public sealed class AuditAnyEvent : IDomainEventHandler<IDomainEvent>
+{
+    public Task<AppResult> HandleAsync(IDomainEvent domainEvent, CancellationToken ct) => Task.FromResult(AppResult.Ok);
+}

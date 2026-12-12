@@ -15,6 +15,7 @@ public abstract class QueryEndpoint<TQuery, TResult> : Endpoint<TQuery, TResult>
     where TQuery : notnull, App.IQuery<TResult>
 {
     /// <summary>Dispatches the bound query; subclasses only implement <c>Configure</c>.</summary>
-    public sealed override Task HandleAsync(TQuery req, CancellationToken ct) =>
-        this.SendDispatchAsync(Resolve<App.ICqrsDispatcher>().QueryAsync<TResult>(req, ct), ct);
+    public sealed override async Task HandleAsync(TQuery req, CancellationToken ct) =>
+        await this.SendAppResultAsync(await Resolve<App.ICqrsDispatcher>().QueryAsync<TResult>(req, ct).ConfigureAwait(false), ct)
+            .ConfigureAwait(false);
 }

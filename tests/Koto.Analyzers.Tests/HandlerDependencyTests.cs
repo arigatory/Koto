@@ -13,7 +13,7 @@ public class HandlerDependencyTests
     private const string Stubs = """
         namespace Koto.Application
         {
-            public interface IDomainEventHandler<in TEvent> where TEvent : Koto.Domain.IDomainEvent
+            public interface IDomainEventHandler<TEvent> where TEvent : Koto.Domain.IDomainEvent
             {
                 System.Threading.Tasks.Task<AppResult> HandleAsync(TEvent domainEvent, System.Threading.CancellationToken ct);
             }

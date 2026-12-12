@@ -2,6 +2,7 @@ using FastEndpoints;
 using Koto.Api.FastEndpoints;
 using Koto.Application;
 using Koto.Validation;
+using Shop.Api.Endpoints;
 using Shop.Api.Infrastructure;
 using Shop.Application.Customers;
 using Shop.Application.Orders;
@@ -27,6 +28,8 @@ builder.Services.AddScoped<IUnitOfWork>(services => services.GetRequiredService<
 builder.Services.AddScoped<ICustomerRepository, InMemoryCustomers>();
 builder.Services.AddScoped<IOrderRepository, InMemoryOrders>();
 builder.Services.AddScoped<IIntegrationEventPublisher, ShopIntegrationEvents>();
+builder.Services.AddSingleton<IPromoCodes, ShopPromoCodes>();
+builder.Services.AddSingleton<PromoCodeGuesses>();
 
 var app = builder.Build();
 

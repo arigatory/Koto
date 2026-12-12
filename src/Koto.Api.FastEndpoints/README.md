@@ -11,6 +11,8 @@ FastEndpoints integration for Koto DDD building blocks. Builds on **Koto.Api.Asp
 | `CommandEndpoint<TCommand, TResult>` | Dispatches a result command → 200 with the result |
 | `QueryEndpoint<TQuery, TResult>` | Dispatches a query → 200 with the result |
 | `MappedCommandEndpoint<TRequest, TCommand[, TResult]>` | Maps an HTTP request DTO to a command via `ToCommand` — keeps server-derived fields out of the wire contract |
+| `CommandEndpoint<TCommand, TOutcome, TResult>`, `MappedCommandEndpoint<TRequest, TCommand, TOutcome, TResult>` | A command that succeeds with an `Outcome` (Koto.Domain): `Answer(outcome)` says what the client hears for each — the `TResult` with 200, `NoBody` with 204, or an error |
+| `CheckAsync` / `AfterAsync` on every command endpoint | The steps of the HTTP boundary around the command: before it (a refusal is the answer), after it (sees the command and its result) |
 | `MappedQueryEndpoint<TRequest, TQuery, TResult>` | Maps an HTTP request DTO to a query via `ToQuery` |
 | `UseKotoFastEndpoints()` / `MapKotoFastEndpoints()` | `UseFastEndpoints` with binding and validator failures rendered as the envelope, strict binding (a non-nullable property is required, in the body or, for a request without one, in the route and query string), and commands/queries with nothing in the body (no properties, or route-only) accepted without one |
 | `ClaimsPrincipalExtensions.GetUserId()` | Reads the user id from the `NameIdentifier` claim (`TryGetUserId` for the no-throw path) |
@@ -43,7 +45,8 @@ app.Run();
 
 ## Implementing an endpoint
 
-`HandleAsync` is sealed on all base endpoints — you only write `Configure()`:
+`HandleAsync` is sealed on all base endpoints — you write `Configure()`, and the steps around the command when the
+HTTP boundary has work of its own ([below](#steps-around-the-command)):
 
 ```csharp
 // Void command → 204
@@ -134,6 +137,81 @@ public sealed class SubmitJudgmentEndpoint
 Prefer the plain `CommandEndpoint`/`QueryEndpoint` when the request **is** the command (no server-derived
 fields). `HandleAsync` is sealed on the mapped variants — you only implement `Configure` and `ToCommand`/`ToQuery`.
 
+## Steps around the command
+
+Every command endpoint (`CommandEndpoint<…>`, `MappedCommandEndpoint<…>`) has two virtual steps, empty by default:
+
+- `CheckAsync(command, ct)` runs before the command. A refusal is the answer and the command is not sent: a limit by the
+  client's address, a full queue. The mapped forms pass the command `ToCommand` built.
+- `AfterAsync(command, result, ct)` runs after the command — after its commit — and before the answer is sent. It sees
+  the command and its result, a success or a refusal: count a wrong password, give a place back. An exception here is
+  logged as an error and the answer stays as it is: the command has already committed.
+
+```csharp
+public sealed class LoginEndpoint(AttemptGuard guard) : CommandEndpoint<SignInCommand, TokenPair>
+{
+    private Attempt? _attempt;   // an endpoint lives for one request: the steps share its fields
+
+    public override void Configure() => Post("/auth/login");
+
+    protected override async Task<AppResult> CheckAsync(SignInCommand command, CancellationToken ct)
+    {
+        var admission = await guard.AdmitSignInAsync(command.Email, HttpContext.Connection.RemoteIpAddress, ct);
+        if (admission.Refusal is { } refusal) return refusal;                      // 429, the command is not sent
+
+        _attempt = new Attempt(guard, admission);
+        HttpContext.Response.RegisterForDisposeAsync(_attempt);                    // the command throws: given back
+        return AppResult.Ok;
+    }
+
+    protected override Task AfterAsync(SignInCommand command, AppResult<TokenPair> result, CancellationToken ct) =>
+        _attempt!.SettleAsync(result.IsSuccess || result.FirstError.Inner is EmailIsNotConfirmed, ct);
+}
+```
+
+`AfterAsync` does not run when the command throws. What `CheckAsync` took and must give back whatever happens — a place
+in a limiter, a lease — goes to `HttpContext.Response.RegisterForDispose(…)` / `RegisterForDisposeAsync(…)`: ASP.NET
+Core disposes it when the response is done, after an exception too; `AfterAsync` only marks what to keep.
+
+Not for the steps: a sequence of commands, calls to other services that need compensation, anything that must survive
+a crash of the process — that is an integration event or a saga. A single call with no effect on the database (a counter
+in Redis, a limiter) fits. The step after runs after the commit, so it is never part of the rule itself.
+
+### A command with an outcome
+
+When every ending of a command must commit — a wrong password that still counts the attempt, a reused refresh token
+that still ends the session — the command succeeds with an **outcome** (`Koto.Domain.Outcome`), and the endpoint answers
+each outcome:
+
+```csharp
+public abstract record SignInOutcome : Outcome;                                  // the domain
+public sealed record SignedIn(TokenPair Tokens) : SignInOutcome;
+public sealed record WrongPassword(int AttemptsLeft) : SignInOutcome;
+
+public sealed class SignInEndpoint : CommandEndpoint<SignInCommand, SignInOutcome, TokenPairDto>
+{
+    public override void Configure() => Post("/sign-in");
+
+    protected override AppResult<TokenPairDto> Answer(SignInOutcome outcome) => outcome switch
+    {
+        SignedIn signedIn => signedIn.Tokens.ToDto(),                             // 200 with the DTO
+        WrongPassword wrong => new WrongCredentials(wrong.AttemptsLeft),          // the envelope, status by the code
+        _ => throw Outcome.Unanswered(outcome),
+    };
+}
+```
+
+- `Answer` is a pure mapping: no calls, no state. The steps belong to `CheckAsync` / `AfterAsync`, which sees the
+  outcome itself (`AppResult<TOutcome>`). A refusal of the command is answered as it is, without `Answer`.
+- `NoBody` (Koto.Api.AspNetCore) for `TResult` answers 204: `OtpSent => NoBody.Value`.
+- The compiler checks that `Answer` names every concrete outcome (`KOTO009`; `_` does not count — it is there only to
+  close the switch) and that an outcome never goes out through `CommandEndpoint<TCommand, TResult>` (`KOTO010`). A
+  concrete outcome is `sealed` and lives in the assembly of its base, where KOTO009 looks for the outcomes. At run time
+  `Outcome.Unanswered(outcome)` answers 500 with the outcome in the log, and an outcome sent as a success body is 500,
+  never the outcome itself.
+- The domain map lists the outcomes of a command and the refusals of its endpoint (`CheckAsync`, `Answer`) as answers
+  from `endpoint`; pass the API assembly to `DomainMap` to see them.
+
 ## The type of a command is its rule of presence
 
 `UseKotoFastEndpoints()` binds strictly: a non-nullable property — `string Reason`, `int Quantity`, a list, an element
@@ -214,6 +292,10 @@ status of its code, logged at Information.
 
 ## Upgrading from 0.5.0-preview.9
 
+- Every command endpoint has `CheckAsync` (before the command) and `AfterAsync` (after it); a command with an outcome
+  takes `CommandEndpoint<TCommand, TOutcome, TResult>` with `Answer`. A hand-written `Endpoint<…>` that sent a command
+  only to add a step before or after it becomes a Koto endpoint with the step. A `CommandEndpoint<TCommand, TResult>`
+  whose `TResult` is an `Outcome` no longer compiles (`KOTO010`).
 - Strict binding (see Koto.Api.AspNetCore): optional request properties become nullable; `null` elements of
   `List<string>` and a non-nullable `init` property left `null` are refused. A value from the route or the query string
   is not required in the body.
