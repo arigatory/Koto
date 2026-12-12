@@ -82,6 +82,52 @@ public sealed class LostRaceLoggingTests(PostgresFixture postgres) : IClassFixtu
             "the failed command is still visible at Debug");
     }
 
+    private sealed record LockTheAccount(AccountId Id) : ICommand;
+
+    private sealed class LockTheAccountHandler(IRepository<Account, AccountId> accounts) : ICommandHandler<LockTheAccount>
+    {
+        public async Task<AppResult> HandleAsync(LockTheAccount command, CancellationToken ct = default)
+        {
+            await accounts.LockAsync([command.Id], ct);
+            return AppResult.Ok;
+        }
+    }
+
+    // LockAsync bounds its statement as a whole: PostgreSQL cancels it (57014), the repository answers a lock timeout.
+    [Fact]
+    public async Task A_lock_that_waited_its_two_seconds_is_logged_by_EF_Core_at_Debug_without_the_exception()
+    {
+        var id = AccountId.New();
+        await using (var setup = NewDb())
+        {
+            setup.Accounts.Add(new Account(id, 10));
+            await setup.SaveChangesAsync();
+        }
+
+        // Another command holds the row for longer than the lock waits.
+        await using var holder = NewDb();
+        await using var held = await holder.Database.BeginTransactionAsync();
+        await holder.Database.ExecuteSqlAsync($"""SELECT 1 FROM "Accounts" WHERE "Id" = {id.Value} FOR UPDATE""");
+        var capture = new Capture();
+        var services = new ServiceCollection();
+        services.AddLogging(b => b.AddProvider(capture).SetMinimumLevel(LogLevel.Debug));
+        services.AddKotoEFCoreWithoutOutbox<BankDb>(o => o.UseNpgsql(postgres.ConnectionString));
+        services.AddKotoApplication(o => { o.AddTransactionBehavior(maxAttempts: 1); o.ValidateHandlers = false; });
+        services.AddTransient<ICommandHandler<LockTheAccount>, LockTheAccountHandler>();
+        await using var service = services.BuildServiceProvider(validateScopes: true);
+
+        await using (var scope = service.CreateAsyncScope())
+        {
+            var result = await scope.ServiceProvider.GetRequiredService<ICqrsDispatcher>().SendAsync(new LockTheAccount(id));
+            result.FirstError.Code.Should().Be("general.aggregate.conflict");
+        }
+
+        var efCore = FromEfCore(capture).ToList();
+        efCore.Should().NotContain(e => e.Level >= LogLevel.Error);
+        efCore.Should().Contain(e => e.Id.Id == 20102 && e.Level == LogLevel.Debug && e.Exception == null,
+            "the failed lock is still visible at Debug");
+    }
+
     private sealed record OpenTheAccount(AccountId Id) : ICommand;
 
     private sealed class OpenTheAccountHandler(IRepository<Account, AccountId> accounts) : ICommandHandler<OpenTheAccount>

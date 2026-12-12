@@ -1,9 +1,12 @@
 using System.Collections.Concurrent;
 using System.Data.Common;
+using System.Diagnostics;
 using AwesomeAssertions;
 using Koto.Application;
+using Marten;
 using Microsoft.Extensions.DependencyInjection;
 using Koto.Tests.Shared;
+using Npgsql;
 
 namespace Koto.EventSourcing.Marten.Tests;
 
@@ -145,6 +148,73 @@ public sealed class LockTests : IAsyncLifetime
 
         (await act.Should().ThrowAsync<DbException>()).Which.SqlState.Should().Be("55P03");
         await firstUow.RollbackAsync();
+    }
+
+    // PostgreSQL's lock_timeout bounds each wait, and a lock behind two holders waits twice: in the queue behind the
+    // first holder, then for the second. Each wait here is shorter than two seconds, the two together are longer.
+    [Fact]
+    public async Task A_lock_behind_two_holders_in_turn_waits_two_seconds_in_all()
+    {
+        var till = await OpenAsync(10);
+        await using var first = _provider.CreateAsyncScope();
+        var firstUow = first.ServiceProvider.GetRequiredService<IUnitOfWork>();
+        await firstUow.BeginTransactionAsync();
+        await Tills(first).LockAsync([till]);
+
+        await using var second = _provider.CreateAsyncScope();
+        var secondUow = second.ServiceProvider.GetRequiredService<IUnitOfWork>();
+        await secondUow.BeginTransactionAsync();
+        var secondLock = Tills(second).LockAsync([till]);
+        await Task.Delay(200); // the second stands in the queue before the third
+
+        await using var third = _provider.CreateAsyncScope();
+        await third.ServiceProvider.GetRequiredService<IUnitOfWork>().BeginTransactionAsync();
+        var watch = Stopwatch.StartNew();
+        var thirdLock = Tills(third).LockAsync([till]);
+
+        // The first lets go after a second, the second holds the stream until two and a half seconds have passed.
+        await Task.Delay(TimeSpan.FromSeconds(1));
+        await firstUow.RollbackAsync();
+        await secondLock;
+        var secondLetsGo = LetGoAtAsync(watch, TimeSpan.FromSeconds(2.5), secondUow);
+
+        var act = () => thirdLock;
+        (await act.Should().ThrowAsync<DbException>()).Which.SqlState.Should().Be("55P03");
+        await secondLetsGo;
+    }
+
+    [Fact]
+    public async Task The_two_seconds_bound_the_lock_and_not_the_statements_after_it()
+    {
+        var till = await OpenAsync(10);
+        await using var scope = _provider.CreateAsyncScope();
+        var uow = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
+        await uow.BeginTransactionAsync();
+        var connection = (NpgsqlConnection)scope.ServiceProvider.GetRequiredService<IDocumentSession>().Connection!;
+        await using (var set = new NpgsqlCommand("SET LOCAL statement_timeout = '7s'", connection))
+            await set.ExecuteNonQueryAsync();
+
+        await Tills(scope).LockAsync([till]);
+
+        (await ShowAsync(connection, "statement_timeout")).Should().Be("7s", "the lock puts back what the transaction had");
+        (await ShowAsync(connection, "lock_timeout")).Should().Be("2s", "a later wait for a row still ends after two seconds");
+        await uow.RollbackAsync();
+    }
+
+    private static IEventSourcedRepository<Till, TillId> Tills(AsyncServiceScope scope) =>
+        scope.ServiceProvider.GetRequiredService<IEventSourcedRepository<Till, TillId>>();
+
+    private static async Task LetGoAtAsync(Stopwatch watch, TimeSpan at, IUnitOfWork uow)
+    {
+        if (at - watch.Elapsed is { } left && left > TimeSpan.Zero)
+            await Task.Delay(left);
+        await uow.RollbackAsync();
+    }
+
+    private static async Task<string?> ShowAsync(NpgsqlConnection connection, string setting)
+    {
+        await using var show = new NpgsqlCommand($"SHOW {setting}", connection);
+        return (string?)await show.ExecuteScalarAsync();
     }
 
     [Fact]

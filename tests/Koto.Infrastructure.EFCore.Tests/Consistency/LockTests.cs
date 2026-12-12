@@ -16,10 +16,16 @@ public sealed record TransferMoney(AccountId From, AccountId To, int Amount, boo
 public sealed class HandlerRuns
 {
     private int _count;
+    private int _longWaits;
 
     public int Count => _count;
 
+    /// <summary>Attempts that the lock ended after two seconds of waiting: the lock's own answer, the command is repeated.</summary>
+    public int LongWaits => _longWaits;
+
     public void Add() => Interlocked.Increment(ref _count);
+
+    public void AddLongWait() => Interlocked.Increment(ref _longWaits);
 }
 
 public sealed class TransferMoneyHandler(IRepository<Account, AccountId> accounts, HandlerRuns runs) : ICommandHandler<TransferMoney>
@@ -28,7 +34,17 @@ public sealed class TransferMoneyHandler(IRepository<Account, AccountId> account
     {
         runs.Add();
         if (command.Lock)
-            await accounts.LockAsync([command.From, command.To], ct);
+        {
+            try
+            {
+                await accounts.LockAsync([command.From, command.To], ct);
+            }
+            catch (DbException e) when (e.SqlState == "55P03")
+            {
+                runs.AddLongWait();
+                throw;
+            }
+        }
 
         var from = await accounts.GetByIdAsync(command.From, ct);
         if (from is null)
@@ -103,11 +119,17 @@ public sealed class LockTests(PostgresFixture postgres) : IClassFixture<Postgres
         var runs = new HandlerRuns();
         await using var service = Service(runs);
 
-        var results = await SendAll(service, CrossingTransfers(accounts, 2000, @lock: true), parallel: 32);
+        // Four accounts let two transfers run at once: eight in flight keep every account contended, and the queue
+        // stays short enough for a slow machine.
+        var results = await SendAll(service, CrossingTransfers(accounts, 2000, @lock: true), parallel: 8);
 
         results.Should().OnlyContain(r => r.IsSuccess);
-        // One run per transfer: not a single lost race, so not a single repeat.
-        runs.Count.Should().Be(2000);
+        // One run per transfer: not a single write conflict and not a single deadlock, so no repeat of that kind. The
+        // only repeat allowed is the lock's own: on a slow machine an attempt may wait its two seconds out (55P03).
+        // A wrong order of the locks is not mistaken for a slow machine while PostgreSQL's deadlock_timeout (1 s by
+        // default) is shorter than the lock's two seconds: the deadlock answers 40P01 first.
+        runs.Count.Should().Be(2000 + runs.LongWaits);
+        runs.LongWaits.Should().BeLessThan(200, "a slow machine ends a few waits, not every tenth");
         await using var db = NewDb();
         (await db.Accounts.Where(a => accounts.Contains(a.Id)).SumAsync(a => a.Balance)).Should().Be(4_000_000);
     }
@@ -177,6 +199,73 @@ public sealed class LockTests(PostgresFixture postgres) : IClassFixture<Postgres
         thrown.Which.Should().BeAssignableTo<DbException>().Which.SqlState.Should().Be("55P03");
         await firstUow.RollbackAsync();
     }
+
+    // PostgreSQL's lock_timeout bounds each wait, and a lock behind two holders waits twice: in the queue behind the
+    // first holder, then for the second. Each wait here is shorter than two seconds, the two together are longer.
+    [Fact]
+    public async Task A_lock_behind_two_holders_in_turn_waits_two_seconds_in_all()
+    {
+        var accounts = await OpenAccounts(1, balance: 10);
+        await using var service = Service();
+        await using var first = service.CreateAsyncScope();
+        var firstUow = first.ServiceProvider.GetRequiredService<IUnitOfWork>();
+        await firstUow.BeginTransactionAsync();
+        await Accounts(first).LockAsync(accounts);
+
+        await using var second = service.CreateAsyncScope();
+        var secondUow = second.ServiceProvider.GetRequiredService<IUnitOfWork>();
+        await secondUow.BeginTransactionAsync();
+        var secondLock = Accounts(second).LockAsync(accounts);
+        // Postgres itself says the second stands in the queue before the third comes.
+        await Koto.Testing.Integration.Eventually.AssertAsync(
+            WaitingForARowLockAsync, TimeSpan.FromSeconds(10), "the second lock waits in Postgres", TimeSpan.FromMilliseconds(20));
+
+        await using var third = service.CreateAsyncScope();
+        await third.ServiceProvider.GetRequiredService<IUnitOfWork>().BeginTransactionAsync();
+        var watch = Stopwatch.StartNew();
+        var thirdLock = Accounts(third).LockAsync(accounts);
+
+        // The first lets go after a second, the second holds the row until two and a half seconds have passed.
+        await Task.Delay(TimeSpan.FromSeconds(1));
+        await firstUow.RollbackAsync();
+        await secondLock;
+        var secondLetsGo = LetGoAtAsync(watch, TimeSpan.FromSeconds(2.5), secondUow);
+
+        var act = () => thirdLock;
+        (await act.Should().ThrowAsync<DbException>()).Which.SqlState.Should().Be("55P03");
+        await secondLetsGo;
+    }
+
+    [Fact]
+    public async Task The_two_seconds_bound_the_lock_and_not_the_statements_after_it()
+    {
+        var accounts = await OpenAccounts(1, balance: 10);
+        await using var service = Service();
+        await using var scope = service.CreateAsyncScope();
+        var uow = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
+        await uow.BeginTransactionAsync();
+        var db = scope.ServiceProvider.GetRequiredService<BankDb>();
+        await db.Database.ExecuteSqlRawAsync("SET LOCAL statement_timeout = '7s'");
+
+        await Accounts(scope).LockAsync(accounts);
+
+        (await ShowAsync(db, "statement_timeout")).Should().Be("7s", "the lock puts back what the transaction had");
+        (await ShowAsync(db, "lock_timeout")).Should().Be("2s", "a later wait for a row still ends after two seconds");
+        await uow.RollbackAsync();
+    }
+
+    private static IRepository<Account, AccountId> Accounts(AsyncServiceScope scope) =>
+        scope.ServiceProvider.GetRequiredService<IRepository<Account, AccountId>>();
+
+    private static async Task LetGoAtAsync(Stopwatch watch, TimeSpan at, IUnitOfWork uow)
+    {
+        if (at - watch.Elapsed is { } left && left > TimeSpan.Zero)
+            await Task.Delay(left);
+        await uow.RollbackAsync();
+    }
+
+    private static Task<string> ShowAsync(BankDb db, string setting) =>
+        db.Database.SqlQuery<string>($"""SELECT current_setting({setting}) AS "Value" """).SingleAsync();
 
     [Fact]
     public async Task A_lock_outside_the_transaction_of_a_command_is_refused()

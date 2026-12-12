@@ -38,11 +38,12 @@ public class Repository<TAgg, TId> : IRepository<TAgg, TId>
 
     /// <inheritdoc/>
     /// <remarks>
-    /// One statement: <c>SET LOCAL lock_timeout = '2s'; SELECT 1 FROM "table" WHERE "key" IN (…) ORDER BY "key" FOR
-    /// UPDATE</c>, in the transaction of the command. The rows are locked in the order of the key, so two commands over
-    /// the same aggregates never wait for each other in a circle. The lock timeout holds for the rest of the transaction:
-    /// a wait longer than two seconds ends the attempt with SQLSTATE <c>55P03</c>, which <c>TransactionBehavior</c>
-    /// repeats like a conflict. PostgreSQL only.
+    /// One round trip: <c>SELECT 1 FROM "table" WHERE "key" IN (…) ORDER BY "key" FOR UPDATE</c> in the transaction of
+    /// the command, between the statements of <see cref="RowLock"/>. The rows are locked in the order of the key, so two
+    /// commands over the same aggregates never wait for each other in a circle. The lock waits two seconds in all,
+    /// however many commands hold the rows in turn (<c>statement_timeout</c> for this statement alone, put back after
+    /// it); then the attempt ends with SQLSTATE <c>55P03</c>, which <c>TransactionBehavior</c> repeats like a conflict.
+    /// The two-second <c>lock_timeout</c> holds for the rest of the transaction. PostgreSQL only.
     /// </remarks>
     public async Task LockAsync(IEnumerable<TId> ids, CancellationToken ct = default)
     {
@@ -84,11 +85,15 @@ public class Repository<TAgg, TId> : IRepository<TAgg, TId>
             return;
 
         _context.LockedIn = transaction;
-        await database.ExecuteSqlRawAsync(LockStatement(keys.Count), Values(keys), ct).ConfigureAwait(false);
+        try
+        {
+            await database.ExecuteSqlRawAsync(LockStatement(keys.Count), Values(keys), ct).ConfigureAwait(false);
+        }
+        catch (Exception e) when (RowLock.WaitedTooLong(e) && !ct.IsCancellationRequested)
+        {
+            throw new RowLockTimeout(typeof(TAgg).Name, e);
+        }
     }
-
-    // A wait for a lock longer than this ends the attempt (55P03); TransactionBehavior repeats it.
-    private const string LockTimeout = "2s";
 
     private IProperty Key =>
         _context.Model.FindEntityType(typeof(TAgg))?.FindPrimaryKey()?.Properties is [var key]
@@ -112,9 +117,10 @@ public class Repository<TAgg, TId> : IRepository<TAgg, TId>
         var sql = _context.GetService<ISqlGenerationHelper>();
         var column = sql.DelimitIdentifier(Key.GetColumnName(table)!);
         var parameters = string.Join(", ", Enumerable.Range(0, count).Select(i => "{" + i + "}"));
-        return $"SET LOCAL lock_timeout = '{LockTimeout}'; " +
+        return RowLock.Before +
                $"SELECT 1 FROM {sql.DelimitIdentifier(table.Name, table.Schema)} WHERE {column} IN ({parameters}) " +
-               $"ORDER BY {column} FOR UPDATE";
+               $"ORDER BY {column} FOR UPDATE" +
+               RowLock.After;
     }
 #pragma warning restore EF1002
 }

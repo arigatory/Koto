@@ -96,7 +96,8 @@ internal sealed class LostRaceCommandLogger(
 {
     private ILogger? _logger;
 
-    // The failed command being logged lost a race; one context runs one command at a time.
+    // The failed command being logged lost a race (the lock of LockAsync that waited two seconds in all is one: the
+    // repository answers it with 55P03); one context runs one command at a time.
     private bool _lostRace;
 
     public override ILogger Logger => _logger ??= new LostRaceLogging.Logger(base.Logger, () => _lostRace);
@@ -106,7 +107,7 @@ internal sealed class LostRaceCommandLogger(
         DbCommandMethod executeMethod, Guid commandId, Guid connectionId, Exception exception, DateTimeOffset startTime,
         TimeSpan duration, CommandSource commandSource)
     {
-        _lostRace = LostRaceLogging.IsLostRace(exception);
+        _lostRace = LostRaceLogging.IsLostRace(exception) || (RowLock.Is(command) && RowLock.WaitedTooLong(exception));
         try
         {
             base.CommandError(connection, command, logCommandText, context, executeMethod, commandId, connectionId,
@@ -123,7 +124,7 @@ internal sealed class LostRaceCommandLogger(
         DbCommandMethod executeMethod, Guid commandId, Guid connectionId, Exception exception, DateTimeOffset startTime,
         TimeSpan duration, CommandSource commandSource, CancellationToken cancellationToken = default)
     {
-        _lostRace = LostRaceLogging.IsLostRace(exception);
+        _lostRace = LostRaceLogging.IsLostRace(exception) || (RowLock.Is(command) && RowLock.WaitedTooLong(exception));
         try
         {
             await base.CommandErrorAsync(connection, command, logCommandText, context, executeMethod, commandId,
