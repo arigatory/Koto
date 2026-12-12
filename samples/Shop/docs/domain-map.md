@@ -2,7 +2,7 @@
 
 Generated from the code by `DomainMap` (Koto.Testing). Do not edit it: change the code and run the tests.
 
-What an operation refuses with and raises, and what a use case may answer, is read from the compiled code; calls through an interface (a repository, a service) are not followed. HTTP is the status Koto's API answers by default (`KotoApiOptions`), read from the code alone: a field does not change it. A command first answers its binding: a field it must carry and left out (a field bound from the route answers in the route instead).
+What an operation refuses with and raises, and what a use case may answer, is read from the compiled code; calls through an interface (a repository, a service) are not followed. HTTP is the status Koto's API answers by default (`KotoApiOptions`), read from the code alone: a field does not change it. A command first answers its binding: a field it must carry and left out (a field bound from the route answers in the route instead). `endpoint` is the endpoint of the command: its check before the command and its answer to an outcome (a Minimal API or MVC answer is read when it is a method or a lambda of a class).
 
 ## Aggregates
 
@@ -31,6 +31,7 @@ Rules in numbers:
 
 - `MaxLines` = 20 — An order holds at most this many lines.
 - `CancellationWindow` = 30 minutes — A customer may cancel an order this long after placing it.
+- `MaxUnknownPromoCodes` = 3 — An order stops taking promo codes after this many unknown ones.
 
 Operations:
 
@@ -40,6 +41,8 @@ Operations:
 - `Cancel(string reason, DateTimeOffset now)` → `Result`
   - refuses: `OrderAlreadyCancelled`, `CancellationWindowClosed`
   - raises: `OrderCancelledDomainEvent`
+- `ApplyPromoCode(PromoCode? promoCode)` → `Result<PromoCodeOutcome>`
+  - refuses: `OrderAlreadyCancelled`, `PromoCodesLocked`
 
 ## Value objects
 
@@ -49,6 +52,10 @@ Operations:
 - `OrderLine` — One product and how many of it.
   - `Create(string product, int quantity)` → `Result<OrderLine>`
     - refuses: `OrderLineHasNoProduct`, `QuantityMustBePositive`
+
+## Domain services and facts
+
+- `PromoCode(string Code, int DiscountPercent)` — A code the shop gives out, and the discount it brings.
 
 ## Domain events
 
@@ -73,9 +80,25 @@ Operations:
 | `shop.order.cancellation-window-closed` | 422 | `CancellationWindowClosed` | `closedAt`: DateTimeOffset |
 | `shop.order.no-lines` | 422 | `OrderHasNoLines` |  |
 | `shop.order.not-found` | 404 | `OrderNotFound` | `orderId`: Guid |
+| `shop.order.promo-codes-locked` | 422 | `PromoCodesLocked` | `maxUnknownPromoCodes`: int |
 | `shop.order.too-many-lines` | 422 | `OrderHasTooManyLines` | `maxLines`: int |
 
 ## Commands
+
+### ApplyPromoCodeCommand
+
+`ApplyPromoCodeCommand(Guid OrderId, string Code)` → `PromoCodeOutcome`
+
+Calls `Order.ApplyPromoCode`.
+
+Outcomes: `PromoCodeApplied`, `PromoCodeUnknown`.
+
+| Answer | HTTP | Field | Error | From |
+|---|---|---|---|---|
+| `general.value.is-required` | 400 | `orderId`, `code` | `ValueIsRequired` | binding |
+| `shop.order.not-found` | 404 |  | `OrderNotFound` | handler |
+| `shop.order.already-cancelled` | 409 |  | `OrderAlreadyCancelled` | `Order.ApplyPromoCode` |
+| `shop.order.promo-codes-locked` | 422 |  | `PromoCodesLocked` | `Order.ApplyPromoCode` |
 
 ### CancelOrderCommand
 

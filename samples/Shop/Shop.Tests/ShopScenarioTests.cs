@@ -35,6 +35,7 @@ public class ShopScenarioTests
             .AddKotoInMemoryPersistence()
             .AddScoped<ICustomerRepository, InMemoryCustomers>()
             .AddScoped<IOrderRepository, InMemoryOrders>()
+            .AddSingleton<IPromoCodes>(new PromoCodes(new PromoCode("WELCOME10", DiscountPercent: 10)))
             .AddSingleton<TimeProvider>(_clock);
         _shop = new Scenario(services.BuildServiceProvider());
     }
@@ -114,6 +115,37 @@ public class ShopScenarioTests
         newest.HasNextPage.Should().BeTrue();
         cancelled.Items.Select(order => order.Id).Should().Equal(first);
         await _shop.Fails(new FindOrdersQuery(null, Page: 0, PageSize: 20), "validation.greater-than-or-equal.failed");
+    }
+
+    #region snippet:outcome-test
+    [Fact]
+    public async Task An_unknown_promo_code_is_counted_and_the_order_stops_taking_codes_after_three()
+    {
+        var ann = await _shop.Succeeds(new RegisterCustomerCommand("ann@example.com"));
+        var order = await _shop.Succeeds(new PlaceOrderCommand(ann, [new("Green tea", 1)]));
+
+        // An unknown code succeeds with an outcome: the count is saved, the endpoint answers 404.
+        (await _shop.Succeeds(new ApplyPromoCodeCommand(order, "FREE"))).Should().Be(new PromoCodeUnknown(AttemptsLeft: 2));
+        (await _shop.Succeeds(new ApplyPromoCodeCommand(order, "FREE100"))).Should().Be(new PromoCodeUnknown(AttemptsLeft: 1));
+        (await _shop.Succeeds(new ApplyPromoCodeCommand(order, "GIFT"))).Should().Be(new PromoCodeUnknown(AttemptsLeft: 0));
+
+        await _shop.Fails<PromoCodesLocked>(new ApplyPromoCodeCommand(order, "WELCOME10"));
+    }
+    #endregion
+
+    [Fact]
+    public async Task A_known_promo_code_gives_its_discount()
+    {
+        var ann = await _shop.Succeeds(new RegisterCustomerCommand("ann@example.com"));
+        var order = await _shop.Succeeds(new PlaceOrderCommand(ann, [new("Green tea", 1)]));
+
+        (await _shop.Succeeds(new ApplyPromoCodeCommand(order, "welcome10"))).Should().Be(new PromoCodeApplied(DiscountPercent: 10));
+    }
+
+    private sealed class PromoCodes(params PromoCode[] codes) : IPromoCodes
+    {
+        public Task<PromoCode?> FindAsync(string code, CancellationToken ct = default) =>
+            Task.FromResult(codes.FirstOrDefault(known => string.Equals(known.Code, code, StringComparison.OrdinalIgnoreCase)));
     }
 
 }

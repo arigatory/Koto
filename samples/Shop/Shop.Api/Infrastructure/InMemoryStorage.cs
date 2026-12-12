@@ -138,3 +138,14 @@ internal sealed class InMemoryOrders(ShopStore store, ShopUnitOfWork unitOfWork)
         return Task.FromResult(new PagedList<Order>([.. found.Skip((page - 1) * pageSize).Take(pageSize)], page, pageSize, found.Count));
     }
 }
+
+/// <summary>The codes the sample gives out.</summary>
+internal sealed class ShopPromoCodes : IPromoCodes
+{
+    private static readonly Dictionary<string, PromoCode> Codes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["WELCOME10"] = new PromoCode("WELCOME10", DiscountPercent: 10),
+    };
+
+    public Task<PromoCode?> FindAsync(string code, CancellationToken ct = default) => Task.FromResult(Codes.GetValueOrDefault(code));
+}

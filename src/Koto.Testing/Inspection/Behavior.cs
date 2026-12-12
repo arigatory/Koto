@@ -50,10 +50,16 @@ internal sealed class Behavior
     private const string FluentValidator = "FluentValidation.AbstractValidator`1";
     // ADR-040's contract, found by name: the map does not need the version of Koto.Application that declares it.
     private const string DomainEventHandler = "Koto.Application.IDomainEventHandler`1";
+    // Owner's decision A1 of round 4: the endpoints that send a command, and the mappers that answer an outcome.
+    private const string Endpoints = "Koto.Api.FastEndpoints.Endpoints.";
+    private const string AspNetCore = "Koto.Api.AspNetCore.";
+    private static readonly string[] Mappers = ["ToHttpResult", "ToHttpResultAsync", "ToActionResult", "ToActionResultAsync"];
 
     private readonly HashSet<Assembly> _own;
     private readonly HashSet<Type> _modelTypes;
     private readonly Dictionary<MethodBase, OperationFacts?> _operations = [];
+    private List<(Type Command, MethodBase Step, bool Before)>? _endpointSteps;
+    private List<(Type Outcome, MethodBase Answer)>? _mappedAnswers;
 
     public Behavior(IEnumerable<Assembly> assemblies)
     {
@@ -98,7 +104,7 @@ internal sealed class Behavior
         type is { IsPublic: true, IsInterface: false, IsEnum: false }
         && (!type.IsAbstract || type.IsSealed)   // a static class is abstract and sealed
         && !typeof(Delegate).IsAssignableFrom(type) && !IsCompilerGenerated(type)
-        && !IsAggregate(type) && !IsValueObject(type) && !typeof(Error).IsAssignableFrom(type)
+        && !IsAggregate(type) && !IsValueObject(type) && !typeof(Error).IsAssignableFrom(type) && !typeof(Outcome).IsAssignableFrom(type)
         && !typeof(IDomainEvent).IsAssignableFrom(type) && !DerivesFrom(type, typeof(StronglyTypedId<>)) && !DerivesFrom(type, typeof(Entity<>))
         && !IsApplication(type);
 
@@ -223,8 +229,14 @@ internal sealed class Behavior
         var reactions = new List<Reaction>();
         React(raised, [], reactions, trail);
 
+        // The endpoint's check refuses before the command; its answer to an outcome comes after the handler's refusals.
+        var before = new Trail("endpoint");
+        var after = new Trail("endpoint");
+        foreach (var (step, isBefore) in EndpointStepsOf(request))
+            Trace(step, isBefore ? before : after, [step]);
+
         var answers = new List<Answer>();
-        foreach (var group in trail.Groups)
+        foreach (var group in before.Groups.Concat(trail.Groups).Concat(after.Groups))
         {
             if (group.Rule is not null)
                 answers.Add(new Answer(null, group.Rule, group.Field, group.Origin));
@@ -245,6 +257,91 @@ internal sealed class Behavior
             [.. trail.Published.Distinct()],
             [.. trail.Enriched.Distinct()],
             reactions);
+    }
+
+    /// <summary>The concrete outcomes of <paramref name="outcome"/>: the types derived from it in its assembly, by name.</summary>
+    public static IReadOnlyList<Type> OutcomesOf(Type outcome) =>
+        [.. AssemblyScanning.GetLoadableTypes(outcome.Assembly)
+            .Where(type => !type.IsAbstract && outcome.IsAssignableFrom(type))
+            .OrderBy(type => type.Name, StringComparer.Ordinal)];
+
+    // The steps of the endpoints that send this command (CheckAsync before it, Answer after it), and the answers handed
+    // to ToHttpResult / ToActionResult for its outcome.
+    private IEnumerable<(MethodBase Step, bool Before)> EndpointStepsOf(Type request)
+    {
+        _endpointSteps ??= [.. EndpointSteps()];
+        _mappedAnswers ??= [.. MappedAnswers()];
+        foreach (var (command, step, before) in _endpointSteps)
+        {
+            if (command == request)
+                yield return (step, before);
+        }
+
+        var outcome = request.GetInterfaces()
+            .FirstOrDefault(contract => contract.IsGenericType && contract.GetGenericTypeDefinition() == typeof(ICommand<>))
+            ?.GetGenericArguments()[0];
+        if (outcome is null || !typeof(Outcome).IsAssignableFrom(outcome))
+            yield break;
+        foreach (var (answered, answer) in _mappedAnswers)
+        {
+            if (answered == outcome)
+                yield return (answer, false);
+        }
+    }
+
+    // CommandEndpoint<TCommand…> and MappedCommandEndpoint<TRequest, TCommand…> of Koto.Api.FastEndpoints, found by name.
+    private IEnumerable<(Type Command, MethodBase Step, bool Before)> EndpointSteps()
+    {
+        foreach (var type in Types.Where(type => type is { IsAbstract: false, IsClass: true }))
+        {
+            var chain = new List<Type>();
+            Type? command = null;
+            for (var current = type; current is not null; current = current.BaseType)
+            {
+                if (current.IsGenericType && current.GetGenericTypeDefinition().FullName is { } name && name.StartsWith(Endpoints, StringComparison.Ordinal))
+                {
+                    var arguments = current.GetGenericArguments();
+                    command = name[Endpoints.Length..].StartsWith("CommandEndpoint`", StringComparison.Ordinal) ? arguments[0]
+                        : name[Endpoints.Length..].StartsWith("MappedCommandEndpoint`", StringComparison.Ordinal) && arguments.Length > 1 ? arguments[1]
+                        : null;
+                    break;
+                }
+
+                chain.Add(current);
+            }
+
+            if (command is null)
+                continue;
+            foreach (var step in chain.SelectMany(owner => owner.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
+                         .Where(method => method.Name is "CheckAsync" or "Answer" && !method.IsAbstract))
+                yield return (command, step, step.Name == "CheckAsync");
+        }
+    }
+
+    // `.ToHttpResultAsync(http, answer: Answer)`: the method (or lambda) loaded just before a mapper of an outcome.
+    private IEnumerable<(Type Outcome, MethodBase Answer)> MappedAnswers()
+    {
+        foreach (var method in Types.SelectMany(MethodBodies.DeclaredBy))
+        {
+            MethodBase? loaded = null;
+            foreach (var instruction in MethodBodies.Read(MethodBodies.Body(method)))
+            {
+                if (instruction.OpCode == OpCodes.Ldftn || instruction.OpCode == OpCodes.Ldvirtftn)
+                {
+                    loaded = instruction.Member as MethodBase;
+                    continue;
+                }
+
+                if (instruction.Member is MethodInfo { IsGenericMethod: true } mapper && loaded is not null
+                    && Mappers.Contains(mapper.Name)
+                    && mapper.DeclaringType?.FullName?.StartsWith(AspNetCore, StringComparison.Ordinal) == true
+                    && mapper.GetGenericArguments() is [var outcome, _])
+                {
+                    yield return (outcome, MethodBodies.Definition(loaded));
+                    loaded = null;
+                }
+            }
+        }
     }
 
     /// <summary>
