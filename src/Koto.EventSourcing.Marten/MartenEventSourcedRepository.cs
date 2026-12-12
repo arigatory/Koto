@@ -10,7 +10,8 @@ namespace Koto.EventSourcing.Marten;
 /// so the underlying <see cref="Guid"/> can be used as the Marten stream identity.
 /// <para>
 /// <see cref="Append"/> stages the aggregate in the unit of work; its commit hands the new events to their domain event
-/// handlers and writes them into the stream (ADR-040). There is no other way to save.
+/// handlers and writes them into the stream (ADR-040). There is no other way to save: <c>session.SaveChangesAsync()</c>
+/// over a staged aggregate throws instead of losing its events.
 /// </para>
 /// <para>
 /// Optimistic concurrency (ADR-030): a new aggregate (<see cref="EventSourcedAggregateRoot{TId}.Version"/> 0) starts its
@@ -57,6 +58,6 @@ public class MartenEventSourcedRepository<TAgg, TId> : IEventSourcedRepository<T
     public void Append(TAgg aggregate)
     {
         ArgumentNullException.ThrowIfNull(aggregate);
-        _tracker.Track(aggregate, typeof(TAgg), aggregate.Id.Value, aggregate.Version);
+        _tracker.Track(_session, aggregate, typeof(TAgg), aggregate.Id.Value, aggregate.Version);
     }
 }

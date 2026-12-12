@@ -169,4 +169,29 @@ public sealed class MartenUnitOfWorkTests : IAsyncLifetime
         (await read.ServiceProvider.GetRequiredService<IEventSourcedRepository<Account, AccountId>>().GetByIdAsync(account.Id))!
             .Balance.Should().Be(10);
     }
+
+    // review4-runtime 6: Append stages the aggregate for the unit of work; a save of the session past it used to write
+    // nothing and say nothing. It throws now, as KotoDbContext.SaveChanges does over aggregates with events.
+    [Fact]
+    public async Task Saving_the_session_past_the_unit_of_work_with_a_staged_aggregate_throws()
+    {
+        var account = Account.Open();
+        account.Move(5);
+
+        await using (var scope = _provider.CreateAsyncScope())
+        {
+            scope.ServiceProvider.GetRequiredService<IEventSourcedRepository<Account, AccountId>>().Append(account);
+            var save = () => scope.ServiceProvider.GetRequiredService<IDocumentSession>().SaveChangesAsync();
+
+            (await save.Should().ThrowAsync<InvalidOperationException>())
+                .WithMessage("*Account*AccountOpened, CoinsMoved*")
+                .WithMessage("*IUnitOfWork.CommitAsync*");
+
+            await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().CommitAsync();
+        }
+
+        await using var read = _provider.CreateAsyncScope();
+        (await read.ServiceProvider.GetRequiredService<IEventSourcedRepository<Account, AccountId>>().GetByIdAsync(account.Id))!
+            .Balance.Should().Be(5, "the unit of work still commits what was staged");
+    }
 }

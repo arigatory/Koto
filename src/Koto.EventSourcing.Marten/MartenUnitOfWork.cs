@@ -16,9 +16,26 @@ namespace Koto.EventSourcing.Marten;
 public sealed class MartenAggregateTracker
 {
     private readonly List<Staged> _staged = [];
+    private bool _guarding;
+    private bool _queued;
+    private bool _written;
 
-    internal void Track(IEventSourcedAggregate aggregate, Type type, Guid stream, long version)
+    internal void Track(IDocumentSession session, IEventSourcedAggregate aggregate, Type type, Guid stream, long version)
     {
+        if (!_guarding)
+        {
+            // A save of the session past the unit of work would not write the staged events: it throws instead.
+            session.Listeners.Add(new SaveGuard(this));
+            _guarding = true;
+        }
+
+        if (!_queued)
+        {
+            // Marten skips a save without work, listeners and all: one statement makes the guard run.
+            session.QueueSqlCommand("SELECT 1");
+            _queued = true;
+        }
+
         if (!_staged.Exists(s => ReferenceEquals(s.Aggregate, aggregate)))
             _staged.Add(new Staged(aggregate, type, stream, version));
     }
@@ -44,6 +61,7 @@ public sealed class MartenAggregateTracker
     // Starts or appends to the stream of every staged aggregate, at the version it was loaded at.
     internal void WriteTo(IDocumentSession session)
     {
+        _written = true;
         foreach (var staged in _staged)
         {
             var events = staged.Aggregate.UncommittedEvents.Cast<object>().ToArray();
@@ -61,11 +79,43 @@ public sealed class MartenAggregateTracker
     {
         foreach (var staged in _staged)
             staged.Aggregate.ClearUncommittedEvents();
-        _staged.Clear();
+        Reset();
     }
 
     /// <summary>Drops the staging without clearing events (rollback: the events were not saved).</summary>
-    internal void Reset() => _staged.Clear();
+    internal void Reset()
+    {
+        _staged.Clear();
+        _queued = false;
+        _written = false;
+    }
+
+    // The staged aggregates whose events only the commit of the unit of work writes.
+    private void RefuseASaveOfTheSession()
+    {
+        if (_written)
+            return;
+        var unwritten = _staged.Where(s => s.Aggregate.UncommittedEvents.Count > 0).ToList();
+        if (unwritten.Count == 0)
+            return;
+
+        var aggregates = string.Join(", ", unwritten.Select(s => s.Type.Name).Distinct());
+        var events = string.Join(", ", unwritten.SelectMany(s => s.Aggregate.UncommittedEvents).Select(e => e.GetType().Name).Distinct());
+        throw new InvalidOperationException(
+            $"Koto: {aggregates} staged with IEventSourcedRepository.Append hold events ({events}) that only the unit of " +
+            "work writes, and IDocumentSession.SaveChangesAsync would lose them. Commit through IUnitOfWork.CommitAsync() " +
+            "(the command pipeline does it for you): it hands the events to their handlers and writes the streams and the " +
+            "session's documents in one transaction.");
+    }
+
+    internal sealed class SaveGuard(MartenAggregateTracker tracker) : DocumentSessionListenerBase
+    {
+        public override Task BeforeSaveChangesAsync(IDocumentSession session, CancellationToken token)
+        {
+            tracker.RefuseASaveOfTheSession();
+            return Task.CompletedTask;
+        }
+    }
 
     private sealed class Staged(IEventSourcedAggregate aggregate, Type type, Guid stream, long version)
     {
@@ -210,11 +260,14 @@ public sealed class MartenUnitOfWork : IUnitOfWork, IIntegrationEventOutbox
         }
     }
 
-    // The outbox of the commit listens to the session for this commit only.
+    // The outbox of the commit listens to the session for this commit only; the guard of the staged aggregates stays.
     private void RemoveListeners(int keep)
     {
-        while (_session.Listeners.Count > keep)
-            _session.Listeners.RemoveAt(_session.Listeners.Count - 1);
+        for (var i = _session.Listeners.Count - 1; i >= keep; i--)
+        {
+            if (_session.Listeners[i] is not MartenAggregateTracker.SaveGuard)
+                _session.Listeners.RemoveAt(i);
+        }
     }
 
     /// <inheritdoc/>
