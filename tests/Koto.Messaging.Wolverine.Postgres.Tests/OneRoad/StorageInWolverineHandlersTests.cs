@@ -53,6 +53,77 @@ public static class ShipsThroughAService
     public static void Handle(NoteE note, ParcelService service) => service.Ship(note.Label);
 }
 
+// review4-runtime 5 and probe4-consumer 4: the forms the check of round 3 did not see.
+
+public sealed record NoteF(string Label);
+
+/// <summary>Wolverine's middleware method on the handler class: runs before Handle, with injected parameters.</summary>
+public static class SavesBeforeHandling
+{
+    public static Task BeforeAsync(NoteF note, ParcelDb db) => db.SaveChangesAsync();
+
+    public static void Handle(NoteF note)
+    {
+    }
+}
+
+public sealed record NoteG(string Label);
+
+public static class SavesAfterHandling
+{
+    public static void Handle(NoteG note)
+    {
+    }
+
+    public static Task AfterAsync(NoteG note, ParcelDb db) => db.SaveChangesAsync();
+}
+
+public sealed record NoteH(string Label);
+
+/// <summary><c>Handles</c> is one of Wolverine's handler names too.</summary>
+public static class SavesInHandles
+{
+    public static Task Handles(NoteH note, ParcelDb db) => db.SaveChangesAsync();
+}
+
+public sealed record NoteI(string Label);
+
+public static class WritesThroughTheDataSource
+{
+    public static Task Handle(NoteI note, Npgsql.NpgsqlDataSource source) =>
+        source.CreateCommand("SELECT 1").ExecuteNonQueryAsync();
+}
+
+public sealed record NoteJ(string Label);
+
+public static class OpensAScope
+{
+    public static Task Handle(NoteJ note, IServiceScopeFactory scopes) =>
+        scopes.CreateScope().ServiceProvider.GetRequiredService<ParcelDb>().SaveChangesAsync();
+}
+
+public sealed record NoteK(string Label);
+
+public sealed class LocatesTheContext(IServiceProvider services)
+{
+    public Task Handle(NoteK note) => services.GetRequiredService<ParcelDb>().SaveChangesAsync();
+}
+
+public sealed record NoteL(string Label);
+
+public static class RecordsOnly
+{
+    public static void Handle(NoteL note)
+    {
+    }
+}
+
+/// <summary>A middleware the service adds to every handler.</summary>
+public static class SavingMiddleware
+{
+    public static Task AfterAsync(ParcelDb db) => db.SaveChangesAsync();
+}
+
 /// <summary>
 /// ADR-042: only the Koto unit of work commits. A Wolverine handler that takes storage — directly or through a service
 /// (review3-runtime 9: the old check saw only direct dependencies) — stops the start.
@@ -65,6 +136,12 @@ public sealed class StorageInWolverineHandlersTests(OutboxPostgres postgres) : I
     [InlineData(typeof(AddsThroughTheRepository), "IRepository<Parcel, ParcelId>")]
     [InlineData(typeof(PublishesByHand), "IIntegrationEventPublisher")]
     [InlineData(typeof(ShipsThroughAService), "ParcelService → IRepository<Parcel, ParcelId>")]
+    [InlineData(typeof(SavesBeforeHandling), "ParcelDb")]
+    [InlineData(typeof(SavesAfterHandling), "ParcelDb")]
+    [InlineData(typeof(SavesInHandles), "ParcelDb")]
+    [InlineData(typeof(WritesThroughTheDataSource), "NpgsqlDataSource")]
+    [InlineData(typeof(OpensAScope), "IServiceScopeFactory")]
+    [InlineData(typeof(LocatesTheContext), "IServiceProvider")]
     public async Task A_wolverine_handler_that_takes_storage_stops_the_start(Type handler, string path)
     {
         var db = await postgres.CreateDatabaseAsync("storage_" + Guid.NewGuid().ToString("N")[..8]);
@@ -88,6 +165,32 @@ public sealed class StorageInWolverineHandlersTests(OutboxPostgres postgres) : I
 
         (await start.Should().ThrowAsync<InvalidOperationException>())
             .Which.Message.Should().Contain(handler.FullName!).And.Contain($"takes {path}").And.Contain("ICqrsDispatcher");
+    }
+
+    [Fact]
+    public async Task A_middleware_of_the_service_that_takes_storage_stops_the_start()
+    {
+        var db = await postgres.CreateDatabaseAsync("storage_" + Guid.NewGuid().ToString("N")[..8]);
+        var builder = Host.CreateDefaultBuilder()
+            .UseWolverine(opts =>
+            {
+                opts.UseKotoDurableOutbox(db);
+                opts.UseKotoInProcessMessaging(typeof(ParcelAnnouncedHandler).Assembly);
+                opts.Discovery.IncludeType(typeof(RecordsOnly));
+                opts.Policies.AddMiddleware(typeof(SavingMiddleware));
+            })
+            .ConfigureServices(services =>
+            {
+                services.AddKotoEFCore<ParcelDb>(o => o.UseNpgsql(db));
+                services.AddKotoWolverine(o => o.AllowInMemoryProcessedMessageStore = true);
+                services.AddKotoApplication(o => o.AddTransactionBehavior(), typeof(ShipParcelCommandHandler).Assembly);
+            });
+
+        using var host = builder.Build();
+        var start = () => host.StartAsync();
+
+        (await start.Should().ThrowAsync<InvalidOperationException>())
+            .Which.Message.Should().Contain(typeof(SavingMiddleware).FullName!).And.Contain("takes ParcelDb");
     }
 
     [Fact]

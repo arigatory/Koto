@@ -20,8 +20,8 @@ public static class InProcessMessagingExtensions
     /// <para>
     /// One road (ADR-042): command, query and domain event handlers of Koto are not Wolverine handlers, even in the
     /// listed assemblies — they run through <c>ICqrsDispatcher</c> only. A Wolverine handler that takes storage (a
-    /// <c>DbContext</c>, a Marten session, <c>IUnitOfWork</c>, a repository, <c>IIntegrationEventPublisher</c>) stops the
-    /// start: it sends a command instead.
+    /// <c>DbContext</c>, a Marten session or store, a data source, <c>IUnitOfWork</c>, a repository,
+    /// <c>IIntegrationEventPublisher</c>, the container) in any of its methods stops the start: it sends a command instead.
     /// </para>
     /// <para>
     /// Durable queues keep their messages in the message store, so the service also needs one:
@@ -61,12 +61,9 @@ public static class InProcessMessagingExtensions
         options.Policies.AddMiddleware(typeof(CorrelationIdMiddleware));
         options.MetadataRules.Add(new WolverineCorrelation.OutgoingRule());
 
-        // Wolverine handlers send commands; they do not touch storage (checked once the host has started, ADR-042).
-        var registrations = options.Services;
-        options.Services.AddSingleton<IHostedService>(sp => new StorageInWolverineHandlersCheck(sp, registrations));
-
-        // The Koto retry policy (fast retries, delayed ones, then dead letter) goes after everything the service
-        // configures, so a service-wide rule for an exception type wins over it in any order.
+        // After everything the service configures: the Koto retry policy (fast retries, delayed ones, then dead letter),
+        // so a service-wide rule for an exception type wins over it in any order, and the check that Wolverine handlers
+        // do not touch storage (ADR-042), before any listener starts.
         options.Services.AddSingleton<IAsyncWolverineExtension, KotoPoliciesLast>();
 
         return options;

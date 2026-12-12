@@ -81,10 +81,13 @@ builder.Host.UseWolverine(opts =>
 
 - leaves Koto's command, query and domain event handlers out of Wolverine's discovery, even in the listed assemblies:
   they run through `ICqrsDispatcher` only (validation, transaction, logging); passing the application assembly is safe;
-- once the host has started, stops it when a Wolverine handler takes storage — a `DbContext`, a Marten
-  `IDocumentSession`, `IUnitOfWork`, a repository or `IIntegrationEventPublisher` — directly or through a service it
-  takes. Such a handler sends a command through `ICqrsDispatcher` instead (Wolverine resolves the dispatcher from the
-  handler's scope).
+- stops the start, while Wolverine builds its handlers and before any listener runs, when a Wolverine handler takes
+  storage — a `DbContext` or `IDbContextFactory<T>`, a Marten `IDocumentSession` or `IDocumentStore`, a connection or a
+  data source (`NpgsqlDataSource`), `IUnitOfWork`, a repository or `IIntegrationEventPublisher` — directly or through a
+  service it takes, or the container itself (`IServiceProvider`, `IServiceScopeFactory`). Every public method of the
+  handler class counts — `Handle`, `Handles`, `Consume`, and the middleware methods `Before`, `Load`, `Validate`,
+  `After`, `Finally` — and so do the middleware classes added with `opts.Policies.AddMiddleware`. Such a handler sends a
+  command through `ICqrsDispatcher` instead (Wolverine resolves the dispatcher from the handler's scope).
 
 ## What goes on the wire
 

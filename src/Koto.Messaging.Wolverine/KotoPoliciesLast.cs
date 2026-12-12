@@ -1,3 +1,5 @@
+using Koto.Messaging.Wolverine.Consuming;
+using Microsoft.Extensions.DependencyInjection;
 using Wolverine;
 using Wolverine.ErrorHandling;
 
@@ -8,10 +10,14 @@ namespace Koto.Messaging.Wolverine;
 /// <c>ConfigureWolverine</c> and the extensions are applied by then (Wolverine applies async extensions when its runtime
 /// starts, before it builds the handlers). Registered once by <c>UseKotoInProcessMessaging</c>.
 /// </summary>
-internal sealed class KotoPoliciesLast : IAsyncWolverineExtension
+internal sealed class KotoPoliciesLast(IServiceCollection registrations) : IAsyncWolverineExtension
 {
     public ValueTask Configure(WolverineOptions options)
     {
+        // Wolverine handlers send commands; they do not touch storage (ADR-042). Checked while Wolverine builds its
+        // handlers, before any listener starts; after the service's own middleware policies, so their classes count too.
+        options.Policies.Add(new StorageInWolverineHandlersCheck(registrations));
+
         // Without a policy Wolverine moves a message to dead letter right after the first exception — and with
         // subscriptions to several sources the race "the prerequisite event has not been handled yet" is a normal
         // situation: the message must be RETRIED, not lost. Fast inline retries absorb short races; delayed ones cover
