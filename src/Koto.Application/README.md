@@ -234,6 +234,10 @@ timeout, a row changed by another command) spent its time waiting for that row, 
 wait for each other, and a deadlock costs PostgreSQL's `deadlock_timeout` (1 s). A short computation without network or side effects between the read and the write
 (a password hash, tens of milliseconds) may stay inside, as long as a rate limiter stands before the command.
 
+When a command gives up on a unique violation, Warning 1104 names the key in the database's words, e.g.
+`23505: duplicate key value violates unique constraint "IX_Users_Email"`. Only the first line of the message is logged:
+the values of the row (PostgreSQL's `DETAIL`) stay out of the log.
+
 ## Domain events
 
 A domain event does not leave the transaction (ADR-040). `IUnitOfWork.CommitAsync` saves the changes, takes the
@@ -303,12 +307,20 @@ public sealed class MyUnitOfWork(MyStore store, DomainEventDispatcher domainEven
 }
 ```
 
-- `EnsureTheCommandCommits()` throws when the handler or one of its domain event handlers commits while the command
-  runs: without it, half a command commits.
+- A unit of work calls `CommandTransaction.EnsureTheCommandCommits()` first thing in `CommitAsync`. It throws when the
+  commit is not the one `TransactionBehavior` makes for the command whose transaction is open in this flow (a commit from
+  the handler, from a domain event handler, from a unit of work of another scope). In the flow of a consumer's message it
+  lets one commit through: the first successful attempt of the consumer's command.
 - `RollbackAsync` also forgets what the attempt tracked: the command may run again in the same scope.
 - A lost write race must surface as `System.Data.DBConcurrencyException` (or a `DbException` with SQLSTATE 40001,
   40P01, 55P03 or 23505): that is what `TransactionBehavior` repeats.
 - With the Postgres store of processed messages, `store.Transaction` is the open `System.Data.Common.DbTransaction`.
+
+A consumer of messages of your own (`IntegrationEventConsumerBase` does all of it) runs its two steps through
+`CommandTransaction.OnlyTheCommandCommits(consumer, command, mark, step)`: computing the command (`command: null`, nothing
+commits) and sending it (the type of the command). A commit participant reads `CommandTransaction.MarkOfTheMessage` to get
+the `mark` for exactly that commit (a domain event handler of the commit gets `null`). A step does not run inside another
+step.
 
 ## Events
 
@@ -351,6 +363,10 @@ EF Core with `ToPagedListAsync` in `Koto.Infrastructure.EFCore`.
   `TransactionBehavior`, and `IUnitOfWork.CommitAsync` from a handler while it is open throws. A command that wrote
   and then refused returns an outcome instead; a call to another system moves before or after the command; a command
   that writes nothing becomes an `IQuery<T>`.
+- A handler of an event that other events derive from, and a query handler that takes `IUnitOfWork`, stop the start.
+- In the flow of a consumer's message only the consumer's command commits, once; new members of `CommandTransaction`
+  (`OnlyTheCommandCommits`, `MarkOfTheMessage`) and the type `WolverineHandlerFlow`, which the storage packages ask before
+  they save in a Wolverine handler.
 
 Guide with before/after code: [From 0.5.0-preview.9 to preview.10](https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md#from-050-preview9-to-preview10).
 

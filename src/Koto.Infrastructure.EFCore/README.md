@@ -68,6 +68,11 @@ A change of any part of the aggregate (a new order line, a changed owned value) 
 so two requests that both read "9 lines of 10" cannot both add the tenth. The request that loses the race is not an
 exception for the caller: `TransactionBehavior` (Koto.Application) rolls the attempt back and runs the command again in the
 same scope and, if it keeps losing, answers `general.aggregate.conflict` (409). A unique-key violation is answered with `general.aggregate.already-exists` (409).
+A `KotoDbContext` is not saved by a Wolverine handler. `SaveChanges` / `SaveChangesAsync` in the flow of one, outside
+the transaction of a command it sent, throws before anything is written (ADR-042): the handler sends a command through
+`ICqrsDispatcher`, and the command's handler makes the write. Requests, scheduled jobs and tests are not Wolverine
+handlers: for them the check is one read and costs nothing.
+
 A lost race is not an error in the log either: `AddKotoEFCore` lowers EF Core's own lines about a statement that lost a
 race for a row or for a key (`Database.Command[20102]` "Failed executing DbCommand", `Update[10000]`) to `Debug` without
 the exception: a row changed by another command, a serialization failure (`40001`), a deadlock (`40P01`), a lock timeout
@@ -207,6 +212,8 @@ The query must be ordered (`OrderBy`), otherwise page boundaries are undefined.
   `ICommitParticipant`s; `HasActiveTransaction` / `CurrentTransaction` are gone.
 - `IUnitOfWork.CommitAsync` from a handler while its command runs throws: it committed the first half of the command,
   and the behavior opened a second transaction for the rest. Return the result; the behavior commits.
+- A Wolverine handler (or a consumer in `ToCommandAsync`) that saves the context itself, through a service a factory
+  built, throws at the save.
 
 Guide with before/after code: [From 0.5.0-preview.9 to preview.10](https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md#from-050-preview9-to-preview10).
 

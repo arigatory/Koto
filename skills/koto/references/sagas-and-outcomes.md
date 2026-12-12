@@ -195,7 +195,19 @@ public sealed class CreditAtThePartner(ICqrsDispatcher dispatcher, IProcessedMes
 ```
 <!-- /snippet -->
 
-Unknown is an exception here: Koto's default retries, then dead letters. Nothing relies on them.
+**No dead letters after an outage.** The message is the fast path and the job makes the step, so a message whose step the
+partner did not answer is neither retried nor kept — a rule of the service in `UseWolverine`:
+
+<!-- snippet:bonus/saga-discard -->
+```csharp
+// A message is the fast path of a step, and the job makes the step for everything that waits. So a message whose
+// step the partner did not answer is neither retried nor kept: an outage leaves no dead letters, and the dead
+// letter queue stays a sign of a real failure. Every other exception keeps Koto's retries.
+opts.Policies.OnException<PartnerDidNotAnswerException>().Discard();
+```
+<!-- /snippet -->
+
+It costs one `Error` line a message. Only the consumer of a step that a job makes too may throw this exception.
 
 ### The job: the guarantee and the only clock
 
@@ -382,7 +394,6 @@ The partner's own refusal leaves nothing to release. Capturing a hold later is a
 
 ### Around it
 
-- **Dead letters of the saga's steps are not replayed** after an outage: the job makes the step for all that still waits.
 - In an outage the client's circuit breaker opens and the fast path fails at once: expected, the job does the step.
 - **Test** with a fake partner that applies and loses the answer, then stays down past the deadline; with messages that
   never arrive; with `kill -9`. At no moment may ours + theirs exceed what there was; at the end they are equal

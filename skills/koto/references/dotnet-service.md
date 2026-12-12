@@ -189,7 +189,7 @@ Without the generic host: `services.AddLogging()`, `provider.ValidateKoto()` aft
   and `TransactionBehavior` repeats the command (`AddTransactionBehavior(maxAttempts: 5)`), then answers
   `general.aggregate.conflict` (a persisting unique violation: `general.aggregate.already-exists`). Nothing to catch.
 - Aggregates that other commands change at the same time: do not raise the attempts, lock them
-  ([recipe](domain-as-spec.md#a-rule-over-two-aggregates)). Warning 1104 (gave up) and 1103 (waited for a row) say so;
+  ([recipe](domain-as-spec.md#a-rule-over-two-aggregates)). Warning 1104 (gave up; for a duplicate it names the unique constraint) and 1103 (waited for a row) say so;
   `koto.conflicts` counts. Marten logs its own `Error` lines for a lost race (`Marten.IDocumentStore`): do not alert on them.
 
 ## Events and messages
@@ -217,9 +217,16 @@ public sealed class PaymentConsumer(ICqrsDispatcher dispatcher, IProcessedMessag
 }
 ```
 
-Once per (consumer class, `EventId`); the mark commits with the command `ToCommandAsync` returns. A refusal is an
-answer: marked, logged at `Warning` — except `general.aggregate.conflict` and what `IsTooEarly` recognises: retried, then
-dead letter. The correlation travels in the `correlation-id` header (`CorrelationContext.Current`).
+Once per (consumer class, `EventId`). A refusal is an answer: marked, logged at `Warning` — except
+`general.aggregate.conflict` and what `IsTooEarly` recognises, which are retried. A failed attempt is one line (2014, or
+2015 under `AddLoggingBehavior`) that leaves what follows to the retry policy: by default retries, then dead letter.
+The correlation travels in the `correlation-id` header (`CorrelationContext.Current`).
+
+**One message, one command, one commit.** The mark is written only in the transaction of an attempt of the command
+`ToCommandAsync` returned; any other commit in the consumer's flow throws — a command sent instead of returned, a second
+command, a behavior before `AddTransactionBehavior()` that commits in a scope of its own, a consumer handled inline from
+`ToCommandAsync`. Instead: an audit row is written by a domain event handler; a command that must follow is the next
+message (an integration event); what must survive a refusal is the command's outcome.
 
 Wolverine keeps a handled message in `wolverine_incoming_envelopes` for 5 minutes with `status = 'Handled'`: the queue is
 empty when no row has `status <> 'Handled'`.

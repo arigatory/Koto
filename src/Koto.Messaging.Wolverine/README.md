@@ -93,7 +93,26 @@ builder.Host.UseWolverine(opts =>
   service it takes, or the container itself (`IServiceProvider`, `IServiceScopeFactory`). Every public method of the
   handler class counts — `Handle`, `Handles`, `Consume`, and the middleware methods `Before`, `Load`, `Validate`,
   `After`, `Finally` — and so do the middleware classes added with `opts.Policies.AddMiddleware`. Such a handler sends a
-  command through `ICqrsDispatcher` instead (Wolverine resolves the dispatcher from the handler's scope).
+  command through `ICqrsDispatcher` instead (Wolverine resolves the dispatcher from the handler's scope);
+- refuses the write itself. Every Wolverine handler of the service marks its flow, and a `KotoDbContext` or a Marten
+  session of `AddKotoMarten` saved in that flow outside the transaction of a command throws
+  `InvalidOperationException` before anything is written: "LedgerDb was saved while Wolverine handled AccountRequested,
+  outside the transaction of a command…". The command the handler sends through `ICqrsDispatcher` saves as usual. So
+  does whatever of Wolverine saves such a store in a handler's flow: `[Transactional]`, `AutoApplyTransactions`, a
+  Wolverine `Saga` stored there — they throw.
+
+The start-up check is the early hint, the refusal at the write is the guard:
+
+| What the Wolverine handler does | Start-up check | At the write |
+|---|---|---|
+| Takes storage by type: directly, through a service, a keyed service (`[FromKeyedServices]`), `IEnumerable<T>`, `Lazy<T>`, `Func<T>` | stops the start | — |
+| Saves a `KotoDbContext` or a session of `AddKotoMarten` it reached through a registration with a factory (`AddScoped<IWriter>(sp => …)`) — in `Handle`, in a middleware, in `ToCommandAsync`, after its command | not seen | throws, nothing is written |
+| Opens a session from an `IDocumentStore` a factory hid and saves it | not seen | throws, nothing is written |
+| Behind a factory, writes with a `DbContext` that does not derive from `KotoDbContext`, a Marten store not added with `AddKotoMarten`, raw Npgsql or Dapper, `ExecuteUpdate` / `ExecuteDelete` / raw SQL, `IDocumentStore.BulkInsertAsync` and other store operations that bypass a session | not seen | not seen |
+| Behind a factory, saves while a service it takes is being built (a constructor, the factory itself), in work it started and did not await, after it returned, or in work started with the `ExecutionContext` flow suppressed | not seen | not seen |
+| Is a hand-written `MessageHandler<T>` the service adds itself (`opts.AddMessageHandler(...)`, `RegisterStickyMessageHandler(...)`), not a handler Wolverine builds code for | not checked | not marked: not seen |
+
+The last three rows are what nobody checks: keep writes in command handlers.
 
 ## What goes on the wire
 
@@ -158,8 +177,9 @@ in `ToCommandAsync` commits: a command sent from it instead of returned makes it
 a consumer commits once, with the mark "consumed". A client of `AddServiceHttpClient` can be a constructor parameter
 of the consumer: `UseKotoInProcessMessaging` lets Wolverine resolve it from the container, whichever is registered first.
 
-This consumer is only the fast path: its retries end in the dead letter queue after about two minutes, and an outage
-may be longer. What guarantees the outcome is a scheduled job (`BatchJobBase` of Koto.Scheduling) over the intents that
+This consumer is only the fast path: by default its retries end in the dead letter queue after about two minutes, and an
+outage may be longer (a service may discard such a message instead: [Default consumer retry
+policy](#default-consumer-retry-policy)). What guarantees the outcome is a scheduled job (`BatchJobBase` of Koto.Scheduling) over the intents that
 still wait in the database: it makes the same call with the same key and sends the same commands, and it applies the
 deadline — the consumer does not. What the deadline does depends on what the other system gives the client: a hold is
 refused at once and released later; an effect the client already has is first cancelled there, and only the confirmed
@@ -180,6 +200,17 @@ skipped as a duplicate, or does the work when the first copy failed and released
 the wait is rescheduled for later, without an error in the log. The claim is renewed while `ToCommandAsync` and the
 command run; a
 copy with the same envelope id (a durable inbox recovered by another node) waits for a live claim too.
+
+**One command and one commit per message.** While a consumer handles an event, the only commit in its flow is the first
+successful attempt of the command `ToCommandAsync` returned: that commit carries the mark "consumed", so the work and the
+mark are saved together or not at all. Every other commit of a unit of work throws `InvalidOperationException` before it
+writes anything: a command sent from `ToCommandAsync` instead of returned, a pipeline behavior registered before
+`AddTransactionBehavior()` that commits in a scope of its own (an audit row), a second command sent by a wrapper of
+`ICqrsDispatcher`, the same command sent again after it committed. A consumer handled inline from `ToCommandAsync` throws
+as well: a step of a message does not run inside another one. Put such a write into the command: a domain event handler
+writes it in the command's transaction; what must survive a refusal is the command's outcome; a command that must follow
+is the next message (an integration event of the command, whose consumer sends it). A task the command started without
+awaiting it is not part of the message: its later commits carry no mark.
 
 The mark "consumed" is written **in the transaction of the command `ToCommandAsync` returned**, right before it commits (through
 `ICommitParticipant`, the same for EF Core and Marten): the work and the mark commit together, and a failed commit
@@ -222,7 +253,8 @@ builder.Services.AddKotoWolverine(o => o.AllowInMemoryProcessedMessageStore = tr
 on write conflicts) at `Warning` without a stack trace — routine, not an alert — and an exception once at `Error` with
 it: with `AddLoggingBehavior()` the command's exception (a failed commit included) is the behavior's line and the
 consumer adds only a `Debug` line; an exception outside the command (the claim, `ToCommandAsync`) is the consumer's.
-Wolverine's own line for the attempt is `Debug`, and it logs the move to the dead letter queue at `Error`. EF Core
+Both lines of a failed attempt (2014, and 2015 under `AddLoggingBehavior`) say that the retry policy decides what
+follows. Wolverine's own line for the attempt is `Debug`, and it logs the move to the dead letter queue at `Error`. EF Core
 logs a database error other than a lost race itself. Trouble with the
 deduplication state is `Warning` (a failed renewal or release) or `Error` (the mark could not be written). Metrics on
 the `Koto` meter: `koto.messages.consumed` (by consumer, event type, outcome) and `koto.messages.duplicates`.
@@ -273,6 +305,13 @@ service-wide ones.
 opts.Policies.OnException<SmtpException>().MoveToErrorQueue();
 ```
 
+A step that a scheduled job makes anyway is discarded, so an outage leaves no dead letters (the
+[saga recipe](https://github.com/arigatory/Koto/blob/main/skills/koto/references/sagas-and-outcomes.md)):
+
+```csharp
+opts.Policies.OnException<PartnerDidNotAnswerException>().Discard();
+```
+
 What ends in the dead letter queue stays in the message store (Postgres) until it is replayed: in code,
 `IMessageStore.DeadLetters` — `QueryAsync(new DeadLetterEnvelopeQuery(TimeRange.AllTime()))`, then
 `ReplayMatchingAsync(query)`; from the command line of the service, `dotnet run -- storage replay` (Program.cs ends
@@ -312,6 +351,9 @@ command had committed is skipped without calling `ToCommandAsync`.
 - `IntegrationEventConsumerBase<T>`: `ConsumeAsync` → `ToCommandAsync(event, ct)` returning
   `ValueTask<ICommandBase>` (a call to another system goes there, before the command), the constructor takes
   `ICqrsDispatcher`; the mark is written in the command's transaction, and a commit inside `ToCommandAsync` throws. `IProcessedMessageStore.TransactionOf` and `MessageInProgressException` are gone.
-- A Wolverine handler that takes storage stops the start; Koto handlers are not Wolverine handlers (ADR-042).
+- A Wolverine handler that takes storage stops the start; Koto handlers are not Wolverine handlers (ADR-042). The check
+  reads keyed registrations, `IEnumerable<T>`, `Lazy<T>` and `Func<T>` too.
+- A `KotoDbContext` or a Marten session saved in a handler's flow outside a command throws at the save.
+- One command and one commit per consumed message: any other commit in the consumer's flow throws.
 
 Guide with before/after code: [From 0.5.0-preview.9 to preview.10](https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md#from-050-preview9-to-preview10).
