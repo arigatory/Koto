@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """The reading side of saga-outage.sh: the total, a snapshot, the verdict."""
 import json
+import os
 import subprocess
 import sys
 import urllib.request
@@ -32,9 +33,14 @@ def snapshot(url, container):
     return 1   # too busy for a snapshot of one moment: the next one
 
 
-def verdict(url, logs, initial, balance):
+def verdict(url, logs, initial, balance, dead):
     state = partner(url)
     problems = []
+
+    # A step the partner did not answer is discarded (Program.cs): an outage leaves no dead letters, so one that is
+    # there is a real failure. DEAD_LETTERS=any lifts the requirement, for a run on the default retry policy.
+    if dead != "0" and os.environ.get("DEAD_LETTERS") != "any":
+        problems.append(f"{dead} dead letters: the outage of the partner must leave none (DEAD_LETTERS=any lifts this)")
 
     sums = []
     for line in open(f"{logs}/snapshots.log"):
@@ -85,4 +91,4 @@ if __name__ == "__main__":
     elif mode == "snapshot":
         sys.exit(snapshot(url, sys.argv[3]))
     elif mode == "verdict":
-        sys.exit(verdict(url, sys.argv[3], int(sys.argv[4]), int(sys.argv[5])))
+        sys.exit(verdict(url, sys.argv[3], int(sys.argv[4]), int(sys.argv[5]), sys.argv[6]))

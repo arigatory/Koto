@@ -136,8 +136,9 @@ internal sealed class BonusAndPartner : IAsyncDisposable
     // ── Messages: the fast path ──
 
     /// <summary>
-    /// Every message that has not been consumed yet goes to its consumer once — a first delivery or a retry. A message
-    /// whose consumer throws (the partner did not answer) stays for the next call, as Wolverine keeps it for a retry.
+    /// Every message that has not been consumed yet goes to its consumer once. A message whose consumer throws (the
+    /// partner did not answer) stays for the next call. The service discards such a message; the tests keep it, because
+    /// a message may still arrive late — after a crash of the worker — and that is the harder case.
     /// </summary>
     public async Task DeliverMessagesAsync()
     {
@@ -159,7 +160,7 @@ internal sealed class BonusAndPartner : IAsyncDisposable
             }
             catch (PartnerDidNotAnswerException)
             {
-                // retried later
+                // delivered again later
             }
         }
 
