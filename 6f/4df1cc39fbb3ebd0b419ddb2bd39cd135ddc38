@@ -1,0 +1,19 @@
+docs/review-fixes/fast-tests.md
+  s_4f081f975a92dc::t_0d29bc9b2eabae 1-162
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "6f4df1cc39fbb3ebd0b419ddb2bd39cd135ddc38",
+  "prompts": {},
+  "sessions": {
+    "s_4f081f975a92dc": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4b8c3682-153e-45bb-bf3d-9776b4359d22",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
