@@ -50,7 +50,9 @@ Wiring mistakes stop the application before the first command, with a message th
 
 - at registration: a command or query in the scanned assemblies has no handler, or more than one; declares a
   result wrapper as its result (`ICommand<Result<Guid>>` instead of `ICommand<Guid>`); declares a nullable result
-  (`IQuery<OrderDto?>` — `AppResult` never carries `null`: answer with a typed not-found error of the catalog);
+  (`IQuery<OrderDto?>` — `AppResult` never carries `null`: answer with a typed not-found error of the catalog); a query
+  handler takes `IUnitOfWork` (a query that writes is a command; the check reads the handler's own constructor
+  parameters, so a unit of work behind another service is not seen, and `ValidateHandlers = false` turns the check off);
 - before the first command: `AddTransactionBehavior()` without a registered `IUnitOfWork`; a registered
   `IUnitOfWork` without `AddTransactionBehavior()` — every command would answer success and nothing would be
   committed; behaviors out of
@@ -248,7 +250,10 @@ public sealed class CreditTheRecipient(IAccountRepository accounts) : IDomainEve
 ```
 
 - A handler handles one concrete event: Koto finds handlers by the exact type of the event, so a handler of
-  `DomainEvent`, of an abstract event or of an interface would never run — the service does not start with one.
+  `DomainEvent`, of an abstract event, of an interface or of an event that other events derive from would not run for
+  them — the service does not start with one. Make a shared base `abstract`, handle each concrete event, and put the
+  common code in a service the handlers call. If the base is raised itself, give both an abstract base. Handlers
+  registered by hand are checked too, except factory registrations.
 - A handler may change other aggregates through their repositories and publish integration events. Several handlers
   of one event run in the order of their full type names; events its changes raise are handled in the next round, up
   to `DomainEventDispatcher.MaxRounds` (10): a longer chain is a cycle and stops the commit with the chain in the message.

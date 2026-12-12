@@ -158,7 +158,7 @@ rule, computed in a handler or a consumer, moves into the aggregate.
 
 ## A rule over two aggregates
 
-A command changes **one** aggregate. A rule that needs a second one is written one of three ways — no repository inside
+A command changes **one** aggregate. A rule that needs a second one is written one of four ways — no repository inside
 the aggregate, no two changed aggregates in one handler, no rule in the handler:
 
 | The rule | Write |
@@ -166,6 +166,7 @@ the aggregate, no two changed aggregates in one handler, no rule in the handler:
 | Changes A, reads B ("a banned member cannot join") | B is a **read-only argument**: `meetup.Join(member, now)` → `if (member.IsBanned) return new BannedMemberCannotJoin(member.Id);`. Or pass only the fact: `meetup.Join(member.Id, member.IsBanned, now)` |
 | Changes A from a decision over A and B ("the price for this customer and order") | A **domain service**: a static class named by the business with a pure function → `Result<T>`; A takes the decision: `var price = Pricing.For(customer, order); if (price.IsFailure) return price.Errors; return order.Confirm(price.Value, now);` |
 | Changes A and B ("an order counts against the customer's limit") | A changes in its command and raises an event; B changes in an `IDomainEventHandler<TEvent>` |
+| Moves something from A to B ("send points") | A transfer aggregate, [below](#a-transfer-two-aggregates-that-change-together) |
 
 <!-- snippet:koto/domain-event-handler -->
 ```csharp
@@ -190,26 +191,146 @@ aggregate raises run the next round (ten at most). Telling other services is the
 The read aggregate of the first two forms is not locked; a rule that must hold while B changes at the same moment means
 the data belongs in one aggregate. Test the rule on the aggregate and the order of refusals in a `Scenario`.
 
-**The price of the third form.** The command holds both rows until it commits; commands changing the same aggregates
+**The price of changing two.** The command holds both rows until it commits; commands changing the same aggregates
 queue on them, every wait ends as a conflict and a repeat, opposite changes deadlock. In the review's transfer probe (40
-accounts, 50 requests at once) 4–5 % of transfers gave up with 409 at the default 5 attempts (17 % at 3). Ask
-first: can the invariant live in one aggregate? Can the second change come after the commit (an integration event)? If
-neither, lock both before reading them:
+accounts, 50 requests at once) 4–5 % of transfers gave up with 409 at the default 5 attempts (17 % at 3). Ask first:
+can the invariant live in one aggregate? Can the second change come after the commit (an integration event)? If
+neither, lock both before reading them, as the transfer below does: the rows are locked in the order of their ids until
+the commit, so the commands wait in turn — 0 conflicts and 0 deadlocks at 50 and at 200 requests at once.
 
-```csharp
-await accounts.LockAsync([command.From, command.To], ct);   // the first line of the handler
-```
-
-Their rows are locked in the order of their ids until the commit, so the commands wait in turn — 0 conflicts and 0
-deadlocks at 50 and at 200 requests at once. `LockAsync` runs once per command and takes one type. Two aggregates of
-two types (a reader and a book): lock the one more commands change at once, in every command that changes both; the other
-is guarded by its version, and a lost race repeats the command. A lock waits at most 2 s, then the attempt repeats. EF Core on PostgreSQL,
-Marten, `InMemoryRepository` (it really locks).
+`LockAsync` runs once per command and takes one type. Two aggregates of two types (a reader and a book): lock the one
+more commands change at once, in every command that changes both; the other is guarded by its version, and a lost race
+repeats the command. A lock waits at most 2 s, then the attempt repeats. EF Core on PostgreSQL, Marten,
+`InMemoryRepository` (it really locks).
 
 **The second id is known only after reading the first** (the recipient is stored in the sender): read the id alone with a
 query of your repository that tracks nothing, `LockAsync([from, linked])`, then load both; if the reference differs
 now, `throw new DBConcurrencyException(…)` and the command repeats. If a domain event handler finds the second aggregate,
 move that lookup into the command the same way, or make the second change an integration event.
+
+### A transfer: two aggregates that change together
+
+Points leave one account and arrive at another, in one commit. The operation is an aggregate of its own, `Transfer`; a
+command changes only it, and the handlers of its domain event change the two accounts in the same transaction
+(`samples/Bonus`).
+
+**The client chooses the id.** It generates a GUID once per intention ("send 30 points to Bob"), keeps it, and sends the
+same id with the same data on every retry: after a timeout, a lost answer, a restart. A new intention gets a new id.
+
+<!-- snippet:bonus/transfer -->
+```csharp
+/// <summary>Points moved from one account to another. Its id comes from the client, so a repeat is recognised.</summary>
+public sealed class Transfer : AggregateRoot<TransferId>
+{
+    private Transfer(TransferId id, AccountId from, AccountId to, int points, DateTimeOffset madeAt) : base(id)
+    {
+        From = from;
+        To = to;
+        Points = points;
+        MadeAt = madeAt;
+    }
+
+    private Transfer() { }
+
+    public AccountId From { get; private set; } = null!;
+    public AccountId To { get; private set; } = null!;
+    public int Points { get; private set; }
+    public DateTimeOffset MadeAt { get; private set; }
+
+    public static Result<Transfer> Make(TransferId id, AccountId from, AccountId to, Points points, DateTimeOffset now)
+    {
+        if (from == to) return new TransferToTheSameAccount(from);
+
+        var transfer = new Transfer(id, from, to, points.Count, madeAt: now);
+        transfer.AddDomainEvent(new TransferMadeDomainEvent(id, from, to, points, now));
+        return transfer;
+    }
+
+    /// <summary>The same request again is fine: it was already done. The same id for another request is refused.</summary>
+    public Result AcceptRepeat(AccountId from, AccountId to, int points)
+    {
+        if (From != from || To != to || Points != points) return new TransferAlreadyMadeDifferently(Id);
+
+        return Result.Ok;
+    }
+}
+
+public sealed record TransferMadeDomainEvent(TransferId TransferId, AccountId From, AccountId To, Points Points, DateTimeOffset MadeAt)
+    : DomainEvent;
+
+public sealed record TransferAlreadyMadeDifferently(TransferId TransferId)
+    : Error("bonus.transfer.already-made-differently", "Another transfer has already been made under this id.");
+
+public sealed record TransferToTheSameAccount(AccountId AccountId)
+    : Error("bonus.transfer.same-account", "Points cannot move to the account they come from.");
+```
+<!-- /snippet -->
+
+<!-- snippet:bonus/transfer-command -->
+```csharp
+public sealed record TransferPointsCommand(Guid TransferId, Guid From, Guid To, int Points) : ICommand;
+
+public sealed class TransferPointsHandler(IAccountRepository accounts, ITransferRepository transfers, TimeProvider clock)
+    : ICommandHandler<TransferPointsCommand>
+{
+    public async Task<AppResult> HandleAsync(TransferPointsCommand command, CancellationToken ct = default)
+    {
+        var (from, to) = (new AccountId(command.From), new AccountId(command.To));
+        await accounts.LockAsync([from, to], ct);   // first: a copy of this command waits here, then finds the transfer
+
+        var id = new TransferId(command.TransferId);
+        if (await transfers.GetByIdAsync(id, ct) is { } earlier) return earlier.AcceptRepeat(from, to, command.Points);
+
+        var points = Points.Create(command.Points);
+        if (points.IsFailure) return points.Errors.ForField(nameof(command.Points));
+
+        var made = Transfer.Make(id, from, to, points.Value, clock.GetUtcNow());
+        if (made.IsFailure) return made.Errors;
+
+        transfers.Add(made.Value);
+        return AppResult.Ok;
+    }
+}
+```
+<!-- /snippet -->
+
+<!-- snippet:bonus/transfer-handlers -->
+```csharp
+/// <summary>The sender gives the points: refused when frozen or short of points, and so is the transfer.</summary>
+public sealed class DebitTheSender(IAccountRepository accounts) : IDomainEventHandler<TransferMadeDomainEvent>
+{
+    public async Task<AppResult> HandleAsync(TransferMadeDomainEvent made, CancellationToken ct)
+    {
+        var sender = await accounts.GetByIdAsync(made.From, ct);
+        if (sender is null) return new AccountNotFound(made.From.Value);
+
+        return sender.Send(made.Points);
+    }
+}
+
+/// <summary>The recipient takes the points: refused when frozen, and so is the transfer.</summary>
+public sealed class CreditTheRecipient(IAccountRepository accounts) : IDomainEventHandler<TransferMadeDomainEvent>
+{
+    public async Task<AppResult> HandleAsync(TransferMadeDomainEvent made, CancellationToken ct)
+    {
+        var recipient = await accounts.GetByIdAsync(made.To, ct);
+        if (recipient is null) return new AccountNotFound(made.To.Value);
+
+        return recipient.Receive(made.Points);
+    }
+}
+```
+<!-- /snippet -->
+
+**What a repeat answers.** The same id with the same sender, recipient and points: success, the same answer as the first
+time, and nothing changes — even if an account has been frozen or emptied since. The same id with other data:
+`bonus.transfer.already-made-differently` (409). A refused transfer is not stored, so sending it again judges it afresh.
+
+**Why `LockAsync`, and why first.** It locks both accounts in the order of their ids until the commit, so transfers over
+the same accounts wait in turn instead of conflicting or deadlocking, and a second copy of the request waits and then
+reads the stored transfer. What makes a transfer happen once is its id: it is the primary key. Two commands with one id
+that share no account do not wait for each other; the second insert breaks the key, the command is repeated and answers
+by the stored transfer: success for the same data, `bonus.transfer.already-made-differently` for other data.
 
 ## Tests: the rules as sentences
 

@@ -17,7 +17,7 @@ and a Markdown file asks for one by name:
     ```
     <!-- /snippet -->
 
-`koto/…` comes from samples/Shop, `plain/…` from samples/Shop.WithoutKoto, and `reply/…` is a whole file of
+`koto/…` comes from samples/Shop, `bonus/…` from samples/Bonus, `plain/…` from samples/Shop.WithoutKoto, and `reply/…` is a whole file of
 samples/Shop.Behaviour.Tests/Replies — an answer of the shop that a scenario compares with the real one.
 
     python3 scripts/sync-snippets.py            rewrite the Markdown files
@@ -37,6 +37,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SOURCES = {
     "koto": ROOT / "samples" / "Shop",
     "plain": ROOT / "samples" / "Shop.WithoutKoto",
+    "bonus": ROOT / "samples" / "Bonus",
 }
 
 DOCUMENTS = [

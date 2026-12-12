@@ -5,7 +5,7 @@ Two cases the transaction of one command does not cover by itself. The rest of t
 
 ## A refusal that must still save a change: an outcome
 
-A refusal rolls back, so an ending that must be saved and still refuse the client — a wrong code counted, a reused token revoking its family — is a success with an `Outcome`, and the endpoint answers it:
+A refusal rolls back, so an ending that must be saved and still refuse the client — a wrong code counted, a reused token revoking its family — is a success with an `Outcome`, and the endpoint answers it. A command saves everything or nothing: past the point where an ending must be kept it does not refuse, and a late refusal is an outcome too:
 
 <!-- snippet:koto/outcomes -->
 ```csharp
@@ -269,8 +269,10 @@ if (after is null)
 
 - **Test it** with a fake partner that applies and loses the answer, then stays down past the deadline; `kill -9` your
   process meanwhile. At no moment may ours + theirs exceed what there was; at the end they are equal.
-- **Ids from the client** (`meetupId` in the body): a retry after a lost answer gets `409 general.aggregate.already-exists`,
-  not a second meetup and deposit. An operation that creates nothing (a transfer) is an aggregate itself, its id from the client.
+- **Ids from the client** (`meetupId` in the body): a command that creates or moves something recognises its own
+  repeat — the same data, the same success; other data, a refusal with its own code. `general.aggregate.already-exists`
+  is the library's answer where the handler does not recognise the repeat. A transfer is such an operation: see "A
+  transfer" in [domain-as-spec.md](domain-as-spec.md#a-transfer-two-aggregates-that-change-together).
 - **Every join and confirmation changes the meetup**: 20 joins at once accepted 36 of 100 with 5 attempts (the rest 409);
   `LockAsync([meetupId])` as the first line of the join and of its confirmation made it 100 of 100 — they wait for each
   other instead of repeating.
