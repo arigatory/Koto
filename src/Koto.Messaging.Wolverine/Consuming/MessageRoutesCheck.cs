@@ -3,6 +3,7 @@ using Koto.Application;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Wolverine.Runtime;
+using Wolverine.Runtime.Handlers;
 
 namespace Koto.Messaging.Wolverine.Consuming;
 
@@ -37,6 +38,12 @@ internal sealed class MessageRoutesCheck(IServiceProvider services) : IHostedLif
                 .Where(type => IsConcrete(type) && !type.IsVisible && IsConsumer(type))
                 .Select(type =>
                     $"{type.FullName} is not public, so Wolverine does not see it and its messages have no consumer: make it public"))
+            .Concat((services.GetService<ListenedEvents>()?.All ?? [])
+                .Where(type => services.GetService<HandlerGraph>()?.ChainFor(type) is null)
+                .Select(type =>
+                    $"{type.FullName} is read from Kafka (ListenToIntegrationEvent), but no consumer handles it: every " +
+                    $"message would be lost. Write a public IntegrationEventConsumerBase<{type.Name}> in an assembly given " +
+                    "to UseKotoKafka"))
             .ToList();
         if (problems.Count == 0)
             return Task.CompletedTask;
@@ -57,6 +64,29 @@ internal sealed class MessageRoutesCheck(IServiceProvider services) : IHostedLif
     private IEnumerable<Assembly> Assemblies() =>
         (services.GetService<NamedAssemblies>()?.All ?? [])
             .Concat(services.GetService<KotoApplicationAssemblies>()?.Assemblies ?? []);
+
+    /// <summary>The events <c>ListenToIntegrationEvent</c> reads from Kafka, kept in the registrations.</summary>
+    internal static ListenedEvents Listened(IServiceCollection registrations)
+    {
+        if (registrations.FirstOrDefault(d => d.ServiceType == typeof(ListenedEvents))?.ImplementationInstance is ListenedEvents listened)
+            return listened;
+        listened = new ListenedEvents();
+        registrations.AddSingleton(listened);
+        return listened;
+    }
+
+    internal sealed class ListenedEvents
+    {
+        private readonly List<Type> _all = [];
+
+        public IReadOnlyList<Type> All => _all;
+
+        public void Add(Type type)
+        {
+            if (!_all.Contains(type))
+                _all.Add(type);
+        }
+    }
 
     internal sealed class NamedAssemblies
     {

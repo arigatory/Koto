@@ -66,7 +66,8 @@ consumer and never to Kafka, even with a `Topic` constant.
 once the host has started, every integration event in the assemblies the service names — given to
 `UseKotoInProcessMessaging` / `UseKotoKafka` or to `AddKotoApplication` — must have a consumer in the service or a Kafka
 topic, or the start stops and names the event. An event type from an assembly nobody named is caught by the unit of
-work instead, when the command commits it.
+work instead, when the command commits it. An event read from Kafka with `ListenToIntegrationEvent<T>` and no consumer of `T` in the
+service stops the start as well.
 
 ## In-process handlers without Kafka
 

@@ -25,7 +25,7 @@ public static class WolverineOptionsExtensions
     /// the payload is plain JSON (see <see cref="PublishIntegrationEvents"/>), processing is inline.
     /// The <c>correlation-id</c> and <c>traceparent</c> headers become the envelope's correlation id and trace
     /// parent: the consumer sees the producer's correlation in <see cref="CorrelationContext"/>, and its span
-    /// continues the producer's trace.
+    /// continues the producer's trace. An event read without a consumer in the service stops the start.
     /// </summary>
     public static WolverineOptions ListenToIntegrationEvent<T>(this WolverineOptions options)
         where T : IIntegrationEvent
@@ -34,6 +34,8 @@ public static class WolverineOptionsExtensions
             .ReceiveRawJson<T>(ContractJson())
             .UseInterop((_, topic) => new IntegrationEventKafkaMapper(topic))
             .ProcessInline();
+        // A listened event without a consumer stops the start (MessageRoutesCheck).
+        Consuming.MessageRoutesCheck.Listened(options.Services).Add(typeof(T));
         return options;
     }
 
