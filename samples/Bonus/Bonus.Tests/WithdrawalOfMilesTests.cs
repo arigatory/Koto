@@ -183,6 +183,42 @@ public sealed class WithdrawalOfMilesTests : IAsyncLifetime
         await _world.EndsEvenAsync();
     }
 
+    // The job decides by what it read. Between its reading and its command the message may have recorded the outcome:
+    // a command of the job looks at the state, it does not trust the snapshot.
+    [Fact]
+    public async Task A_cancellation_started_from_a_stale_reading_does_not_return_the_points_of_a_refused_withdrawal_again()
+    {
+        var stranger = await _world.MemberAsync(ours: 100, theirs: null);
+        var withdrawal = await _world.WithdrawAsync(stranger, 40, Reward.Miles);
+        _world.TheDeadlinePasses();           // the job has read the withdrawal: awaiting, overdue
+
+        await _world.DeliverMessagesAsync();  // meanwhile the partner refuses with its code: the points are back
+        await _world.Bonus.Succeeds(new StartCancellingCommand(withdrawal));   // the job's command arrives
+
+        await _world.RunJobsAsync();
+        await _world.RunJobsAsync();
+        var refused = await _world.WithdrawalAsync(withdrawal);
+        refused.Status.Should().Be("refused");
+        refused.RefusalReason.Should().Be(Programme.MemberNotEnrolled);
+        (await _world.OursAsync()).Should().Be(200);
+        await _world.EndsEvenAsync();
+    }
+
+    [Fact]
+    public async Task A_cancellation_started_from_a_stale_reading_does_not_cancel_a_withdrawal_that_was_credited_meanwhile()
+    {
+        var withdrawal = await Withdraw40();
+        _world.TheDeadlinePasses();
+
+        await _world.DeliverMessagesAsync();  // meanwhile the partner credits the miles
+        await _world.Bonus.Succeeds(new StartCancellingCommand(withdrawal));
+
+        await _world.RunJobsAsync();
+        (await _world.WithdrawalAsync(withdrawal)).Status.Should().Be("credited");
+        _world.Theirs.Should().Be(40);
+        await _world.EndsEvenAsync();
+    }
+
     [Fact]
     public async Task A_step_cut_short_by_a_crash_is_made_again_and_the_key_is_applied_once()
     {

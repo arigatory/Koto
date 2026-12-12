@@ -32,6 +32,7 @@ Rules in numbers:
 
 - `PartnerDeadline` = 2 minutes — A top-up waits this long for the partner's answer.
 - `DeadlinePassed` = bonus.top-up.deadline-passed — The reason of a top-up the partner did not answer in time.
+- `WaitsForThePartner` = topUp => ((Convert(topUp.Status, Int32) == 0) OrElse topUp.ReleasePending) — What still waits for the partner. The job reads exactly these, so a state left out here would wait for ever.
 
 Operations:
 
@@ -75,6 +76,7 @@ Rules in numbers:
 
 - `PartnerDeadline` = 2 minutes — A withdrawal waits this long for the partner's answer.
 - `DeadlinePassed` = bonus.withdrawal.deadline-passed — The reason of a withdrawal the partner cancelled after the deadline.
+- `WaitsForThePartner` = withdrawal => ((Convert(withdrawal.Status, Int32) == 0) OrElse (Convert(withdrawal.Status, Int32) == 1)) — What still waits for the partner. The job reads exactly these, so a state left out here would wait for ever.
 
 Operations:
 

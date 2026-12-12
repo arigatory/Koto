@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Bonus.Domain.Accounts;
 using Koto.Domain;
 
@@ -59,6 +60,10 @@ public sealed class Withdrawal : AggregateRoot<WithdrawalId>
     public DateTimeOffset RequestedAt { get; private set; }
     public WithdrawalStatus Status { get; private set; }
     public string? RefusalReason { get; private set; }
+
+    /// <summary>What still waits for the partner. The job reads exactly these, so a state left out here would wait for ever.</summary>
+    public static readonly Expression<Func<Withdrawal, bool>> WaitsForThePartner =
+        withdrawal => withdrawal.Status == WithdrawalStatus.AwaitingPartner || withdrawal.Status == WithdrawalStatus.Cancelling;
 
     public static bool DeadlineHasPassed(DateTimeOffset requestedAt, DateTimeOffset now) => now - requestedAt > PartnerDeadline;
 

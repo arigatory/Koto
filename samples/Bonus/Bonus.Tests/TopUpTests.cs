@@ -150,6 +150,38 @@ public sealed class TopUpTests : IAsyncLifetime
         await _world.EndsEvenAsync();
     }
 
+    // The job decides by what it read. Between its reading and its command the message may have recorded the outcome:
+    // a command of the job looks at the state, it does not trust the snapshot.
+    [Fact]
+    public async Task A_deadline_applied_from_a_stale_reading_does_not_refuse_a_top_up_that_was_credited_meanwhile()
+    {
+        var topUp = await TopUp30();
+        _world.TheDeadlinePasses();           // the job has read the top-up: awaiting, overdue
+
+        await _world.DeliverMessagesAsync();  // meanwhile the message's hold is answered and recorded
+        await _world.Bonus.Succeeds(new ExpireTopUpCommand(topUp));   // the job's command arrives
+
+        await _world.RunJobsAsync();          // nothing to release: releasing would give the points twice
+        (await _world.TopUpAsync(topUp)).Status.Should().Be("credited");
+        (await _world.OursAsync()).Should().Be(130);
+        _world.Theirs.Should().Be(20);
+        await _world.EndsEvenAsync();
+    }
+
+    [Fact]
+    public async Task A_refusal_that_arrives_after_the_points_did_changes_nothing()
+    {
+        var topUp = await TopUp30();
+        await _world.DeliverMessagesAsync();
+
+        await _world.Bonus.Succeeds(new RefuseTopUpCommand(topUp, Programme.NotEnoughPoints));
+
+        var credited = await _world.TopUpAsync(topUp);
+        credited.Status.Should().Be("credited");
+        credited.RefusalReason.Should().BeNull();
+        await _world.EndsEvenAsync();
+    }
+
     [Fact]
     public async Task A_step_cut_short_by_a_crash_is_made_again_and_the_key_is_applied_once()
     {

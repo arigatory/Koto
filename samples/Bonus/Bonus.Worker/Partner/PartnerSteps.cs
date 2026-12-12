@@ -19,9 +19,10 @@ public static class PartnerSteps
 
     #region snippet:saga-is-refusal
     /// <summary>
-    /// A refusal is the partner's own answer: one of the codes its contract lists for the call. Everything else — a
-    /// timeout, a broken connection, 5xx, 429, an open circuit, an empty or unreadable body, a code the list does not
-    /// have — is unknown: the call may or may not have been applied, so the step neither confirms nor refuses.
+    /// A refusal is the partner's own answer: a 4xx whose every code is one its contract lists for the call. Everything
+    /// else — a timeout, a broken connection, 5xx and 429 whatever their body (the client does not read it), an open
+    /// circuit, an empty or unreadable body, a code the list does not have — is unknown: the call may or may not have
+    /// been applied, so the step neither confirms nor refuses.
     /// </summary>
     public static bool IsRefusal(IReadOnlyList<Error> errors, IReadOnlyCollection<string> refusals) =>
         errors.Count > 0 && errors.All(error => refusals.Contains(error.Code));

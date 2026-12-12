@@ -17,26 +17,31 @@ The rule behind the table: **ours + theirs is never above what there was**. Less
   once. Its id comes from the client and is the key of every call to the partner; the same request sent again gets the
   same answer.
 - **A step** (`Bonus.Worker/Partner/PartnerSteps.cs`) is one call to the partner and the command that records its answer.
-  A refusal is one of the codes the partner's contract lists for that call (`IsRefusal`); anything else is unknown, and
-  the step is made again.
+  A refusal is a 4xx whose code the partner's contract lists for that call (`IsRefusal`); a success is a 2xx that names
+  the key the partner applied. Anything else — a timeout, 5xx and 429 whatever their body, a page of a proxy — is
+  unknown, and the step is made again.
 - **The message** (`CreditAtThePartner`, `HoldAtThePartner`) is the fast path: it makes the step as soon as the intent
   is committed, with Koto's default retries.
 - **The job** (`SettleWithdrawals`, `SettleTopUps`, every 15 seconds) is the guarantee: it reads what waits in the
   database, makes the same step, and applies the deadline. Nothing depends on a message arriving. Once a run it writes
   one `Error` line with the number of operations that have waited past the deadline.
+- **A command of the job looks at the state.** Between the job's reading and its command the message may have recorded
+  the outcome, so `StartCancelling`, `Expire` and every outcome change nothing when the state has moved on.
 
 ## Tests
 
-`dotnet test samples/Bonus/Bonus.Tests` — no Docker. The service runs on the in-memory storage of Koto.Testing, the
-partner is `Bonus.Partner` in the test's process, reached by the worker's real HTTP client. After every answer of the
-partner and every step the tests check ours + theirs.
+`dotnet test samples/Bonus/Bonus.Tests`. All but one class need no Docker (`scripts/test-fast.sh` runs exactly those):
+the service runs on the in-memory storage of Koto.Testing, the partner is `Bonus.Partner` in the test's process, reached
+by the worker's real HTTP client. After every answer of the partner and every step the tests check ours + theirs.
+`WaitingInPostgresTests` (trait `Integration`) needs Docker: it runs the job's queries in a real PostgreSQL.
 
 | File | What it pins |
 |---|---|
 | `TopUpTests.cs` | kind 1 |
 | `WithdrawalOfMilesTests.cs` | kind 2 |
 | `WithdrawalOfAGiftCardTests.cs` | kind 3 |
-| `IsRefusalTests.cs` | every row of the error table of `Koto.Infrastructure.Http`: a refusal or unknown |
+| `IsRefusalTests.cs` | every row of the error table of `Koto.Infrastructure.Http`, 5xx and 429 with the partner's code, every kind of 2xx: a refusal, a success or unknown |
+| `WaitingInPostgresTests.cs` | the job finds exactly what waits, page by page, and counts the overdue — in PostgreSQL |
 | `FakePartnerTests.cs` | what the saga needs from the partner's contract |
 | `WithdrawalTests.cs`, `ScenarioTests.cs` | the aggregate and the commands alone |
 

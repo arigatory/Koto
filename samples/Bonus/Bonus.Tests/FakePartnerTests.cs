@@ -31,7 +31,8 @@ public sealed class FakePartnerTests : IAsyncDisposable
         var first = await _client.CreditAsync(_key, _ann, 40, Reward.Miles, default);
         var again = await _client.CreditAsync(_key, _ann, 40, Reward.Miles, default);
 
-        again.Value.Should().Be(first.Value);
+        first.IsSuccess.Should().BeTrue();
+        again.IsSuccess.Should().BeTrue();
         Theirs.Should().Be(90);
     }
 

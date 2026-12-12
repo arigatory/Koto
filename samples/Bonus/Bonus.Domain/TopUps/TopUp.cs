@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Bonus.Domain.Accounts;
 using Koto.Domain;
 
@@ -45,6 +46,10 @@ public sealed class TopUp : AggregateRoot<TopUpId>
 
     /// <summary>A refused top-up may still have a hold at the partner: it is released until the partner confirms.</summary>
     public bool ReleasePending { get; private set; }
+
+    /// <summary>What still waits for the partner. The job reads exactly these, so a state left out here would wait for ever.</summary>
+    public static readonly Expression<Func<TopUp, bool>> WaitsForThePartner =
+        topUp => topUp.Status == TopUpStatus.AwaitingHold || topUp.ReleasePending;
 
     public static bool DeadlineHasPassed(DateTimeOffset requestedAt, DateTimeOffset now) => now - requestedAt > PartnerDeadline;
 

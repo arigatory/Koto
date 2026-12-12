@@ -3,7 +3,8 @@ namespace Bonus.Partner;
 /// <summary>
 /// The partner's loyalty programme, faked: what a member can spend there, and what every key holds. It applies a key
 /// once and answers a repeat the same way; a cancellation or a release forbids its key for good, also a key it has not
-/// seen yet. A refusal is an envelope with a code of the partner's own, kept under the key.
+/// seen yet. A success names the key it applied; a refusal is an envelope with a code of the partner's own, kept under
+/// the key.
 /// </summary>
 public sealed class Programme
 {
@@ -15,7 +16,6 @@ public sealed class Programme
     public const string HoldReleased = "partner.hold.released";
 
     private static readonly Answer Unavailable = new(503, null);
-    private static readonly Answer Done = new(204, null);
 
     private readonly object _gate = new();
     private readonly Dictionary<Guid, int> _spendable = [];
@@ -50,7 +50,7 @@ public sealed class Programme
         if (!_spendable.ContainsKey(member)) return Keep(_credits, key, new Entry("refused", member, 0, reward, Refusal(422, MemberNotEnrolled)));
 
         _spendable[member] += points;
-        return Keep(_credits, key, new Entry("credited", member, points, reward, new Answer(200, new { creditId = Guid.NewGuid() })));
+        return Keep(_credits, key, new Entry("credited", member, points, reward, Applied(key)));
     });
 
     public Answer CancelCredit(string key) => Call(() =>
@@ -77,7 +77,7 @@ public sealed class Programme
         if (spendable < points) return Keep(_holds, key, new Entry("refused", member, 0, "", Refusal(422, NotEnoughPoints)));
 
         _spendable[member] -= points;
-        return Keep(_holds, key, new Entry("held", member, points, "", new Answer(200, new { holdId = Guid.NewGuid() })));
+        return Keep(_holds, key, new Entry("held", member, points, "", Applied(key)));
     });
 
     public Answer ReleaseHold(string key) => Call(() =>
@@ -114,12 +114,15 @@ public sealed class Programme
         return entry.Answer;
     }
 
-    // The cancellation or the release itself answers 204, every time; the call it forbids gets the refusal.
+    // The cancellation or the release itself succeeds, every time; the call it forbids gets the refusal.
     private static Answer Forbid(Dictionary<string, Entry> entries, string key, string status, Answer laterCalls)
     {
         entries[key] = new Entry(status, Guid.Empty, 0, "", laterCalls);
-        return Done;
+        return Applied(key);
     }
+
+    // A success names the key it applied: the caller can tell the partner's answer from a page of a proxy.
+    private static Answer Applied(string key) => new(200, new { key });
 
     // A refusal the way a Koto service writes it: an envelope with the partner's own code.
     private static Answer Refusal(int status, string code) => new(status, new

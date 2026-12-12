@@ -25,8 +25,7 @@ public sealed class TransferNoticeRepository(RepositoryContext context)
 
 public sealed class WithdrawalRepository(RepositoryContext context, BonusDb db) : Repository<Withdrawal, WithdrawalId>(context), IWithdrawalRepository
 {
-    private IQueryable<Withdrawal> Waiting => db.Withdrawals.AsNoTracking()
-        .Where(w => w.Status == WithdrawalStatus.AwaitingPartner || w.Status == WithdrawalStatus.Cancelling);
+    private IQueryable<Withdrawal> Waiting => db.Withdrawals.AsNoTracking().Where(Withdrawal.WaitsForThePartner);
 
     // The page is cut by the id, a unique key: a key with ties would skip a withdrawal.
     public async Task<IReadOnlyList<WaitingWithdrawal>> WaitingAsync(Guid? after, int take, CancellationToken ct)
@@ -49,8 +48,7 @@ public sealed class WithdrawalRepository(RepositoryContext context, BonusDb db) 
 
 public sealed class TopUpRepository(RepositoryContext context, BonusDb db) : Repository<TopUp, TopUpId>(context), ITopUpRepository
 {
-    private IQueryable<TopUp> Waiting => db.TopUps.AsNoTracking()
-        .Where(t => t.Status == TopUpStatus.AwaitingHold || t.ReleasePending);
+    private IQueryable<TopUp> Waiting => db.TopUps.AsNoTracking().Where(TopUp.WaitsForThePartner);
 
     public async Task<IReadOnlyList<WaitingTopUp>> WaitingAsync(Guid? after, int take, CancellationToken ct)
     {

@@ -64,7 +64,7 @@ say "there are $initial points: ours + theirs"
 
 # ── Snapshots every 3 seconds: ours, theirs, sum ──
 (while true; do
-   line=$(python3 load/saga-check.py snapshot "$PARTNER_URL" "$container") && echo "$(date +%T) $line" >>"$logs/snapshots.log"
+   line=$(python3 load/saga-check.py snapshot "$PARTNER_URL" "$container" 2>>"$logs/snapshot-errors.log") && echo "$(date +%T) $line" >>"$logs/snapshots.log"
    sleep 3
  done) &
 watcher=$!

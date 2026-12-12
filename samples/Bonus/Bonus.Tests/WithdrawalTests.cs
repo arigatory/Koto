@@ -112,4 +112,32 @@ public sealed class WithdrawalTests
         Withdrawal.DeadlineHasPassed(Noon, Noon + Withdrawal.PartnerDeadline).Should().BeFalse();
         Withdrawal.DeadlineHasPassed(Noon, Noon + Withdrawal.PartnerDeadline + TimeSpan.FromSeconds(1)).Should().BeTrue();
     }
+
+    [Fact]
+    public void A_cancellation_does_not_start_once_the_outcome_is_known()
+    {
+        var credited = Requested();
+        credited.ConfirmCredit().Should().BeSuccess();
+        var refused = Requested();
+        refused.Refuse("partner.member.not-enrolled").Should().BeSuccess();
+
+        credited.StartCancelling().Should().BeSuccess();
+        refused.StartCancelling().Should().BeSuccess();
+
+        credited.Status.Should().Be(WithdrawalStatus.Credited);
+        refused.Status.Should().Be(WithdrawalStatus.Refused);
+    }
+
+    [Fact]
+    public void A_rejection_that_arrives_after_the_cancellation_was_confirmed_changes_nothing()
+    {
+        var withdrawal = Requested();
+        withdrawal.StartCancelling().Should().BeSuccess();
+        withdrawal.ConfirmCancel().Should().BeSuccess();
+
+        withdrawal.RejectCancel().Should().BeSuccess();
+
+        withdrawal.Status.Should().Be(WithdrawalStatus.Refused);
+        withdrawal.RefusalReason.Should().Be(Withdrawal.DeadlinePassed);
+    }
 }

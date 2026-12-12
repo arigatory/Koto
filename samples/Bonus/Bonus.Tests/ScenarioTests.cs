@@ -26,7 +26,10 @@ internal sealed class Notices(InMemoryUnitOfWork unitOfWork) : InMemoryRepositor
 
 internal sealed class Withdrawals(InMemoryUnitOfWork unitOfWork) : InMemoryRepository<Withdrawal, WithdrawalId>(unitOfWork), IWithdrawalRepository
 {
-    private IEnumerable<Withdrawal> Waiting => Where(w => w.Status is WithdrawalStatus.AwaitingPartner or WithdrawalStatus.Cancelling);
+    // The filter is the domain's own, the one the worker's query in PostgreSQL uses (WaitingInPostgresTests).
+    private static readonly Func<Withdrawal, bool> WaitsForThePartner = Withdrawal.WaitsForThePartner.Compile();
+
+    private IEnumerable<Withdrawal> Waiting => Where(WaitsForThePartner);
 
     public Task<IReadOnlyList<WaitingWithdrawal>> WaitingAsync(Guid? after, int take, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<WaitingWithdrawal>>(Waiting.Where(w => after is null || w.Id.Value.CompareTo(after.Value) > 0)
@@ -39,7 +42,9 @@ internal sealed class Withdrawals(InMemoryUnitOfWork unitOfWork) : InMemoryRepos
 
 internal sealed class TopUps(InMemoryUnitOfWork unitOfWork) : InMemoryRepository<TopUp, TopUpId>(unitOfWork), ITopUpRepository
 {
-    private IEnumerable<TopUp> Waiting => Where(t => t.Status == TopUpStatus.AwaitingHold || t.ReleasePending);
+    private static readonly Func<TopUp, bool> WaitsForThePartner = TopUp.WaitsForThePartner.Compile();
+
+    private IEnumerable<TopUp> Waiting => Where(WaitsForThePartner);
 
     public Task<IReadOnlyList<WaitingTopUp>> WaitingAsync(Guid? after, int take, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<WaitingTopUp>>(Waiting.Where(t => after is null || t.Id.Value.CompareTo(after.Value) > 0)

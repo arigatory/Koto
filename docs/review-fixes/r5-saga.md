@@ -25,13 +25,17 @@
   `bonus.top-up.already-requested-differently` (409). Так же, как перевод у потока Д.
 - **Шаг** (`PartnerSteps`): вызов партнёра под ключом операции и команда, которая записывает ответ. `null` — ответ
   неизвестен, шаг будет сделан снова. Один и тот же код у консьюмера и у задачи.
-- **`IsRefusal`** — по коду: отказ — только код из списка, который контракт партнёра называет для этого вызова
-  (`CreditRefusals`, `CancelRefusals`, `HoldRefusals`). Всё остальное (таймаут, обрыв, 5xx, 429, открытый
-  предохранитель, пустое или нечитаемое тело, код не из списка, голые 404/409) — неизвестно.
+- **`IsRefusal`** — по коду: отказ — только 4xx, все коды которого есть в списке, который контракт партнёра называет
+  для этого вызова (`CreditRefusals`, `CancelRefusals`, `HoldRefusals`). Всё остальное (таймаут, обрыв, 5xx и 429 с
+  любым телом — `PartnerClient` его не читает, открытый предохранитель, пустое или нечитаемое тело, код не из списка,
+  голые 404/409) — неизвестно. Успех — только 2xx, в теле которого партнёр называет применённый ключ; иной 2xx
+  (страница посредника, другой объект, другой ключ, 204) — тоже неизвестно (`bonus.partner.answer-not-understood`).
 - **Сообщение** (`CreditAtThePartner`, `HoldAtThePartner`) — быстрый путь на политике повторов по умолчанию; у отмены
   и снятия удержания сообщений нет вовсе.
 - **Задача** (`BatchJobBase<TItem>`, раз в 15 с) читает ожидающих из базы, делает тот же шаг и применяет срок. Раз за
   прогон пишет одну строку `Error` с числом операций, ждущих дольше срока в любом состоянии (дополнение 3 к дизайну).
+  Кто ждёт, говорит домен: `Withdrawal.WaitsForThePartner` и `TopUp.WaitsForThePartner` — выражения, по которым
+  фильтруют и запрос EF, и двойник в тестах.
 - **Поддельный партнёр** (`Bonus.Partner/Programme.cs`): ключ применяется один раз, повтор получает сохранённый ответ;
   отказ — конверт Koto со своим кодом, хранится под ключом; отмена и снятие успешны и для невиданного ключа и запрещают
   его (дополнения 1 и 2); режимы: `FailBefore` (503 без действия), `LoseAnswer` (сделал и потерял ответ), `Down` (лежит:
@@ -46,9 +50,13 @@
 
 ## Критерии приёмки
 
-Все тесты — `dotnet test samples/Bonus/Bonus.Tests` (111, без Docker, 2 с), идут в `scripts/test-fast.sh --all`.
-Имена ниже — методы тестов. Каждое правило я убирал по одному (31 мутация: агрегаты, задачи, шаги, `IsRefusal`,
-партнёр) — каждый раз краснел хотя бы один тест.
+Все тесты — `dotnet test samples/Bonus/Bonus.Tests`: 138, из них 133 без Docker (идут в `scripts/test-fast.sh --all`,
+2 с) и 5 с трейтом `Integration` на настоящем Postgres (`WaitingInPostgresTests`). Имена ниже — методы тестов.
+
+Мутации, по факту. Мои первые 31 (агрегаты, задачи, шаги, `IsRefusal`, партнёр) краснели все, но набор был неполон:
+из 25 мутаций ревьюера выжили 7 (M11–M15, M24, M25), две из них (M12, M13) снимали защиту инварианта при гонке. После
+исправлений по ревью набор — 48 мутаций (мои 31, семь выживших у ревьюера, запросы EF, клиент партнёра), по одной на
+прогон всего `Bonus.Tests` вместе с тестом на Postgres: краснят все 48.
 
 | Критерий | Доказательство |
 |---|---|
@@ -66,9 +74,11 @@
 | Сообщения не доходят вовсе: задача одна доводит каждый вид | `The_job_alone_tops_up_when_no_message_ever_arrives`, `The_job_alone_credits_the_miles_…`, `The_job_alone_gets_the_gift_card_issued_…` и варианты `messagesArrive: false` сценариев со сроком |
 | Инвариант на каждом шаге каждого сценария | `BonusAndPartner.NothingIsDoubledAsync` вызывается после каждого ответа партнёра (обработчик HTTP `CheckAfterEveryCall`), после каждой доставки сообщений и каждого прогона задач; `EndsEvenAsync` в конце — равенство и никого в ожидании. Датчик поймал мои же первые тесты контракта партнёра (зачисление без списания у нас) |
 | Оповещение о любом ожидании дольше срока, одна строка за прогон | `Whatever_waits_past_the_deadline_is_reported_to_a_person_in_one_line_a_run` («отменяется» тоже), `A_release_that_waits_past_the_deadline_is_reported_to_a_person` (ждущее снятие), `More_than_a_page_of_waiting_withdrawals_gets_one_line_a_run_and_every_one_its_step` (101 вывод, страница задачи — 100) |
-| `IsRefusal`: тест на каждую строку таблицы ошибок `Koto.Infrastructure.Http` | `IsRefusalTests.Is_unknown_so_the_step_neither_confirms_nor_refuses` — 22 строки через настоящий `PartnerClient`: 404, 409, 429, 503, обрыв соединения, открытый предохранитель, 408, 504, таймаут устойчивости, таймаут `HttpClient`, 400, 422, 500, 502, 401, 302, пустое тело 200, `null`, нечитаемый код в конверте, конверт не от эндпоинта, `general.aggregate.conflict`, код партнёра не из списка. Плюс: коды из списка — отказ; отказ одного вызова — не отказ другого; успех подтверждает |
+| `IsRefusal`: тест на каждую строку таблицы ошибок `Koto.Infrastructure.Http` | `IsRefusalTests.Is_unknown_so_no_step_confirms_or_refuses` — 32 строки через настоящий `PartnerClient`, каждая проверяет все пять шагов; к 22 строкам таблицы добавлены: код из списка рядом с кодом не из списка, 500/502/503/504/429 с кодом из списка, 200 с другим объектом, 200 с чужим ключом, 200 со страницей посредника, 204. Исходные 22: 404, 409, 429, 503, обрыв соединения, открытый предохранитель, 408, 504, таймаут устойчивости, таймаут `HttpClient`, 400, 422, 500, 502, 401, 302, пустое тело 200, `null`, нечитаемый код в конверте, конверт не от эндпоинта, `general.aggregate.conflict`, код партнёра не из списка. Плюс: коды из списка — отказ; отказ одного вызова — не отказ другого; успех подтверждает |
 | Повтор намерения (заметка оркестратора) | `ScenarioTests.A_withdrawal_is_requested_once_and_answered_by_its_id` (повтор — тот же вывод, списано один раз), `Another_withdrawal_under_the_same_id_is_refused`; `TopUpTests.A_top_up_sent_again_…`, `Another_top_up_under_the_same_id_is_refused` |
-| Скрипты приёмки W5 и W6 | `samples/Bonus/load/w5.sh`, `w6.sh` (ниже). Длинные прогоны не запускал. Дымовой прогон (`KILL=0 LOSING=8 SETTLE=60 TOP_UPS=110 load/w6.sh 120 10`, 30 с сценария, настоящие Postgres, Wolverine, Quartz): 230 операций, 9 снимков, максимум 40 000 из 40 000, конец 40 000, расхождений по ключам нет, код выхода 0; страничный запрос задачи ушёл в SQL как `"Id" > @lastId` |
+| Гонка «сообщение против задачи» (ревью, В1) | `TopUpTests.A_deadline_applied_from_a_stale_reading_does_not_refuse_a_top_up_that_was_credited_meanwhile`; `WithdrawalOfMilesTests.A_cancellation_started_from_a_stale_reading_does_not_return_the_points_of_a_refused_withdrawal_again`, `…does_not_cancel_a_withdrawal_that_was_credited_meanwhile`; `WithdrawalTests.A_cancellation_does_not_start_once_the_outcome_is_known` |
+| Запрос задачи на настоящем Postgres (ревью, В2) | `WaitingInPostgresTests`: `The_job_finds_a_withdrawal_in_every_state_that_waits_and_in_no_other`, `The_job_finds_a_top_up_that_awaits_its_hold_or_its_release_and_no_other`, `Pages_cut_by_the_id_lose_nothing_and_repeat_nothing` (и для пополнений), `Only_what_waits_since_before_the_deadline_is_counted_for_a_person` |
+| Скрипты приёмки W5 и W6 | `samples/Bonus/load/w5.sh`, `w6.sh` (ниже). Длинные прогоны не запускал (W6 оркестратора на `15e2d66`: 100 выводов, простой 240 с, `kill -9` — 90 снимков, максимум 40 000 из 40 000, конец равен, 150 мёртвых писем без replay). Дымовой прогон (`KILL=0 LOSING=8 SETTLE=60 TOP_UPS=110 load/w6.sh 120 10`, 30 с сценария, настоящие Postgres, Wolverine, Quartz): 230 операций, 9 снимков, максимум 40 000 из 40 000, конец 40 000, расхождений по ключам нет, код выхода 0; страничный запрос задачи ушёл в SQL как `"Id" > @lastId` |
 | Метки сниппетов | список ниже; `sync-snippets.py --check` и `check-skill-names.py` чистые |
 
 Чего дымовой прогон не покрывает: срок (2 минуты), `kill -9` и смерть сообщений в DLQ на настоящей инфраструктуре — это
@@ -110,6 +120,7 @@ samples/Bonus/load/w6.sh [выводов=100] [простой, с=240]   # ми�
 | `saga-outcome-cancel` | 16 | одна команда исхода: подтверждённая отмена, возврат | там же |
 | `saga-is-refusal` | 7 | `IsRefusal` | `Bonus.Worker/Partner/PartnerSteps.cs` |
 | `saga-step` | 19 | шаг: вызов + команда исхода (зачисление и отмена) | там же |
+| `saga-partner-client` | 30 | клиент партнёра: ключ, успех только с ключом, 5xx и 429 по статусу | `Bonus.Worker/Partner/PartnerClient.cs` |
 | `saga-consumer` | 9 | шаг консьюмера | `Bonus.Worker/Subscribers/CreditAtThePartner.cs` |
 | `saga-job` | 51 | задача по состоянию: выборка, оповещение, шаг | `Bonus.Worker/Jobs/SettleWithdrawals.cs` |
 | `saga-kinds-of-credit` | 11 | отличие видов 2 и 3: три ветки задачи | там же |
@@ -139,8 +150,13 @@ samples/Bonus/load/w6.sh [выводов=100] [простой, с=240]   # ми�
 - Контрактные тесты партнёра идут без сервиса: проверка суммы справедливо красит зачисление без списания.
 - Тесты агрегата вывода вынес в `WithdrawalTests.cs`; в `TransferAndWithdrawalTests.cs` остались только два теста
   перевода, которые поток Д переносит к себе.
-- Тест на Postgres с Wolverine не добавлял: в памяти не проверяется только перевод страничного запроса в SQL, его
-  подтвердил дымовой прогон и подтверждает каждый прогон `load/`.
+- Запрос задачи проверяет `WaitingInPostgresTests` (трейт `Integration`, общий контейнер `tests/Shared`): по ревью (В2)
+  в памяти не проверялся весь запрос, а не только его перевод в SQL.
+- Фильтр ожидающих живёт в домене выражением (`Expression<Func<Withdrawal, bool>>`): домен остаётся чистым
+  (`System.Linq.Expressions` — BCL), а «кто ждёт партнёра» — знание агрегата, рядом с его состояниями.
+- Успех партнёра — тело с применённым ключом, одинаково у всех четырёх вызовов; `creditId`/`holdId` саге не нужны и
+  убраны. Один разбор ответа в `PartnerClient.ApplyAsync` вместо четырёх.
+- Ответы ≥500 и 429: `PartnerClient` снимает тело до `ReadResultAsync`, дальше их классифицирует библиотека по статусу.
 - Клиент приёмки (`SagaAcceptance`, режим `run`) шлёт намерения изнутри воркера: `kill -9` тогда бьёт и по клиенту, и по
   обработке, как в пробе.
 - `samples/Bonus/README.md` — короткая страница примера (таблица видов, устройство, тесты, прогоны).
@@ -153,7 +169,13 @@ samples/Bonus/load/w6.sh [выводов=100] [простой, с=240]   # ми�
    сообщение за время простоя, хотя ничего не сломано и человеку делать нечего. Рекомендую: `ToCommandAsync` может
    вернуть «команды нет» (например, `null`): сообщение считается обработанным без отметки и без повторов. Тогда рецепт
    — «консьюмер делает шаг один раз, остальное задача», а DLQ и `Error` снова значат «нужен человек».
-2. Мелочь: `ConfirmCreditCommand` и ему подобные приходят и от консьюмера, и от задачи одновременно; сейчас это
+2. **`RemoteError` не несёт HTTP-статус** (ревью, В3): рецепт не может отличить отказ партнёра (4xx с кодом) от сбоя с
+   тем же кодом в теле 5xx. В примере обход — клиент не читает тело у ≥500 и 429. Рекомендую: статус в `RemoteError`
+   либо `ReadResultAsync`, который на ≥500 и 429 конверт не читает. Уходит владельцу предложением.
+3. **Нечитаемый 2xx — исключение** (ревью, М1): `ReadResultAsync<T>` на `200 <html>` бросает `JsonException`, хотя
+   таблица ошибок обещает, что сбой ответа — это результат, а не исключение. В примере — `catch (JsonException)` в
+   `PartnerClient`. Рекомендую код вроде `general.response.malformed` (502).
+4. Мелочь: `ConfirmCreditCommand` и ему подобные приходят и от консьюмера, и от задачи одновременно; сейчас это
    безопасно состоянием агрегата и токеном версии. Отдельного средства не нужно, но в рецепте стоит сказать, что
    команда исхода обязана быть идемпотентной по состоянию.
 
@@ -185,16 +207,30 @@ For the saga recipe (facts in the sample's final names):
 >   the answer; it returns `null` when the answer is unknown. The consumer makes it once the intent is committed
 >   (`?? throw`, default retries); the job makes it for everything that waits in the database, and only the job applies
 >   the deadline. A cancellation and a release have no message at all.
-> - **`IsRefusal`.** A refusal is a code the partner's contract lists for that call. A timeout, a broken connection, 5xx,
->   429, an open circuit, an empty or unreadable body, a bare 404 or 409, a code the list does not have — unknown: the
->   call may have been applied, so the step neither confirms nor refuses.
+> - **`IsRefusal`.** A refusal is a 4xx whose every code the partner's contract lists for that call. A timeout, a broken
+>   connection, 5xx and 429 whatever their body (the client does not read it: `saga-partner-client`), an open circuit,
+>   an empty or unreadable body, a bare 404 or 409, a code the list does not have — unknown: the call may have been
+>   applied, so the step neither confirms nor refuses.
+> - **A success is the partner's too.** A 2xx confirms a step only when its body names the key the partner applied. A
+>   page of a proxy, another object, another key, 204 — unknown.
+> - **A command of the job may arrive after the consumer's outcome.** The job decides by what it read; meanwhile the
+>   message may have recorded a credit, a hold or a refusal. Every command of the job checks the state and does not
+>   trust the snapshot: `StartCancelling` and `Expire` change nothing unless the operation still awaits the partner.
 > - **The deadline, by the kind of effect.** A hold: refuse at once, repeat the release until confirmed. A credit with a
 >   cancel: `Cancelling`; return ours only on a confirmed cancellation; a rejected cancellation ends as `Credited`; a
 >   credit that answers late while `Cancelling` changes nothing. A credit without a cancel: refuse nothing, keep asking
 >   under the same key, alert a person.
 > - **What the partner must do for you.** Apply a key once and repeat its answer, refusals included. A cancellation (a
 >   release) of a key it has not seen succeeds and forbids the key — otherwise a request still on its way lands after
->   it. A partner that can do neither is the third kind.
+>   it. A partner that can do neither is the third kind. It keeps a key and its ban for at least as long as an operation
+>   may wait on your side: a partner that forgets keys after a day credits a repeat again and lets a cancelled key
+>   through. The alert about operations past the deadline is the signal that this time is running out.
+> - **A repeat of the intent answers with the operation as it is now**, not with the first answer: the first answer says
+>   `awaiting-partner`, a repeat may say `credited`. Other data under the same id is refused.
+> - **A partner that hangs slows the job.** The job goes through the waiting ones one call at a time. If the partner
+>   does not drop the connection but hangs until the timeout, and the circuit is not open yet, a run over a hundred
+>   operations takes minutes and the deadline is applied that much later. The invariant does not suffer; give the
+>   partner's client a short timeout.
 > - **Nothing waits in silence.** Once a run the job writes one `Error` line with the number of operations that have
 >   waited past the deadline, in any waiting state.
 > - **Every outcome command is idempotent by the aggregate's state**: the consumer and the job may send the same one.
@@ -261,4 +297,27 @@ FastEndpoints правит второй тестовый хост, когда п
 
 ## Ревью
 
-(заполняется по замечаниям ревьюера)
+Ревью: `docs/koto-review-2026-12/round5/reviews/saga.md` (Opus 5.5, голова `15e2d66`): «принять после исправлений»,
+блокеров 0, важных 3, мелочей 5. Перед исправлениями влита `fix/review-2026-12` (`773a1da`, потоки В, Д, Ж) — без
+конфликтов.
+
+| Замечание | Что сделано |
+|---|---|
+| **В1.** Гонка «сообщение против задачи» не покрыта: `TopUp.Expire` и `Withdrawal.StartCancelling` без проверки состояния оставляли тесты зелёными (M12, M13) | Принято. Тесты R1–R3 ревьюера вошли в набор под именами правил (`TopUpTests`, `WithdrawalOfMilesTests`: команда задачи приходит после исхода консьюмера) и тест агрегата `A_cancellation_does_not_start_once_the_outcome_is_known`. M12 красит 1 тест, M13 — 3. В README примера и в тексты для потока Е добавлена строка «команда задачи может прийти после исхода консьюмера: каждая команда задачи проверяет состояние, а не верит снимку» |
+| **В2.** Запрос задачи в production не проверялся: двойник со своей копией фильтра (M24, M25) | Принято; моё «в памяти не проверяется только перевод в SQL» было неверно. Фильтр один: `Withdrawal.WaitsForThePartner` и `TopUp.WaitsForThePartner` — выражения в домене (BCL, домен чист), их берут и EF-репозитории, и двойники. `WaitingInPostgresTests` (трейт `Integration`, `tests/Shared/DockerTests.props` + `TestPostgres`): агрегаты во всех состояниях, `WaitingAsync` возвращает ровно ожидающих, страницы по id (по 3) ничего не теряют и не повторяют, `CountWaitingSinceAsync` считает по сроку. M24/M25 в домене красят 10 и 8 тестов (и быстрые, и на Postgres); собственный фильтр в EF-запросе, страница без отсечения по id, неверный порядок, счётчик без срока — красят тесты на Postgres. Строка README про Docker уточнена |
+| **В3.** 5xx и 429 с кодом из списка считались отказом | Принято. `PartnerClient.SendAsync` снимает тело у ответов ≥500 и 429 до `ReadResultAsync`, дальше их читает библиотека по статусу: «неизвестно». Строки таблицы: 500, 502, 503, 504, 429 с кодом из списка. Комментарий `IsRefusal` говорит «4xx»; клиент — сниппет `saga-partner-client`. Библиотека не тронута; предложение про статус в `RemoteError` — в «Находках» |
+| **М1.** 2xx, который нельзя приписать партнёру, подтверждал шаг; нечитаемый 2xx — исключение | Принято. Успех — только тело с ключом, который применил партнёр (один разбор на все четыре вызова, `creditId`/`holdId` убраны: саге они не нужны); поддельный партнёр отвечает так же. Нечитаемый 2xx — `bonus.partner.answer-not-understood`, а не `JsonException`. Строки: 200 с другим объектом, с чужим ключом, со страницей посредника, 204 — для каждого из пяти шагов |
+| **М2.** Срок хранения ключа у партнёра | Принято, строкой в тексты для потока Е («What the partner must do for you») |
+| **М3.** Повтор намерения отвечает нынешним состоянием | Принято, строкой в тексты для потока Е |
+| **М4.** `TopUp.Refuse` и `RejectCancel` без проверки состояния (M11, M14) | Принято: `TopUpTests.A_refusal_that_arrives_after_the_points_did_changes_nothing`, `WithdrawalTests.A_rejection_that_arrives_after_the_cancellation_was_confirmed_changes_nothing`; обе мутации красят |
+| **М5.** `IsRefusal`: `Any` вместо `All` (M15) | Принято: строка «код из списка рядом с кодом не из списка»; M15 красит |
+| Подозрение: подвисающий партнёр замедляет задачу | Строкой в тексты для потока Е |
+| «31 мутация, каждая краснит» | Поправлено по факту в «Критериях приёмки» |
+
+Попутно: вывод ошибок снимка в `load/saga-outage.sh` уходит в `snapshot-errors.log` (при остановке наблюдателя в консоль
+попадал `BrokenPipeError`).
+
+Проверки после исправлений: `dotnet build Koto.slnx` — 0 предупреждений; `Bonus.Tests` — 138 зелёных (133 быстрых и 5 на
+Postgres); `scripts/test-fast.sh --all` — 17 проектов зелёные; `sync-snippets.py --check` и `check-skill-names.py`
+чистые; дымовой `KILL=0 LOSING=8 SETTLE=60 TOP_UPS=110 load/w6.sh 120 10` — `OK`, 230 операций, максимум 40 000 из
+40 000, конец 40 000.
