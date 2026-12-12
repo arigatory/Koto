@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using Koto.Domain;
 using Microsoft.Extensions.Logging;
 
@@ -40,9 +41,30 @@ public sealed class LoggingBehavior<TRequest, TResponse> : IPipelineBehavior<TRe
         catch (Exception ex)
         {
             LoggingBehaviorLog.Error(_logger, ex, _name, (long)Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds);
+            LoggingBehavior.Logged(ex);
             throw;
         }
     }
+}
+
+/// <summary>What <see cref="LoggingBehavior{TRequest, TResponse}"/> has already written to the log.</summary>
+public static class LoggingBehavior
+{
+    private static readonly ConditionalWeakTable<Exception, object> Written = [];
+
+    /// <summary>
+    /// Whether a <see cref="LoggingBehavior{TRequest, TResponse}"/> wrote <paramref name="exception"/> at <c>Error</c>
+    /// on its way out of the pipeline. Code that catches what a command threw (a consumer of integration events) writes
+    /// it only when the behavior did not, so a failure is one <c>Error</c> line.
+    /// </summary>
+    /// <param name="exception">The exception the command threw.</param>
+    public static bool HasLogged(Exception exception)
+    {
+        ArgumentNullException.ThrowIfNull(exception);
+        return Written.TryGetValue(exception, out _);
+    }
+
+    internal static void Logged(Exception exception) => Written.AddOrUpdate(exception, Written);
 }
 
 internal static partial class LoggingBehaviorLog

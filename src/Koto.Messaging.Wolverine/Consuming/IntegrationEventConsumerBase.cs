@@ -37,8 +37,9 @@ namespace Koto.Messaging.Wolverine.Consuming;
 /// logged at <c>Warning</c> and the message is not retried. A command that gave up on write conflicts
 /// (<c>general.aggregate.conflict</c>), or a refusal <see cref="IsTooEarly"/> recognises, did not answer: the event is
 /// retried like after an exception, and each such attempt is logged at <c>Warning</c> without a stack trace. An
-/// exception releases the claim, is logged once at <c>Error</c> and goes to Wolverine's retry policy and, after the last
-/// attempt, to the dead letter queue.
+/// exception releases the claim, is logged once at <c>Error</c> (by <c>LoggingBehavior</c> when it came out of a
+/// pipeline that has one, by the consumer otherwise) and goes to Wolverine's retry policy and, after the last attempt,
+/// to the dead letter queue.
 /// </para>
 /// <para>
 /// The key includes the consumer's full type name: renaming or moving the class starts its deduplication over. Any name
@@ -103,13 +104,19 @@ public abstract class IntegrationEventConsumerBase<TEvent> : IWolverineHandler
         WolverineCorrelation.Adopt(envelope.CorrelationId);
 
         // The consumer logs its failed attempts itself; Wolverine logs them at Debug (ConsumerFailureLog): "not answered
-        // yet" is routine and must not look like an error, an exception is an error, logged once.
+        // yet" is routine and must not look like an error, an exception is an error, logged once — by LoggingBehavior
+        // when the command's pipeline has one and the exception came through it, by the consumer otherwise.
         try
         {
             await HandleAsync(@event, context, envelope.Id, ct).ConfigureAwait(false);
         }
         catch (NotAnsweredYetException)
         {
+            throw;
+        }
+        catch (Exception ex) when (LoggingBehavior.HasLogged(ex))
+        {
+            ConsumerLog.FailedInTheCommand(_logger, _eventType, @event.EventId, _consumer, envelope.Attempts);
             throw;
         }
         catch (Exception ex)

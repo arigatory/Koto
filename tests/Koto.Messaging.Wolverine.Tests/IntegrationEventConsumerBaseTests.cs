@@ -22,6 +22,7 @@ public class IntegrationEventConsumerBaseTests
     {
         public List<ICommandBase> Sent { get; } = [];
         public bool Throw { get; set; }
+        public bool ThrowThroughLoggingBehavior { get; set; }
         public bool Refuse { get; set; }
         public bool GiveUpOnConflict { get; set; }
         public bool NotYet { get; set; }
@@ -33,6 +34,13 @@ public class IntegrationEventConsumerBaseTests
             SeenCorrelationId = CorrelationContext.Current;
             if (Delay > TimeSpan.Zero) await Task.Delay(Delay, ct);
             if (Throw) throw new InvalidOperationException("consumer failure");
+            if (ThrowThroughLoggingBehavior)
+            {
+                // The command pipeline with AddLoggingBehavior(): the behavior logs the exception and rethrows it.
+                return await new LoggingBehavior<Welcome, AppResult>(NullLogger<LoggingBehavior<Welcome, AppResult>>.Instance)
+                    .HandleAsync((Welcome)command, () => throw new InvalidOperationException("commit failure"), ct);
+            }
+
             lock (Sent) Sent.Add(command);
             if (GiveUpOnConflict) return new AggregateConflict(3);
             if (NotYet) return new UserNotYetKnown();
@@ -294,6 +302,30 @@ public class IntegrationEventConsumerBaseTests
         await consumer.HandleAsync(@event, EnvelopeFor(@event), CancellationToken.None);
         logger.Entries.Should().ContainSingle(e => e.Level == LogLevel.Information)
             .Which.Message.Should().Contain(@event.EventId.ToString());
+    }
+
+    // Owner decision C11: when the command's exception went through LoggingBehavior, the behavior wrote it at Error; the
+    // consumer does not write it again (one Error line for a failed commit), only a Debug line without the exception.
+    [Fact]
+    public async Task An_exception_the_logging_behavior_wrote_is_not_written_again_by_the_consumer()
+    {
+        var logger = new RecordingLogger<IntegrationEventConsumerBase<UserRegistered>>();
+        var dispatcher = new FakeDispatcher { ThrowThroughLoggingBehavior = true };
+        var consumer = new ConsumerWithLog(dispatcher, Store(), logger);
+        var @event = new UserRegistered("ann") { OccurredAt = DateTimeOffset.UnixEpoch };
+
+        var act = () => consumer.HandleAsync(@event, EnvelopeFor(@event), CancellationToken.None);
+
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("commit failure");
+        logger.Entries.Should().OnlyContain(e => e.Level == LogLevel.Debug);
+        logger.Entries.Should().Contain(e => e.Message.Contains("LoggingBehavior", StringComparison.Ordinal));
+    }
+
+    private sealed class ConsumerWithLog(
+        FakeDispatcher dispatcher, IProcessedMessageStore store, ILogger<IntegrationEventConsumerBase<UserRegistered>> logger)
+        : IntegrationEventConsumerBase<UserRegistered>(dispatcher, store, logger)
+    {
+        protected override ICommandBase ToCommand(UserRegistered @event) => new Welcome(@event.Name);
     }
 
     // ── Trouble with the deduplication state (rereview-runtime N14, N15) ──

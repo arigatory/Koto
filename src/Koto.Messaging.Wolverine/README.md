@@ -185,9 +185,11 @@ builder.Services.AddKotoWolverine(o => o.AllowInMemoryProcessedMessageStore = tr
 
 **Logs and metrics.** Each message is logged at `Debug`, a skipped duplicate at `Information`, a refused command at
 `Warning`. A failed attempt is logged by the consumer: a command that has not answered yet ("too early", or it gave up
-on write conflicts) at `Warning` without a stack trace — routine, not an alert — and an exception at `Error` with it;
-Wolverine's own line for the attempt is `Debug`, and it logs the move to the dead letter queue at `Warning`. With
-`AddLoggingBehavior()` the command logs its own exception too, and EF Core logs a failed commit. Trouble with the
+on write conflicts) at `Warning` without a stack trace — routine, not an alert — and an exception once at `Error` with
+it: with `AddLoggingBehavior()` the command's exception (a failed commit included) is the behavior's line and the
+consumer adds only a `Debug` line; an exception outside the command (the claim, `ToCommand`) is the consumer's.
+Wolverine's own line for the attempt is `Debug`, and it logs the move to the dead letter queue at `Warning`. EF Core
+logs a database error other than a lost race itself. Trouble with the
 deduplication state is `Warning` (a failed renewal or release) or `Error` (the mark could not be written). Metrics on
 the `Koto` meter: `koto.messages.consumed` (by consumer, event type, outcome) and `koto.messages.duplicates`.
 
