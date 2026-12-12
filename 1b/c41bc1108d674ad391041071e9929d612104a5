@@ -1,0 +1,36 @@
+src/Koto.EventSourcing.Marten/MartenEventSourcedRepository.cs
+  s_7aec302a0f678f::t_5174db428f073b 71-77,89-92,94-102
+src/Koto.Infrastructure.EFCore/Repository.cs
+  s_7aec302a0f678f::t_a95c8a42ccf74b 41-46,88-95,120,122-123
+tests/Koto.Infrastructure.EFCore.Tests/Consistency/LostRaceLoggingTests.cs
+  s_7aec302a0f678f::t_55010f2df45b03 85-130
+src/Koto.Infrastructure.EFCore/LostRaceLogging.cs
+  s_7aec302a0f678f::t_a95c8a42ccf74b 99-100,110,127
+src/Koto.EventSourcing.Marten/StreamLock.cs
+  s_7aec302a0f678f::t_5174db428f073b 1-39
+src/Koto.Infrastructure.EFCore/RowLock.cs
+  s_7aec302a0f678f::t_a95c8a42ccf74b 1-57
+tests/Koto.EventSourcing.Marten.Tests/LockTests.cs
+  s_7aec302a0f678f::t_a64121b0fd5d13 3,6,9,153-218
+  s_7aec302a0f678f::t_32ccb45de840f7 219
+tests/Koto.Infrastructure.EFCore.Tests/Consistency/LockTests.cs
+  s_7aec302a0f678f::t_55010f2df45b03 19,23-25,27-28,37-47,122-124,127-132,203-267
+  s_7aec302a0f678f::t_6ed8935694615c 268
+  s_7aec302a0f678f::t_e8e48f730f9f05 269
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1bc41bc1108d674ad391041071e9929d612104a5",
+  "prompts": {},
+  "sessions": {
+    "s_7aec302a0f678f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "39bc28fb-acc4-4f4c-8cd8-d4e21b09f8e2",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
