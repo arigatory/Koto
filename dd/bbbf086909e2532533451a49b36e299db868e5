@@ -1,0 +1,24 @@
+tests/Koto.Api.FastEndpoints.Tests/IdentityForm/IdentityEndpoints.cs
+  s_cc1f8b6bb44f82::t_79f62bd97a47fe 335-364
+  s_cc1f8b6bb44f82::t_acc00854d40e60 1-334
+tests/Koto.Api.FastEndpoints.Tests/IdentityForm/IdentityFormTests.cs
+  s_cc1f8b6bb44f82::t_0f2c8cf4d2f1ac 1-108,110-126,128,131-257,286
+  s_cc1f8b6bb44f82::t_79f62bd97a47fe 258-285
+  s_cc1f8b6bb44f82::t_e7922118adb68b 109,127,129-130
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ddbbbf086909e2532533451a49b36e299db868e5",
+  "prompts": {},
+  "sessions": {
+    "s_cc1f8b6bb44f82": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "be50ac69-835a-4291-b262-02cfc05ab2ed",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
