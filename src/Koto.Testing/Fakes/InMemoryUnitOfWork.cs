@@ -20,7 +20,7 @@ public sealed class InMemoryStore
 
     internal object Gate { get; } = new();
 
-    // How long a lock waits for another unit of work to let go, as lock_timeout on the database (LockAsync sets 2 s).
+    // How long a lock waits in all for other units of work to let go, as LockAsync on the database (two seconds).
     internal static readonly TimeSpan LockTimeout = TimeSpan.FromSeconds(2);
 
     // The lock of a row: taken by LockAsync until the end of the transaction, and by a commit that writes the row.
@@ -90,7 +90,7 @@ public sealed class InMemoryStore
 /// <item><description>a rollback discards the changes, the copies and the events: the next read starts over. A failed
 /// commit (a conflict, a refusal of a domain event handler) does the same.</description></item>
 /// <item><description>it locks as a database does (<see cref="InMemoryRepository{TAgg,TId}.LockAsync"/>): a lock is held
-/// until the commit or the rollback, another lock of the same aggregate waits for it at most two seconds and then loses
+/// until the commit or the rollback, another lock waits at most two seconds in all and then loses
 /// the race (<see cref="System.Data.DBConcurrencyException"/>), and a commit that changes a locked aggregate waits for
 /// the lock as an <c>UPDATE</c> waits for a locked row. Disposing the unit of work (the end of the scope) releases its
 /// locks.</description></item>
@@ -445,7 +445,7 @@ public class InMemoryRepository<TAgg, TId> : IRepository<TAgg, TId>
     /// <inheritdoc/>
     /// <remarks>
     /// Locks for real, as the database does: until the commit or the rollback of the unit of work, in a stable order;
-    /// another lock of the same aggregate waits at most two seconds, then throws
+    /// another lock waits at most two seconds in all, then throws
     /// <see cref="System.Data.DBConcurrencyException"/> and <c>TransactionBehavior</c> repeats the command.
     /// </remarks>
     public Task LockAsync(IEnumerable<TId> ids, CancellationToken ct = default)
