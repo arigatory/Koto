@@ -1,0 +1,29 @@
+tests/Koto.Infrastructure.EFCore.Tests/Consistency/BankModel.cs
+  s_de4726c7bbe058::t_8260f3fa56c92f 44-45
+src/Koto.Application/Persistence/IRepository.cs
+  s_de4726c7bbe058::t_8e145ad31f5f6e 31-63
+tests/Koto.Infrastructure.EFCore.Tests/Consistency/LockTests.cs
+  s_de4726c7bbe058::t_8260f3fa56c92f 1-264
+src/Koto.Infrastructure.EFCore/KotoDbContext.cs
+  s_de4726c7bbe058::t_010407b34749e6 33-35
+src/Koto.Infrastructure.EFCore/Repository.cs
+  s_de4726c7bbe058::t_010407b34749e6 4-6,13,38-119
+src/Koto.Application/Persistence/IEventSourcedRepository.cs
+  s_de4726c7bbe058::t_8e145ad31f5f6e 26-44
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ac87a7cb77ac6634fc3ea31bed4604a9f66550d6",
+  "prompts": {},
+  "sessions": {
+    "s_de4726c7bbe058": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b81ef2a6-3fc7-447f-945f-70f0200b6096",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
