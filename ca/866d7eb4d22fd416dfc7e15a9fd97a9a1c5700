@@ -1,0 +1,43 @@
+src/Koto.Application/README.md
+  s_854fdb1326b3e2::t_f0fd268144bcb2 237-240,310-313,319-324,366-369
+src/Koto.Messaging.Wolverine/README.md
+  s_854fdb1326b3e2::t_f0fd268144bcb2 96-115,180-182,204-214,256-257,308-314,354-357
+PLAN.md
+  s_854fdb1326b3e2::t_247e80d1e0647f 150-170
+adr/ADR-044-saga-and-transfer-recipes.md
+  s_854fdb1326b3e2::t_247e80d1e0647f 1-82
+CLAUDE.md
+  s_854fdb1326b3e2::t_247e80d1e0647f 8-19,44-46,146-148
+src/Koto.Testing/README.md
+  s_854fdb1326b3e2::t_f0fd268144bcb2 23,357-366
+src/Directory.Build.props
+  s_854fdb1326b3e2::t_f0fd268144bcb2 15
+adr/ADR-042-one-road.md
+  s_854fdb1326b3e2::t_247e80d1e0647f 167-194
+src/Koto.Infrastructure.EFCore/README.md
+  s_854fdb1326b3e2::t_f0fd268144bcb2 71-75,215-216
+src/Koto.EventSourcing.Marten/README.md
+  s_854fdb1326b3e2::t_f0fd268144bcb2 165-168,233
+docs/migrations/0.4-to-0.5.md
+  s_854fdb1326b3e2::t_f0fd268144bcb2 132-243
+skills/koto/references/sagas-and-outcomes.md
+  s_854fdb1326b3e2::t_f0fd268144bcb2 198-210
+skills/koto/references/dotnet-service.md
+  s_854fdb1326b3e2::t_f0fd268144bcb2 192,220-229
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ca866d7eb4d22fd416dfc7e15a9fd97a9a1c5700",
+  "prompts": {},
+  "sessions": {
+    "s_854fdb1326b3e2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "072f86cc-a135-4df3-98d3-c22dc3786ec3",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
