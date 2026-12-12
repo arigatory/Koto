@@ -25,7 +25,7 @@ public abstract class ServiceHttpClient
     {
         "general.request.unauthorized", "general.request.forbidden", "general.route.not-found", "general.method.not-allowed",
         "general.media-type.unsupported", "general.request.rate-limited", "general.request.refused", "general.server.internal-error",
-        "general.server.unavailable",
+        "general.server.failed", "general.server.unavailable",
     };
 
     /// <summary>The underlying <see cref="HttpClient"/> configured via DI.</summary>

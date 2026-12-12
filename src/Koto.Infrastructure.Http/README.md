@@ -108,17 +108,17 @@ no value. The calling handler returns them like any other domain result.
 
 - A **success** status carries the result itself: a Koto service never wraps a success in an envelope (ADR-041), so the
   body is deserialized as `T` — a result with `success` and `errors` properties of its own (an import report, a batch
-  check) included. An empty body or `null` where a value is expected is `HttpErrors.ResponseEmpty`; `ReadResultAsync`
+  check) included. An empty body or `null` where a value is expected is `HttpErrors.ResponseEmpty` (502 to the caller); `ReadResultAsync`
   without a value reads any success as `Result.Ok`.
 - A **refusal** with a Koto envelope: each entry of `errors` becomes a
   `RemoteError` (the remote `code`, `message`, `field` and `details`). Domain codes cross the
   service boundary intact, so `if (result.FirstError.Code == "wallet.account.insufficient-funds")`
   works without parsing JSON by hand. A malformed remote code becomes `general.remote.unknown-error`
-  with the original code in `details.remoteCode`.
+  with the original code in `details.remoteCode` (502 to the caller: the other service broke the format).
 - An envelope whose only error is one of the codes Koto writes for an answer no endpoint gave
   (`general.request.unauthorized`, `general.request.forbidden`, `general.route.not-found`, `general.method.not-allowed`,
   `general.media-type.unsupported`, `general.request.rate-limited`, `general.request.refused`,
-  `general.server.internal-error`, `general.server.unavailable`) is mapped by its status, like a body-less answer: a remote 401 means this service is
+  `general.server.internal-error`, `general.server.failed`, `general.server.unavailable`) is mapped by its status, like a body-less answer: a remote 401 means this service is
   misconfigured, so it is our 502, not our 401.
 - Any other refusal is mapped by its status through `MapErrorResponse`.
 - No answer at all: a failed result, not an exception. Only the cancellation of the caller's own token is thrown.
@@ -161,6 +161,8 @@ services.AddAuthentication().AddServiceKey(configuration["ServiceAuth:Key"]!);
 - Timeouts: 3 s an attempt, 10 s a call. `ICorrelationIdAccessor` comes from `Koto.Application`; nothing to wire.
 - A remote 401/403/unknown route/405/415/429/500 now carries a Koto envelope; it is read by its status as before (502,
   404 `ResourceNotFound`, 429 `RateLimited`), not as the remote's refusal.
+- `general.response.empty` and `general.remote.unknown-error` reach the caller's client as 502 (were 400): the other
+  service failed, not the client's request.
 - A success is never read as an envelope: a result with `success`/`errors` properties is the result. A service still on
   preview.9 wraps its successes; update it together with its callers.
 

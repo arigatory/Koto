@@ -14,7 +14,7 @@ public sealed record RemoteFailure(string Code, string Message) : Error(Code, Me
 /// <see cref="EnrichedError.Details"/>, so they reach the caller's response unchanged and the inner
 /// <see cref="RemoteFailure"/> keeps the remote code. A remote code that does not follow
 /// <see cref="ErrorCode.Pattern"/> becomes <c>general.remote.unknown-error</c> with the original code in
-/// <c>details.remoteCode</c>.
+/// <c>details.remoteCode</c>: the remote service broke the format, so the caller answers 502.
 /// </summary>
 public sealed record RemoteError : EnrichedError
 {

@@ -30,6 +30,13 @@ public sealed record TooManyRequests() : Error("general.request.rate-limited", "
 public sealed record ServiceUnavailable() : Error("general.server.unavailable", "The service is unavailable; try again later.");
 
 /// <summary>
+/// Any other server failure an endpoint answered without a body (another 5xx: 501, 502, 504…). Its status is the one the
+/// endpoint chose, carried in <c>details.status</c>; the classifier, which reads only the code, gives it 500.
+/// </summary>
+/// <param name="Status">The HTTP status the endpoint answered with.</param>
+public sealed record ServerFailed(int Status) : Error("general.server.failed", "The server failed to answer.");
+
+/// <summary>
 /// Any other refusal the endpoint did not explain (another 4xx: 406, 408, 413…). Its status is the one the request was
 /// refused with, carried in <c>details.status</c>; the classifier, which reads only the code, cannot know it.
 /// </summary>
@@ -58,8 +65,9 @@ internal static class KotoStatusCodeResponse
 
     /// <summary>
     /// The error a bodiless answer with <paramref name="status"/> gets. Each code is one the classifier
-    /// (<see cref="ErrorHttpStatus"/>) puts in this very status, except <see cref="RequestRefused"/> and a 5xx other than
-    /// 500 and 503, whose status the code cannot tell.
+    /// (<see cref="ErrorHttpStatus"/>) puts in this very status, except <see cref="RequestRefused"/> and
+    /// <see cref="ServerFailed"/>: the code cannot tell their status, so they carry it in <c>details.status</c> and the
+    /// classifier gives their class (400, 500).
     /// </summary>
     internal static Error ErrorFor(int status) => status switch
     {
@@ -70,7 +78,8 @@ internal static class KotoStatusCodeResponse
         StatusCodes.Status415UnsupportedMediaType => new MediaTypeNotSupported(),
         StatusCodes.Status429TooManyRequests => new TooManyRequests(),
         StatusCodes.Status503ServiceUnavailable => new ServiceUnavailable(),
-        >= StatusCodes.Status500InternalServerError => new ServerError(),
+        StatusCodes.Status500InternalServerError => new ServerError(),
+        > StatusCodes.Status500InternalServerError => new ServerFailed(status),
         _ => new RequestRefused(status),
     };
 }

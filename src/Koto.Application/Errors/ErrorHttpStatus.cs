@@ -5,10 +5,11 @@ namespace Koto.Application;
 /// (<c>KotoApiOptions.StatusCodeFor</c>, after the service's own exact codes and rules) and the domain map
 /// (<c>DomainMap</c> in Koto.Testing) prints it, so the map shows what the API answers.
 /// <list type="bullet">
-/// <item><description>the codes of the answers the library writes by itself, exactly:
-/// <c>general.method.not-allowed</c> 405, <c>general.media-type.unsupported</c> 415,
-/// <c>general.server.internal-error</c> 500, <c>general.server.unavailable</c> 503 — by the whole code, not its ending, so
-/// a domain's <c>game.phase.not-allowed</c> stays a refusal;</description></item>
+/// <item><description>the codes the library makes up by itself, exactly: <c>general.method.not-allowed</c> 405,
+/// <c>general.media-type.unsupported</c> 415, <c>general.server.internal-error</c> 500, <c>general.server.unavailable</c>
+/// 503; <c>general.server.failed</c> 500 (another 5xx, the status itself in <c>details.status</c>); the remote service's
+/// failures <c>general.response.empty</c> and <c>general.remote.unknown-error</c> 502 — by the whole code, not its
+/// ending, so a domain's <c>game.phase.not-allowed</c> stays a refusal;</description></item>
 /// <item><description><c>*.not-found</c> 404; <c>*.already-*</c>, <c>*.conflict</c> 409;</description></item>
 /// <item><description><c>*.unauthorized</c> 401; <c>*.forbidden</c> 403; <c>*.rate-limited</c> 429;</description></item>
 /// <item><description><c>*.upstream-unavailable</c> 503, <c>*.upstream-timeout</c> 504, <c>*.upstream-failed</c> 502;</description></item>
@@ -24,13 +25,17 @@ public static class ErrorHttpStatus
     /// <summary>422 Unprocessable Entity: the request was understood, and a rule refused it.</summary>
     public const int RuleViolation = 422;
 
-    // The answers Koto.Api.AspNetCore writes by itself whose status no class below gives.
+    // The codes the library makes up by itself whose status no class below gives: the answers Koto.Api.AspNetCore
+    // writes without an endpoint, and what Koto.Infrastructure.Http reads from a remote service that failed.
     private static readonly Dictionary<string, int> Exact = new(StringComparer.Ordinal)
     {
         ["general.method.not-allowed"] = 405,
         ["general.media-type.unsupported"] = 415,
         ["general.server.internal-error"] = 500,
+        ["general.server.failed"] = 500,
         ["general.server.unavailable"] = 503,
+        ["general.response.empty"] = 502,
+        ["general.remote.unknown-error"] = 502,
     };
 
     /// <summary>The status for an error with <paramref name="code"/>.</summary>
