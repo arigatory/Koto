@@ -16,6 +16,19 @@ namespace Koto.Infrastructure.Http.Tests;
 
 file sealed record WeatherDto(string City, double Temperature);
 
+file sealed record ImportReport(bool Success, IReadOnlyList<RowProblem> Errors, int Imported);
+
+file sealed record RowProblem(string Code, string Message);
+
+file sealed class ReportClient(HttpClient http) : ServiceHttpClient(http)
+{
+    public Task<Result<ImportReport>> ReadAsync(HttpResponseMessage response) =>
+        ReadResultAsync<ImportReport>(Task.FromResult(response), CancellationToken.None);
+
+    public Task<Result> ReadWithoutValueAsync(HttpResponseMessage response) =>
+        ReadResultAsync(Task.FromResult(response), CancellationToken.None);
+}
+
 file sealed class WeatherClient : ServiceHttpClient
 {
     public WeatherClient(HttpClient http) : base(http) { }
@@ -56,27 +69,21 @@ public sealed class ServiceHttpClientTests
         result.Value.City.Should().Be("London");
     }
 
-    [Fact]
-    public async Task Envelope_success_returns_result()
+    // review4-runtime 3: after ADR-041 a success is the result itself, never an envelope. A result that happens to have
+    // "success" and "errors" (an import report, a batch check) is the result, not a refusal and not an empty answer.
+    [Theory]
+    [InlineData("""{"success":true,"errors":[],"imported":5}""", 5)]
+    [InlineData("""{"success":false,"errors":[{"code":"row.invalid","message":"m"}],"imported":4}""", 4)]
+    public async Task A_success_is_the_result_even_when_it_looks_like_an_envelope(string body, int imported)
     {
-        var client = new WeatherClient(DummyClient());
-        var body = """{"success":true,"result":{"city":"Oslo","temperature":3.5},"errors":[],"correlationId":"c","timestamp":"2026-11-08T02:11:03+00:00"}""";
+        var client = new ReportClient(DummyClient());
 
-        var result = await client.ReadAsync(Json(HttpStatusCode.OK, body));
+        var withValue = await client.ReadAsync(Json(HttpStatusCode.OK, body));
+        var withoutValue = await client.ReadWithoutValueAsync(Json(HttpStatusCode.OK, body));
 
-        result.IsSuccess.Should().BeTrue();
-        result.Value.Should().Be(new WeatherDto("Oslo", 3.5));
-    }
-
-    [Fact]
-    public async Task Envelope_success_without_a_value_is_Ok()
-    {
-        var client = new WeatherClient(DummyClient());
-        var body = """{"success":true,"result":null,"errors":[],"correlationId":null,"timestamp":"2026-11-08T02:11:03+00:00"}""";
-
-        Result result = await client.ReadWithoutValueAsync(Json(HttpStatusCode.OK, body));
-
-        result.IsSuccess.Should().BeTrue();
+        withValue.IsSuccess.Should().BeTrue();
+        withValue.Value.Imported.Should().Be(imported);
+        withoutValue.IsSuccess.Should().BeTrue();
     }
 
     [Fact]
@@ -108,6 +115,16 @@ public sealed class ServiceHttpClientTests
         var result = await client.ReadWithoutValueAsync(new HttpResponseMessage(HttpStatusCode.NotFound));
 
         result.FirstError.Should().BeOfType<HttpErrors.ResourceNotFound>();
+    }
+
+    [Fact]
+    public async Task A_success_with_a_null_result_where_a_value_is_expected_is_a_failure_not_an_exception()
+    {
+        var client = new WeatherClient(DummyClient());
+
+        var result = await client.ReadAsync(Json(HttpStatusCode.OK, "null"));
+
+        result.FirstError.Should().BeOfType<HttpErrors.ResponseEmpty>();
     }
 
     [Fact]
@@ -159,18 +176,6 @@ public sealed class ServiceHttpClientTests
     }
 
     [Fact]
-    public async Task Envelope_with_null_result_for_a_non_unit_type_is_a_failure_not_an_exception()
-    {
-        var client = new WeatherClient(DummyClient());
-        var body = """{"success":true,"result":null,"errors":[],"correlationId":null,"timestamp":"2026-11-08T02:11:03+00:00"}""";
-
-        var result = await client.ReadAsync(Json(HttpStatusCode.OK, body));
-
-        result.IsFailure.Should().BeTrue();
-        result.FirstError.Should().BeOfType<HttpErrors.ResponseEmpty>();
-    }
-
-    [Fact]
     public async Task Remote_error_without_details_defaults_to_empty()
     {
         var client = new WeatherClient(DummyClient());
@@ -217,6 +222,7 @@ public sealed class ServiceHttpClientTests
     [InlineData(HttpStatusCode.Forbidden, "general.request.forbidden", "general.remote.upstream-failed")]
     [InlineData(HttpStatusCode.UnsupportedMediaType, "general.media-type.unsupported", "general.remote.upstream-failed")]
     [InlineData(HttpStatusCode.TooManyRequests, "general.request.rate-limited", "general.remote.rate-limited")]
+    [InlineData(HttpStatusCode.ServiceUnavailable, "general.server.unavailable", "general.remote.upstream-unavailable")]
     public async Task An_envelope_no_endpoint_wrote_maps_by_its_status(HttpStatusCode status, string remote, string code)
     {
         var client = new WeatherClient(DummyClient());

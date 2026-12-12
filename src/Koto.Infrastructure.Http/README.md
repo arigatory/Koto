@@ -12,7 +12,7 @@ dotnet add package Koto.Infrastructure.Http
 
 | Type | Purpose |
 |---|---|
-| `ServiceHttpClient` | Abstract base for typed HTTP clients; reads Koto envelopes and maps other HTTP errors and transport failures to `Result<T>` |
+| `ServiceHttpClient` | Abstract base for typed HTTP clients; reads the result of a success, the Koto envelope of a refusal, and maps other HTTP errors and transport failures to `Result<T>` |
 | `RemoteError` | An error returned by another Koto service (code, message, field, details) |
 | `HttpErrors` | Catalog for non-envelope responses and transport failures (`general.resource.not-found`, `general.remote.upstream-unavailable`, …) |
 | `IdempotencyKey` | `request.WithIdempotencyKey(key)`: the only way to let a POST/PUT/PATCH/DELETE be retried |
@@ -104,21 +104,23 @@ fresh `Guid` per attempt: then the repeat of the command is recognised by the re
 ### Reading responses
 
 `ReadResultAsync<T>` returns a domain `Result<T>`, `ReadResultAsync` a `Result` for calls that return
-no value. The calling handler returns them like any other domain result. An empty success body where a
-value is expected is `HttpErrors.ResponseEmpty`.
+no value. The calling handler returns them like any other domain result.
 
-- A Koto **envelope** body is unwrapped: `result` on success, each entry of `errors` as a
-  `RemoteError` (the remote `code`, `message`, `field` and `details`) on failure. Domain codes cross the
+- A **success** status carries the result itself: a Koto service never wraps a success in an envelope (ADR-041), so the
+  body is deserialized as `T` — a result with `success` and `errors` properties of its own (an import report, a batch
+  check) included. An empty body or `null` where a value is expected is `HttpErrors.ResponseEmpty`; `ReadResultAsync`
+  without a value reads any success as `Result.Ok`.
+- A **refusal** with a Koto envelope: each entry of `errors` becomes a
+  `RemoteError` (the remote `code`, `message`, `field` and `details`). Domain codes cross the
   service boundary intact, so `if (result.FirstError.Code == "wallet.account.insufficient-funds")`
   works without parsing JSON by hand. A malformed remote code becomes `general.remote.unknown-error`
-  with the original code in `details.remoteCode`. A Koto service answers a success with the bare result (ADR-041) or
-  204; the client reads both forms, so services on different previews understand each other.
+  with the original code in `details.remoteCode`.
 - An envelope whose only error is one of the codes Koto writes for an answer no endpoint gave
   (`general.request.unauthorized`, `general.request.forbidden`, `general.route.not-found`, `general.method.not-allowed`,
   `general.media-type.unsupported`, `general.request.rate-limited`, `general.request.refused`,
-  `general.server.internal-error`) is mapped by its status, like a body-less answer: a remote 401 means this service is
+  `general.server.internal-error`, `general.server.unavailable`) is mapped by its status, like a body-less answer: a remote 401 means this service is
   misconfigured, so it is our 502, not our 401.
-- Any other body: deserialized as `T` on a success status, otherwise mapped through `MapErrorResponse`.
+- Any other refusal is mapped by its status through `MapErrorResponse`.
 - No answer at all: a failed result, not an exception. Only the cancellation of the caller's own token is thrown.
 
 | Outcome | Error | Caller's API status |
@@ -159,6 +161,8 @@ services.AddAuthentication().AddServiceKey(configuration["ServiceAuth:Key"]!);
 - Timeouts: 3 s an attempt, 10 s a call. `ICorrelationIdAccessor` comes from `Koto.Application`; nothing to wire.
 - A remote 401/403/unknown route/405/415/429/500 now carries a Koto envelope; it is read by its status as before (502,
   404 `ResourceNotFound`, 429 `RateLimited`), not as the remote's refusal.
+- A success is never read as an envelope: a result with `success`/`errors` properties is the result. A service still on
+  preview.9 wraps its successes; update it together with its callers.
 
 Guide with before/after code: [From 0.5.0-preview.9 to preview.10](https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md#from-050-preview9-to-preview10).
 
