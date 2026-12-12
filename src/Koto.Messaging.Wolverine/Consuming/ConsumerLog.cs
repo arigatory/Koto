@@ -53,12 +53,14 @@ internal static partial class ConsumerLog
         Message = "{Consumer}: the command for {EventType} {EventId} has not answered yet ({Codes}), attempt {Attempt}; the event will be retried")]
     public static partial void NotAnsweredYet(ILogger logger, string eventType, Guid eventId, string consumer, string codes, int attempt);
 
+    // What follows a failed attempt is the retry policy's word (a service may have a rule of its own for an exception
+    // type, Discard included): 2014 and 2015 name the default and promise nothing.
     [LoggerMessage(EventId = 2014, Level = LogLevel.Error,
-        Message = "{Consumer} failed on {EventType} {EventId}, attempt {Attempt}; the event will be retried or moved to the dead letter queue")]
+        Message = "{Consumer} failed on {EventType} {EventId}, attempt {Attempt}; the retry policy decides what follows: by default the event is retried, then moved to the dead letter queue")]
     public static partial void Failed(ILogger logger, Exception exception, string eventType, Guid eventId, string consumer, int attempt);
 
     [LoggerMessage(EventId = 2015, Level = LogLevel.Debug,
-        Message = "{Consumer} failed on {EventType} {EventId}, attempt {Attempt}: the command's exception is in the log of LoggingBehavior; the event will be retried or moved to the dead letter queue")]
+        Message = "{Consumer} failed on {EventType} {EventId}, attempt {Attempt}: the command's exception is in the log of LoggingBehavior; the retry policy decides what follows: by default the event is retried, then moved to the dead letter queue")]
     public static partial void FailedInTheCommand(ILogger logger, string eventType, Guid eventId, string consumer, int attempt);
 
     [LoggerMessage(EventId = 2011, Level = LogLevel.Debug, Message = "Handling command {CommandType}")]
