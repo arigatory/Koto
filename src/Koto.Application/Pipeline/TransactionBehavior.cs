@@ -51,7 +51,8 @@ namespace Koto.Application;
 /// event <c>koto.conflict</c> to the request's span, counts in <c>koto.conflicts</c> (<c>retried</c> or
 /// <c>gave-up</c>) and is logged at <c>Debug</c> without a stack trace; the span gets <c>koto.attempts</c>. A command
 /// that gave up is logged once at <c>Warning</c> (event 1104), with what helps: <c>LockAsync</c> of the repository for
-/// aggregates other commands change at the same time.
+/// aggregates other commands change at the same time. For a unique violation it names the key, in the database's
+/// words (the first line of its message: the constraint, not the values of the row).
 /// </para>
 /// </summary>
 /// <typeparam name="TRequest">The command or query type.</typeparam>
@@ -134,7 +135,7 @@ public sealed class TransactionBehavior<TRequest, TResponse> : IPipelineBehavior
     private async Task<TResponse> RunOnceAsync(Func<Task<TResponse>> next, CancellationToken ct)
     {
         await _uow.BeginTransactionAsync(ct).ConfigureAwait(false);
-        var attempt = RunningCommand.BeginAttempt(typeof(TRequest));
+        var flow = RunningCommand.BeginAttempt(typeof(TRequest));
         var startedAt = Stopwatch.GetTimestamp();
         var outcome = TransactionTelemetry.RolledBack;
         Exception? failure = null;
@@ -148,8 +149,9 @@ public sealed class TransactionBehavior<TRequest, TResponse> : IPipelineBehavior
                 return response;
             }
 
-            attempt.CommitAllowed = true;
+            RunningCommand.AllowTheCommit(flow);
             await _uow.CommitAsync(ct).ConfigureAwait(false);
+            RunningCommand.Committed(flow);
             outcome = TransactionTelemetry.Committed;
             return response;
         }
@@ -164,7 +166,8 @@ public sealed class TransactionBehavior<TRequest, TResponse> : IPipelineBehavior
             var held = Stopwatch.GetElapsedTime(startedAt);
             TransactionTelemetry.Held(typeof(TRequest), held, outcome);
             if (_slowTransaction >= TimeSpan.Zero && held > _slowTransaction)
-                ReportSlow(held, failure, attempt.OutgoingCalls);
+                ReportSlow(held, failure, flow.OutgoingCalls);
+            RunningCommand.EndAttempt(flow);
         }
     }
 
@@ -191,6 +194,9 @@ public sealed class TransactionBehavior<TRequest, TResponse> : IPipelineBehavior
     private void ReportGaveUp(Conflict conflict, int attempts, Exception exception)
     {
         var race = LostRowRace(exception) ?? "changed by another command";
+        // Which key: with a second unique index (an email, a number) the 409 alone does not say.
+        if (conflict == Conflict.Duplicate && WhatTheDatabaseSaid(exception) is { } said)
+            race = $"{race}: {said}";
         var advice = conflict switch
         {
             Conflict.Duplicate => "it answers general.aggregate.already-exists",
@@ -226,6 +232,26 @@ public sealed class TransactionBehavior<TRequest, TResponse> : IPipelineBehavior
                     case "23505":
                         return "the same key written by another command";
                 }
+            }
+        }
+
+        return null;
+    }
+
+    // The first line of the message of a unique violation: for PostgreSQL the name of the constraint
+    // (23505: duplicate key value violates unique constraint "IX_Users_Email"). The values of the row are in the
+    // DETAIL, on a later line, and stay out of the log.
+    private static string? WhatTheDatabaseSaid(Exception exception)
+    {
+        for (Exception? current = exception; current is not null; current = current.InnerException)
+        {
+            if (IsA(current, "System.Data.Common.DbException")
+                && current.GetType().GetProperty("SqlState")?.GetValue(current) as string == "23505")
+            {
+                var message = current.Message.AsSpan().Trim();
+                var end = message.IndexOfAny('\r', '\n');
+                var line = (end < 0 ? message : message[..end]).TrimEnd();
+                return line.IsEmpty ? null : line.ToString();
             }
         }
 
