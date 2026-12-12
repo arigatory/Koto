@@ -147,7 +147,8 @@ public sealed class TransactionDurationTests
 
         await SendAsync(new WaitAndLose(60, failure), warnings, slowTransaction: TimeSpan.FromMilliseconds(10));
 
-        var warning = warnings.Entries.Should().ContainSingle().Subject;
+        // The command gave up as well (1104); the slow attempt is one warning, 1103.
+        var warning = warnings.Entries.Where(e => e.Id.Id != 1104).Should().ContainSingle().Subject;
         warning.Id.Id.Should().Be(1103);
         warning.Message.Should().Contain(nameof(WaitAndLose)).And.Contain("waited for a row lock").And.Contain(named)
             .And.NotContain("another system");

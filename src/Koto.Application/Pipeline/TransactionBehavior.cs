@@ -26,7 +26,8 @@ namespace Koto.Application;
 /// Recognised anywhere in the exception chain:
 /// <list type="bullet">
 ///   <item><c>System.Data.DBConcurrencyException</c> (optimistic concurrency: EF Core and Marten units of work throw it),
-///   or a <c>DbException</c> with SQLSTATE <c>40001</c> (serialization failure) or <c>40P01</c> (deadlock):
+///   or a <c>DbException</c> with SQLSTATE <c>40001</c> (serialization failure), <c>40P01</c> (deadlock) or
+///   <c>55P03</c> (lock timeout: a lock taken by <c>LockAsync</c> waits at most two seconds):
 ///   when the attempts run out, the result is <see cref="AggregateConflict"/> (<c>general.aggregate.conflict</c>, 409);</item>
 ///   <item>a <c>DbException</c> with SQLSTATE <c>23505</c> (unique violation): repeated as well, because on the
 ///   next attempt the handler usually sees the row that won and answers in domain terms; when the attempts run out,
@@ -48,7 +49,9 @@ namespace Koto.Application;
 /// <para>
 /// A repeat is visible but not loud: the request stays one request in <c>koto.requests</c>; each lost race adds an
 /// event <c>koto.conflict</c> to the request's span, counts in <c>koto.conflicts</c> (<c>retried</c> or
-/// <c>gave-up</c>) and is logged at <c>Debug</c> without a stack trace; the span gets <c>koto.attempts</c>.
+/// <c>gave-up</c>) and is logged at <c>Debug</c> without a stack trace; the span gets <c>koto.attempts</c>. A command
+/// that gave up is logged once at <c>Warning</c> (event 1104), with what helps: <c>LockAsync</c> of the repository for
+/// aggregates other commands change at the same time.
 /// </para>
 /// </summary>
 /// <typeparam name="TRequest">The command or query type.</typeparam>
@@ -111,6 +114,7 @@ public sealed class TransactionBehavior<TRequest, TResponse> : IPipelineBehavior
                 if (givingUp)
                 {
                     RetryTelemetry.Attempts(span, attempt);
+                    ReportGaveUp(conflict, attempt, ex);
                     return Failure(conflict, attempt, ex);
                 }
 
@@ -169,6 +173,27 @@ public sealed class TransactionBehavior<TRequest, TResponse> : IPipelineBehavior
             TransactionBehaviorLog.Slow(_logger, Name, elapsed, threshold);
     }
 
+    // The command answers 409: say what it lost and what helps. Two aggregates that other commands change at the same
+    // time stop conflicting when the command locks them before it reads them; a lock that timed out means the rows were
+    // locked, and the one who held them was slow.
+    private void ReportGaveUp(Conflict conflict, int attempts, Exception exception)
+    {
+        var race = LostRowRace(exception) ?? "changed by another command";
+        var advice = conflict switch
+        {
+            Conflict.Duplicate => "it answers general.aggregate.already-exists",
+            _ when race == LockTimeout =>
+                "it answers general.aggregate.conflict. It waited for rows other commands had locked, and they held them " +
+                "too long: look for a slow command over the same aggregates",
+            _ => "it answers general.aggregate.conflict. If it changes aggregates that other commands change at the same " +
+                 "time, lock them before reading them: await repository.LockAsync([first, second], ct) at the start of the " +
+                 "handler takes their rows in the order of their ids, so the commands wait in turn instead of conflicting",
+        };
+        TransactionBehaviorLog.GaveUp(_logger, Name, attempts, race, advice);
+    }
+
+    private const string LockTimeout = "lock timeout";
+
     // What the database said when the attempt lost a race for a row; null for any other failure.
     private static string? LostRowRace(Exception exception)
     {
@@ -185,7 +210,7 @@ public sealed class TransactionBehavior<TRequest, TResponse> : IPipelineBehavior
                     case "40001":
                         return "serialization failure";
                     case "55P03":
-                        return "lock timeout";
+                        return LockTimeout;
                     case "23505":
                         return "the same key written by another command";
                 }
@@ -231,7 +256,7 @@ public sealed class TransactionBehavior<TRequest, TResponse> : IPipelineBehavior
             {
                 switch (current.GetType().GetProperty("SqlState")?.GetValue(current) as string)
                 {
-                    case "40001" or "40P01":
+                    case "40001" or "40P01" or "55P03":
                         return Conflict.Concurrency;
                     case "23505":
                         return Conflict.Duplicate;
@@ -314,6 +339,11 @@ internal static partial class TransactionBehaviorLog
                   "it waited for a row lock. Commands that change the same aggregates at the same time wait for each other's " +
                   "rows; a deadlock costs the database's deadlock_timeout")]
     public static partial void WaitedForARow(ILogger logger, string request, long elapsedMs, long thresholdMs, string race);
+
+    // The attempts ran out: the command answers 409. Once per request, without a stack trace.
+    [LoggerMessage(EventId = 1104, Level = LogLevel.Warning,
+        Message = "{Request} lost the race {Attempts} times ({Race}) and gave up: {Advice}")]
+    public static partial void GaveUp(ILogger logger, string request, int attempts, string race, string advice);
 }
 
 /// <summary>Settings of <see cref="TransactionBehavior{TRequest,TResponse}"/>; registered by <c>AddTransactionBehavior(maxAttempts)</c>.</summary>
@@ -322,10 +352,12 @@ public sealed class TransactionBehaviorOptions
     internal static readonly TransactionBehaviorOptions Default = new();
 
     /// <summary>
-    /// How many times a command runs when it keeps losing write conflicts, the first run included. Default: 3.
-    /// <c>1</c> turns repeating off: the first conflict is answered with the error.
+    /// How many times a command runs when it keeps losing write conflicts, the first run included. Default: 5 — enough
+    /// for a command over one aggregate under load; a command over aggregates other commands change at the same time
+    /// locks them (<c>LockAsync</c>) instead of repeating more, since every repeat adds load to a database that is
+    /// already busy. <c>1</c> turns repeating off: the first conflict is answered with the error.
     /// </summary>
-    public int MaxAttempts { get; init; } = 3;
+    public int MaxAttempts { get; init; } = 5;
 
     /// <summary>
     /// A transaction held longer than this is logged at <c>Warning</c> (<c>koto.transaction.duration</c> records every
