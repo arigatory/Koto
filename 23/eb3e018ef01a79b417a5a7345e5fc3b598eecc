@@ -1,0 +1,25 @@
+src/Koto.Messaging.Wolverine/Consuming/ConsumerLog.cs
+  s_21ef8194a1d2a9::t_036f12d8c966de 56-57,59,63
+src/Koto.Messaging.Wolverine/Consuming/IntegrationEventConsumerBase.cs
+  s_21ef8194a1d2a9::t_036f12d8c966de 61-62,200
+tests/Koto.Messaging.Wolverine.Tests/IntegrationEventConsumerBaseTests.cs
+  s_21ef8194a1d2a9::t_81b23efb418042 357-380
+docs/review-fixes/r5-consumer.md
+  s_21ef8194a1d2a9::t_9a806275061980 475-485
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "23eb3e018ef01a79b417a5a7345e5fc3b598eecc",
+  "prompts": {},
+  "sessions": {
+    "s_21ef8194a1d2a9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2f7ca1cf-8eae-44ce-a82d-3f7431aae936",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
