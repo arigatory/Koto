@@ -1,0 +1,24 @@
+tests/Koto.Infrastructure.EFCore.Tests/Consistency/LostRaceLoggingTests.cs
+  s_57d749cbe9265c::t_8ef4595aff7b58 13,85-124
+  s_57d749cbe9265c::t_aaacd3aea9d26e 125
+src/Koto.Infrastructure.EFCore/LostRaceLogging.cs
+  s_57d749cbe9265c::t_1f38f84681a454 19-20,42-44,52
+docs/review-fixes/r5-transfer.md
+  s_57d749cbe9265c::t_73eb4a401e1628 123-141
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f4760fc61ff320f4d2b370f22101d6a8b31c29ef",
+  "prompts": {},
+  "sessions": {
+    "s_57d749cbe9265c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7fee11fa-3d6b-4738-a3ab-8d6b658a5d59",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
