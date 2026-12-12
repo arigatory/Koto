@@ -27,7 +27,9 @@
 | Koto.Messaging.Wolverine.Postgres.Tests | 75 / 75 |
 | Koto.Messaging.Wolverine.Tests (Kafka) | 51 / 51 |
 
-В выводе: `Postgres container: attempt 1 failed (Simulated failure of attempt 1 …), next one in 2 s.`
+В выводе обычного `dotnet test`:
+`[xUnit.net …] Koto.…Tests: Postgres container: attempt 1 failed (Simulated failure of attempt 1 …), next one in 2 s.`
+(диагностическое сообщение xUnit; включено в `tests/Shared/xunit.runner.json`).
 
 Настоящий сбой Ryuk переменной не изобразить, поэтому отдельная проба: в первой попытке образ Ryuk
 (`TestcontainersSettings.ResourceReaperImage`) указывал в никуда, во второй настоящий.
@@ -187,3 +189,19 @@ assembly that starts no host.
 - Исходники FastEndpoints 5.35 не читал (установка декомпилятора не разрешена): причина установлена временными тестами
   через публичный API, стеками и документацией.
 - Датчика на `Factory.Create` без живого хоста нет: новый такой тест надо писать по образцу `MappedEndpointTests`.
+
+## Ревью
+`round5/reviews/tests.md`: принято, четыре мелочи и подозрения.
+
+| Замечание | Ответ |
+|---|---|
+| М-1: повтор не виден в обычном выводе | исправлено: пишется диагностическим сообщением xUnit (`ContainerStart.Log`), `diagnosticMessages` включён. Первая версия отчёта утверждала, что строка видна, а она была только на `verbosity=detailed` |
+| М-2: зависший старт молчит о пределе | исправлено: если истёк предел, в строке повтора и в итоговом сообщении `not started within 3 min, the limit of an attempt`. Проверено временным пределом 50 мс (Scheduling: четыре строки, `Failed: 1, Skipped: 1`) |
+| М-3: копии в пяти `.csproj` | `tests/Shared/DockerTests.props`; без импорта проект не компилируется. `scripts/affected-tests.py` теперь идёт по `Import`: иначе правка этих файлов не задевала бы ни один проект в быстром цикле |
+| М-4: «after 1 attempts», `tests/<project>` | исправлено, подставляется имя сборки |
+| Подозрение 1: статик `_reported` | поле на прогон у исполнителя (`StrongBox<bool>`) |
+| Подозрение 2: подключение к Docker выбирается раз на процесс | не менял: повтор лечит Ryuk и сам контейнер, «Docker ответил секундой позже» — нет. Это устройство Testcontainers, прогон в таком случае красный с понятной причиной |
+| Подозрение 3: нестабильный быстрый тест на базе | не воспроизводил, лога нет |
+
+После правок: без Docker — 1 падение и пропуски (13/1/53, 0/1/50, 15/1/1, 4/1/70, 44/1/6 прошло/упало/пропущено), с
+одной неудачной попыткой — все пять сборок зелёные; `dotnet build Koto.slnx --no-incremental` без предупреждений.
