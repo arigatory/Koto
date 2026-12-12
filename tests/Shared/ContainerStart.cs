@@ -22,6 +22,9 @@ internal static class ContainerStart
 
     public static ContainerStartException? Failure { get; private set; }
 
+    /// <summary>Where a failed attempt is told: <see cref="DockerTestFramework"/> sends it to the output of the run.</summary>
+    public static Action<string> Log { get; set; } = Console.Error.WriteLine;
+
     /// <param name="what">The name for the messages: "Postgres", "Kafka".</param>
     /// <param name="build">Builds a new container: a container whose start failed is not started again.</param>
     public static async Task<T> RunAsync<T>(string what, Func<T> build)
@@ -33,31 +36,37 @@ internal static class ContainerStart
                 throw known;
 
             T? container = default;
+            using var timeout = new CancellationTokenSource(AttemptTimeout);
             try
             {
                 SimulatedFailure(attempt);
                 container = build();
-                using var timeout = new CancellationTokenSource(AttemptTimeout);
                 await container.StartAsync(timeout.Token);
                 return container;
             }
             catch (Exception error)
             {
+                // Testcontainers reports a cancelled start in more than one way; the token says whether it was the limit.
+                var reason = error.GetBaseException().Message;
+                if (timeout.IsCancellationRequested)
+                    reason = $"not started within {AttemptTimeout.TotalMinutes:0} min, the limit of an attempt: {reason}";
+
                 await RemoveAsync(container);
                 if (attempt > Pauses.Length)
                 {
                     throw Failure = new ContainerStartException(
-                        $"The {what} container of the tests did not start after {attempt} attempts.\n" +
+                        $"The {what} container of the tests did not start after {attempt} attempt{(attempt == 1 ? "" : "s")}.\n" +
                         "Check: is Docker running (`docker info`)? Is the machine overloaded (Ryuk and the container miss " +
                         "their timeouts then)?\n" +
-                        "Then run again: scripts/test-all.sh, or dotnet test tests/<project>. Tests without Docker: " +
+                        $"Then run again: scripts/test-all.sh, or dotnet test tests/{typeof(ContainerStart).Assembly.GetName().Name}. " +
+                        "Tests without Docker: " +
                         "scripts/test-fast.sh --all.\n" +
-                        $"Last error: {error.GetBaseException().Message}",
+                        $"Last error: {reason}",
                         error);
                 }
 
-                Console.Error.WriteLine(
-                    $"{what} container: attempt {attempt} failed ({error.GetBaseException().Message}), " +
+                Log(
+                    $"{what} container: attempt {attempt} failed ({reason}), " +
                     $"next one in {Pauses[attempt - 1].TotalSeconds:0} s.");
                 await Task.Delay(Pauses[attempt - 1]);
             }
@@ -84,7 +93,7 @@ internal static class ContainerStart
         catch (Exception error)
         {
             // The reason to report is why it did not start, not why the leftover did not go.
-            Console.Error.WriteLine($"A container that did not start was not removed: {error.Message}");
+            Log($"A container that did not start was not removed: {error.Message}");
         }
     }
 }
