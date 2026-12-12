@@ -1,0 +1,30 @@
+src/Koto.Api.FastEndpoints/README.md
+  s_cc1f8b6bb44f82::t_a3f98f1745913d 14-15,48-49,140-214,295-298
+src/Koto.Api.AspNetCore/README.md
+  s_cc1f8b6bb44f82::t_319a8aa8f3e626 67-95,203-204
+src/Koto.Domain/README.md
+  s_cc1f8b6bb44f82::t_4512d5f6969faa 26
+  s_cc1f8b6bb44f82::t_eb4131c877844b 182-197,213-214,228-229
+src/Koto.Testing/README.md
+  s_cc1f8b6bb44f82::t_499958ab769dbb 154-157
+src/Koto.Application/README.md
+  s_cc1f8b6bb44f82::t_17541053bd6269 222-223,267-268
+docs/review-fixes/r4-endpoint-form.md
+  s_cc1f8b6bb44f82::t_9f8c1bc9e8a847 1-199
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a39536fe3d1d94f99fa70d68adf28ea1b76e55d1",
+  "prompts": {},
+  "sessions": {
+    "s_cc1f8b6bb44f82": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "be50ac69-835a-4291-b262-02cfc05ab2ed",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
