@@ -1,0 +1,50 @@
+tests/Koto.Messaging.Wolverine.Postgres.Tests/OneRoad/StorageInWolverineHandlersTests.cs
+  s_9d938f29a11459::t_fa93abbf5be868 221-223,225,227-228,231,233-234,240,243,245-246,250,252-253,256,258-259,263,265-266,269,271-274,276,278-279,308,319-322,324,326,352,354,356-357
+  s_9d938f29a11459::t_d1be11c940c4c8 224,226,229-230,232,235-239,241-242,244,247-249,251,254-255,257,260-262,264,267-268,270,275,277,309,323,353,355
+tests/Fixtures/Vaults/Vaults.cs
+  s_9d938f29a11459::t_8196ca02eff7f4 246-255,259-262
+  s_9d938f29a11459::t_5f0e5a3a038753 256-258
+tests/Koto.Messaging.Wolverine.Tests/WolverineHandlerFlowTests.cs
+  s_9d938f29a11459::t_8196ca02eff7f4 44-50,54-57,532,534-536,538-541,550-551,553,555,559-595
+  s_9d938f29a11459::t_5f0e5a3a038753 51-53
+src/Koto.Application/Pipeline/WolverineHandlerFlow.cs
+  s_9d938f29a11459::t_ac22db0d26c1c5 12-13,24-26,29,36,40-46,48-49,51,53-54,83-87,89-96,99,105,108
+tests/Koto.EventSourcing.Marten.Tests/WolverineHandlerWritesTests.cs
+  s_9d938f29a11459::t_8196ca02eff7f4 39,187-194
+  s_9d938f29a11459::t_254cfb592fdf8e 195-198
+tests/Koto.Infrastructure.EFCore.Tests/OneRoad/WolverineHandlerWritesTests.cs
+  s_9d938f29a11459::t_8196ca02eff7f4 40,194-201
+  s_9d938f29a11459::t_f80638e35b9c93 202-205
+src/Koto.Messaging.Wolverine/Middleware/WolverineHandlerFlowFrame.cs
+  s_9d938f29a11459::t_ac22db0d26c1c5 31-32,35,39,44,49
+src/Koto.Messaging.Wolverine/Consuming/StorageInWolverineHandlersCheck.cs
+  s_9d938f29a11459::t_f76fa8887aa3eb 26-29,95,117,125-134
+Koto.slnx
+  s_9d938f29a11459::t_f76fa8887aa3eb 49-50
+src/Koto.Testing/Fakes/InMemoryUnitOfWork.cs
+  s_9d938f29a11459::t_f76fa8887aa3eb 220-221
+tests/Koto.Testing.Tests/InMemoryWolverineHandlerTests.cs
+  s_9d938f29a11459::t_41b724ca6423e5 1-115
+docs/review-fixes/r5-write-sensor.md
+  s_9d938f29a11459::t_bb1fe0f0d384dc 12-14,17,61,71,78-82,131,134,138-144,158,163-165,169-171,175,177-179,181,189,268-281,300,302,304,351-352,366-371,377-382,389-391
+  s_9d938f29a11459::t_534c446d4e99b1 404-424
+tests/Fixtures/Ledger/Ledger.cs
+  s_9d938f29a11459::t_8196ca02eff7f4 242-251,255-258
+  s_9d938f29a11459::t_5f0e5a3a038753 252-254
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "937f3d071b678026c9a482bb13d90df1594d0e7f",
+  "prompts": {},
+  "sessions": {
+    "s_9d938f29a11459": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "50c9ea20-ea15-45a1-9e70-f590e257eb0c",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
