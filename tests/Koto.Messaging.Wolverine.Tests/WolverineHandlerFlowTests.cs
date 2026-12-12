@@ -41,6 +41,20 @@ public static class SavesSynchronously
     public static void Handle(SaveNow message) => Storage.Save(message.Label);
 }
 
+public sealed record SaveAfterLeaving(string Label);
+
+/// <summary>Tries to switch the sensor off: leaves the only run it can get, one it entered itself.</summary>
+public static class LeavesThenSaves
+{
+    public static void Handle(SaveAfterLeaving message)
+    {
+        var own = WolverineHandlerFlow.Enter(typeof(SaveAfterLeaving));
+        WolverineHandlerFlow.Leave(own);
+        WolverineHandlerFlow.Leave(own); // once more: it is not the run of this flow any more
+        Storage.Save(message.Label);
+    }
+}
+
 public sealed record SaveLater(string Label);
 
 public static class SavesAfterAnAwait
@@ -515,18 +529,16 @@ public class WolverineHandlerFlowTests
     [Fact]
     public void Leaving_restores_the_flow_as_it_was()
     {
-        var storage = typeof(Storage);
+        var save = () => WolverineHandlerFlow.EnsureACommandWrites(typeof(Storage));
 
-        WolverineHandlerFlow.Enter(typeof(SaveNow));
-        var inside = () => WolverineHandlerFlow.EnsureACommandWrites(storage);
-        inside.Should().Throw<InvalidOperationException>().WithMessage("*Storage was saved while Wolverine handled SaveNow*");
-        WolverineHandlerFlow.Leave();
+        var run = WolverineHandlerFlow.Enter(typeof(SaveNow));
+        save.Should().Throw<InvalidOperationException>().WithMessage("*Storage was saved while Wolverine handled SaveNow*");
+        WolverineHandlerFlow.Leave(run);
 
-        var outside = () => WolverineHandlerFlow.EnsureACommandWrites(storage);
-        outside.Should().NotThrow();
-        // A second Leave (a handler that never entered) changes nothing.
-        WolverineHandlerFlow.Leave();
-        outside.Should().NotThrow();
+        save.Should().NotThrow();
+        // Leaving a run that is over changes nothing.
+        WolverineHandlerFlow.Leave(run);
+        save.Should().NotThrow();
     }
 
     // Without an async method in between (nothing here awaits), only Leave puts the outer handler back.
@@ -535,13 +547,50 @@ public class WolverineHandlerFlowTests
     {
         var save = () => WolverineHandlerFlow.EnsureACommandWrites(typeof(Storage));
 
-        WolverineHandlerFlow.Enter(typeof(SaveAround));
-        WolverineHandlerFlow.Enter(typeof(SaveInside));
+        var outer = WolverineHandlerFlow.Enter(typeof(SaveAround));
+        var inner = WolverineHandlerFlow.Enter(typeof(SaveInside));
         save.Should().Throw<InvalidOperationException>().WithMessage("*while Wolverine handled SaveInside*");
-        WolverineHandlerFlow.Leave();
+        WolverineHandlerFlow.Leave(inner);
         save.Should().Throw<InvalidOperationException>().WithMessage("*while Wolverine handled SaveAround*");
-        WolverineHandlerFlow.Leave();
+        WolverineHandlerFlow.Leave(outer);
 
         save.Should().NotThrow();
+    }
+
+    // Review of round 5, В1: the mark is not a switch. Leave ends the run it is given and nothing else; the run of the
+    // handler is a local of its generated code. A run the code entered itself, a run of another flow, a run that is
+    // over: none of them takes the handler out of its flow.
+    [Fact]
+    public void Leaving_a_run_that_is_not_the_handlers_does_not_take_the_handler_out_of_its_flow()
+    {
+        var save = () => WolverineHandlerFlow.EnsureACommandWrites(typeof(Storage));
+        WolverineHandlerFlow.Run elsewhere = null!;
+        var thread = new Thread(() => elsewhere = WolverineHandlerFlow.Enter(typeof(SaveInside)));
+        thread.Start();
+        thread.Join();
+        var over = WolverineHandlerFlow.Enter(typeof(SaveLater));
+        WolverineHandlerFlow.Leave(over);
+
+        var handlers = WolverineHandlerFlow.Enter(typeof(SaveNow));
+        WolverineHandlerFlow.Leave(WolverineHandlerFlow.Enter(typeof(SaveInside)));
+        WolverineHandlerFlow.Leave(elsewhere);
+        WolverineHandlerFlow.Leave(over);
+
+        save.Should().Throw<InvalidOperationException>().WithMessage("*while Wolverine handled SaveNow*");
+        WolverineHandlerFlow.Leave(handlers);
+        save.Should().NotThrow();
+    }
+
+    // The same from inside a handler: the only run its code can end is one it entered itself.
+    [Fact]
+    public async Task A_handler_cannot_leave_its_own_flow()
+    {
+        using var host = await StartAsync(null, typeof(LeavesThenSaves));
+        var label = Label();
+
+        await InvokeAsync(host, new SaveAfterLeaving(label));
+
+        Storage.Of(label).Should().Contain($"{Refused} SaveAfterLeaving");
+        await host.StopAsync();
     }
 }

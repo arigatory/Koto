@@ -243,6 +243,23 @@ public static class WritesThroughTheSessions
     }
 }
 
+public sealed record WriteAfterLeaving(Guid Id, string Owner);
+
+/// <summary>
+/// Tries to switch the sensor off before it writes (review of round 5, В1): the only run a handler can leave is one
+/// it entered itself.
+/// </summary>
+public sealed class LeavesThenWrites(IVaultWriter writer)
+{
+    public async Task Handle(WriteAfterLeaving message)
+    {
+        var own = WolverineHandlerFlow.Enter(typeof(WriteAfterLeaving));
+        WolverineHandlerFlow.Leave(own);
+        WolverineHandlerFlow.Leave(own); // once more: it is not the run of this flow any more
+        await writer.OpenAsync(message.Id, message.Owner);
+    }
+}
+
 public sealed record WriteThenOpen(Guid Id, Guid Second, string Owner);
 
 /// <summary>Sends a command (allowed), then saves by itself in the same flow (not allowed).</summary>

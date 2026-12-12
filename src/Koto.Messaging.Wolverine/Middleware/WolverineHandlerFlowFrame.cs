@@ -28,23 +28,25 @@ internal sealed class WolverineHandlerFlowPolicy : IHandlerPolicy
 
 /// <summary>
 /// <code>
-/// WolverineHandlerFlow.Enter(typeof(TMessage));
-/// try { … the rest of the handler's code … } finally { WolverineHandlerFlow.Leave(); }
+/// var kotoWolverineHandlerRun = WolverineHandlerFlow.Enter(typeof(TMessage));
+/// try { … the rest of the handler's code … } finally { WolverineHandlerFlow.Leave(kotoWolverineHandlerRun); }
 /// </code>
 /// Synchronous: the mark is written in the handler's own method, so what it awaits sees it, and what called it does not.
+/// The run stays in a local of the generated method: the handler's own code cannot reach it to end it.
 /// </summary>
 internal sealed class WolverineHandlerFlowFrame(Type message) : SyncFrame
 {
+    private const string Run = "kotoWolverineHandlerRun";
     private static readonly string Flow = typeof(WolverineHandlerFlow).FullNameInCode();
 
     public override void GenerateCode(GeneratedMethod method, ISourceWriter writer)
     {
-        writer.Write($"{Flow}.{nameof(WolverineHandlerFlow.Enter)}(typeof({message.FullNameInCode()}));");
+        writer.Write($"var {Run} = {Flow}.{nameof(WolverineHandlerFlow.Enter)}(typeof({message.FullNameInCode()}));");
         writer.Write("BLOCK:try");
         Next?.GenerateCode(method, writer);
         writer.FinishBlock();
         writer.Write("BLOCK:finally");
-        writer.Write($"{Flow}.{nameof(WolverineHandlerFlow.Leave)}();");
+        writer.Write($"{Flow}.{nameof(WolverineHandlerFlow.Leave)}({Run});");
         writer.FinishBlock();
     }
 }

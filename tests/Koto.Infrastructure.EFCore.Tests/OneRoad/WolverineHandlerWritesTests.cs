@@ -37,6 +37,7 @@ public sealed class WolverineHandlerWritesTests : IAsyncLifetime
             opts.Discovery.IncludeType(typeof(WritesThroughAKeyedService));
             opts.Discovery.IncludeType(typeof(WritesThroughEnumerable));
             opts.Discovery.IncludeType(typeof(WritesAfterItsCommand));
+            opts.Discovery.IncludeType(typeof(LeavesThenWrites));
             opts.Discovery.IncludeType(typeof(RetriesThenOpens));
             // One queue for a message that writes and one that sends a command: what the first leaves in the flow of
             // the queue, the second would meet.
@@ -186,6 +187,18 @@ public sealed class WolverineHandlerWritesTests : IAsyncLifetime
         var account = Guid.NewGuid();
 
         await TheSensorStopsAsync(new WriteThroughEnumerable(account, "enumerable"));
+
+        (await ExistsAsync(account)).Should().BeFalse();
+    }
+
+    // Review of round 5, В1: WolverineHandlerFlow is public (Wolverine's generated code calls it), and it is not a
+    // switch. Leave ends the run it is given; the handler's own run is a local of the generated code.
+    [Fact]
+    public async Task A_handler_that_leaves_a_run_of_its_own_before_it_saves_writes_nothing()
+    {
+        var account = Guid.NewGuid();
+
+        await TheSensorStopsAsync(new WriteAfterLeaving(account, "left"));
 
         (await ExistsAsync(account)).Should().BeFalse();
     }

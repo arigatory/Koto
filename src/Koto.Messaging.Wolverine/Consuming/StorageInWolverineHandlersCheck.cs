@@ -23,8 +23,10 @@ namespace Koto.Messaging.Wolverine.Consuming;
 /// <c>Consume(s)</c> and the middleware methods <c>Before</c>, <c>Load</c>, <c>Validate</c>, <c>After</c>,
 /// <c>Finally</c>…, with injected parameters; so do the middleware classes the service adds to every handler. A policy of
 /// Wolverine, run while it builds its handlers, before any listener starts. The dependencies are followed through the
-/// registrations by type, keyed ones included (<c>[FromKeyedServices]</c>), and through <c>IEnumerable&lt;T&gt;</c>,
-/// <c>Lazy&lt;T&gt;</c> and <c>Func&lt;T&gt;</c> to <c>T</c>.
+/// registrations by type, keyed ones included (<c>[FromKeyedServices]</c>, also the key a service passes on to its
+/// own dependency), and through <c>IEnumerable&lt;T&gt;</c>, <c>Lazy&lt;T&gt;</c> and <c>Func&lt;T&gt;</c> to <c>T</c>.
+/// Only the handlers Wolverine builds code for are read: a hand-written <c>MessageHandler</c> the service adds itself
+/// (<c>AddMessageHandler</c>) is neither checked nor marked.
 /// <para>
 /// An early hint, not the guard: a service the container builds with a factory (<c>AddScoped&lt;IWriter&gt;(sp => …)</c>)
 /// shows nothing of what it takes, and the check does not see it. The guard is at the write:
@@ -90,7 +92,7 @@ internal sealed class StorageInWolverineHandlersCheck(IServiceCollection registr
         var seen = new HashSet<(Type, object?)>();
         foreach (var dependency in dependencies)
         {
-            if (Find(dependency.ParameterType, KeyOf(dependency), seen, depth: 0) is { } path)
+            if (Find(dependency.ParameterType, KeyOf(dependency, inherited: null), seen, depth: 0) is { } path)
                 return path;
         }
 
@@ -112,7 +114,7 @@ internal sealed class StorageInWolverineHandlersCheck(IServiceCollection registr
         {
             foreach (var parameter in implementation.GetConstructors().SelectMany(c => c.GetParameters()))
             {
-                if (Find(parameter.ParameterType, KeyOf(parameter), seen, depth + 1) is { } deeper)
+                if (Find(parameter.ParameterType, KeyOf(parameter, inherited: key), seen, depth + 1) is { } deeper)
                     return $"{Name(type)} → {deeper}";
             }
         }
@@ -120,7 +122,16 @@ internal sealed class StorageInWolverineHandlersCheck(IServiceCollection registr
         return null;
     }
 
-    private static object? KeyOf(ParameterInfo parameter) => parameter.GetCustomAttribute<FromKeyedServicesAttribute>()?.Key;
+    // The key the container resolves the parameter under: the one the attribute names; with [FromKeyedServices] alone,
+    // the key of the service the parameter belongs to (a handler has none); null without the attribute and with
+    // [FromKeyedServices(null)], which asks for the registration without a key.
+    private static object? KeyOf(ParameterInfo parameter, object? inherited) =>
+        parameter.GetCustomAttribute<FromKeyedServicesAttribute>() switch
+        {
+            { LookupMode: ServiceKeyLookupMode.InheritKey } => inherited,
+            { } keyed => keyed.Key,
+            null => null,
+        };
 
     private static Type? Unwrapped(Type type)
     {

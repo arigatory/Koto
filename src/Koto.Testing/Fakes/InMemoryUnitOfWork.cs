@@ -217,6 +217,8 @@ public sealed class InMemoryUnitOfWork : IUnitOfWork, IIntegrationEventOutbox, I
     {
         // As on EF Core and Marten: inside a command only TransactionBehavior commits.
         CommandTransaction.EnsureTheCommandCommits();
+        // And a Wolverine handler does not commit: the command it sends does (ADR-042).
+        WolverineHandlerFlow.EnsureACommandWrites(typeof(InMemoryUnitOfWork));
         try
         {
             await CommitOnceAsync(ct).ConfigureAwait(false);

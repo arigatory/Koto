@@ -9,6 +9,8 @@ namespace Koto.Application;
 /// of a Wolverine handler, outside the transaction of a command that handler sent, throws before anything is written.
 /// <para>
 /// <c>Koto.Messaging.Wolverine</c> marks the flow around every handler (<see cref="Enter"/>, <see cref="Leave"/>);
+/// neither switches the check off for a handler: an extra <see cref="Enter"/> only adds a run, and
+/// <see cref="Leave"/> ends the run it is given, which a handler does not have.
 /// <c>KotoDbContext</c> and the Marten session call <see cref="EnsureACommandWrites"/> before they save. Outside a
 /// Wolverine handler (a request, a scheduled job, a test) the check reads one <see cref="AsyncLocal{T}"/> and returns:
 /// it writes nothing into the flow and allocates nothing.
@@ -19,31 +21,37 @@ public static class WolverineHandlerFlow
     private static readonly AsyncLocal<Run?> Current = new();
 
     /// <summary>
-    /// Marks the flow as running a Wolverine handler of <paramref name="message"/> until <see cref="Leave"/>. Called by
-    /// the code <c>Koto.Messaging.Wolverine</c> puts first into every handler.
+    /// Marks the flow as running a Wolverine handler of <paramref name="message"/> and returns that run, for
+    /// <see cref="Leave"/>. Called by the code <c>Koto.Messaging.Wolverine</c> puts first into every handler, which
+    /// keeps the run in a local of its own: nothing else can end it.
     /// </summary>
     /// <param name="message">The type of the message the handler takes; named by the exception.</param>
-    public static void Enter(Type message)
+    public static Run Enter(Type message)
     {
         ArgumentNullException.ThrowIfNull(message);
         // A handler invoked inline from another one (IMessageBus.InvokeAsync) returns to it. A run that has ended is
         // not kept: a flow that captured it (a timer that fires the next attempt, and that one the next) would
         // otherwise grow a chain of them.
         var outer = Current.Value is { Running: true } running ? running : null;
-        Current.Value = new Run(message, outer, RunningCommand.TransactionIsOpen);
+        return Current.Value = new Run(message, outer, RunningCommand.TransactionIsOpen);
     }
 
     /// <summary>
-    /// The handler is over, with or without an exception. The run is ended as well as taken out of the flow: whatever
-    /// captured the flow while the handler ran (a timer, a queue Wolverine built, a task nobody awaited) holds a run
-    /// that has ended and is not a Wolverine handler any more.
+    /// The handler of <paramref name="run"/> is over, with or without an exception. The run is ended as well as taken
+    /// out of the flow: whatever captured the flow while the handler ran (a timer, a queue Wolverine built, a task
+    /// nobody awaited) holds a run that has ended and is not a Wolverine handler any more.
+    /// <para>
+    /// Only the run that was given ends. The run of the handler is known to the handler's generated code alone, so a
+    /// handler cannot leave its own flow: a run it entered itself ends, and the flow goes back to the handler's.
+    /// </para>
     /// </summary>
-    public static void Leave()
+    /// <param name="run">What <see cref="Enter"/> returned.</param>
+    public static void Leave(Run run)
     {
-        if (Current.Value is not { } run)
-            return;
+        ArgumentNullException.ThrowIfNull(run);
         run.Running = false;
-        Current.Value = run.Outer;
+        if (ReferenceEquals(Current.Value, run))
+            Current.Value = run.Outer;
     }
 
     /// <summary>
@@ -72,21 +80,31 @@ public static class WolverineHandlerFlow
                 : ""));
     }
 
-    /// <summary>One run of a Wolverine handler.</summary>
-    private sealed class Run(Type message, Run? outer, bool insideACommand)
+    /// <summary>
+    /// One run of a Wolverine handler: what <see cref="Enter"/> returns and <see cref="Leave"/> ends. It shows nothing
+    /// and cannot be created by hand.
+    /// </summary>
+    public sealed class Run
     {
-        public Type Message { get; } = message;
+        internal Run(Type message, Run? outer, bool insideACommand)
+        {
+            Message = message;
+            Outer = outer;
+            InsideACommand = insideACommand;
+        }
+
+        internal Type Message { get; }
 
         /// <summary>The handler that invoked this one inline, to return to.</summary>
-        public Run? Outer { get; } = outer;
+        internal Run? Outer { get; }
 
         /// <summary>
         /// A command held its transaction when the handler started: the handler was invoked from inside it. A command
         /// never sends a command, so nothing this handler saves belongs to a command.
         /// </summary>
-        public bool InsideACommand { get; } = insideACommand;
+        internal bool InsideACommand { get; }
 
         /// <summary>Read by every flow that captured the run, on any thread.</summary>
-        public volatile bool Running = true;
+        internal volatile bool Running = true;
     }
 }
