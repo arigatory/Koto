@@ -175,9 +175,10 @@ and rolls back on a failed `AppResult` or an exception — the handler's own SQL
 `INonTransactionalCommand` manage `IUnitOfWork` themselves.
 
 A lost write race is a result, not a 500. When the save meets a concurrent change (`System.Data.DBConcurrencyException`,
-which the EF Core and Marten units of work throw, or SQLSTATE `40001` / `40P01`), the behavior rolls the attempt back —
-tracked changes, SQL, the events waiting for the commit — and runs the handler again **in the same DI scope**, up to
-`AddTransactionBehavior(maxAttempts: 3)` times, then answers `AggregateConflict` (`general.aggregate.conflict`, 409).
+which the EF Core and Marten units of work throw, or SQLSTATE `40001` / `40P01` / `55P03`), the behavior rolls the
+attempt back — tracked changes, SQL, the events waiting for the commit — and runs the handler again **in the same DI
+scope**, up to `AddTransactionBehavior(maxAttempts: 5)` times, then answers `AggregateConflict`
+(`general.aggregate.conflict`, 409).
 Before each repeat it waits a random 5–25 ms times the number of the attempt that lost (jitter: the second attempt
 waits 5–25 ms, the third 10–50 ms), so the requests that collided do not meet again at once. The
 repeat sees what the request put into the scope (the current user, the tenant); behaviors registered before
@@ -189,7 +190,28 @@ A repeat is visible without being loud: the request counts once in `koto.request
 event to the request's span and counts in `koto.conflicts` (`koto.conflict.outcome`: `retried` / `gave-up`), the span
 gets `koto.attempts`, and the log gets one `Debug` line without a stack trace (EF Core's own line about the failed
 statement is lowered to `Debug` without the exception as well, see Koto.Infrastructure.EFCore). When the attempts run
-out, the failed result is logged at `Information` like any other.
+out, the command says so once at `Warning` (`TransactionBehavior[1104]`, "lost the race 5 times (…) and gave up") with
+what helps, and the failed result is logged at `Information` like any other.
+
+### Locking two aggregates
+
+A command that changes two aggregates other commands change at the same time — a transfer from one account to another —
+loses races under load: each waits for the other's rows, the loser repeats, opposite transfers deadlock. It locks them
+first, once, at the start of the handler, before reading either:
+
+```csharp
+await accounts.LockAsync([command.From, command.To], ct);
+var sender = await accounts.GetByIdAsync(command.From, ct);
+```
+
+`IRepository.LockAsync` / `IEventSourcedRepository.LockAsync` lock the rows in the order of their ids until the command
+commits or rolls back, so the commands wait in turn instead of conflicting, and never in a circle. A lock waits at most
+two seconds; then the attempt loses the race (`55P03`) and is repeated. Koto's repositories implement it (EF Core on
+PostgreSQL, Marten, `InMemoryRepository` of Koto.Testing); a hand-written repository throws `NotSupportedException`
+until it does. `LockAsync` throws `InvalidOperationException` outside the transaction of a command, when called a second
+time in the same transaction (put every id into one call), and over an aggregate the unit of work has already read (its
+version was read before the lock). When the second id is known only after reading the first aggregate, read the id
+without the aggregate first (a query), then lock both and load them.
 
 Every attempt records how long it held its transaction in `koto.transaction.duration` (`koto.transaction.outcome`:
 `committed` / `rolled-back`); one held longer than `AddTransactionBehavior(slowTransaction: …)` (default 500 ms,
@@ -252,7 +274,7 @@ EF Core with `ToPagedListAsync` in `Koto.Infrastructure.EFCore`.
 
 ## Upgrading from 0.5.0-preview.9
 
-- A write conflict is a result: `TransactionBehavior` repeats the command (`AddTransactionBehavior(maxAttempts: 3)`),
+- A write conflict is a result: `TransactionBehavior` repeats the command (`AddTransactionBehavior(maxAttempts: 5)`),
   then answers `general.aggregate.conflict` / `general.aggregate.already-exists` (409). Its constructor takes
   `(IUnitOfWork, TransactionBehaviorOptions?, ILogger<…>?)`; the repeat runs in the request's own scope.
 - Start-up checks: a registered `IUnitOfWork` without `AddTransactionBehavior()`,
@@ -267,6 +289,8 @@ EF Core with `ToPagedListAsync` in `Koto.Infrastructure.EFCore`.
 - `AddTransactionBehavior(maxAttempts, slowTransaction)`: a transaction longer than the threshold (500 ms) is logged at
   `Warning` and measured in `koto.transaction.duration`.
 - `ErrorHttpStatus.Of(code, fallback)`: the status comes from the code alone; a field-bound domain refusal is 422.
+- `IRepository.LockAsync` / `IEventSourcedRepository.LockAsync` lock aggregates in the order of their ids; a lock
+  timeout (`55P03`) is a lost race; `maxAttempts` defaults to 5.
 
 Guide with before/after code: [From 0.5.0-preview.9 to preview.10](https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md#from-050-preview9-to-preview10).
 

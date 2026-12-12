@@ -60,6 +60,13 @@ timeout (`55P03`). Every other database error keeps EF Core's `Error` with its s
 modelBuilder.Entity<AuditEntry>().HasNoConcurrencyCheck();
 ```
 
+A command over two aggregates other commands change at the same time (a transfer) locks them first, so it waits in
+turn instead of losing races: `await accounts.LockAsync([command.From, command.To], ct)` at the start of the handler,
+before reading them. `Repository<TAgg, TId>.LockAsync` runs one statement in the transaction of the command,
+`SET LOCAL lock_timeout = '2s'; SELECT 1 FROM "Accounts" WHERE "Id" IN (…) ORDER BY "Id" FOR UPDATE`: the rows are taken
+in the order of the key, a wait longer than two seconds is a lost race (`55P03`) that `TransactionBehavior` repeats.
+PostgreSQL only: another provider throws `NotSupportedException`. See "Locking two aggregates" in Koto.Application.
+
 ### An aggregate loads whole
 
 `GetByIdAsync` returns the root with all its parts, or the model does not build. Map each part as an owned type
@@ -167,6 +174,7 @@ The query must be ordered (`OrderBy`), otherwise page boundaries are undefined.
 - The unit of work holds a database transaction while the handler runs; the repeat of a command after a lost race
   runs in the same scope after a full rollback (ADR-035). Raw SQL in a handler is part of the command.
 - `SaveChanges` with pending domain events throws, inside an explicit transaction too: commit through the unit of work.
+- `Repository<TAgg, TId>.LockAsync(ids)` locks aggregates in the order of their ids (PostgreSQL).
 - Domain events are handled inside the commit (ADR-040), not through the outbox; Koto's scraper is gone and a
   Wolverine handler does not take the context (ADR-042). `EfCoreUnitOfWork` takes `DomainEventDispatcher` and
   `ICommitParticipant`s; `HasActiveTransaction` / `CurrentTransaction` are gone.

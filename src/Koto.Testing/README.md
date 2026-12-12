@@ -241,8 +241,10 @@ internal sealed class Clock(DateTimeOffset now) : TimeProvider
 ## A handler over storage in memory
 
 A handler gets a repository over an `InMemoryUnitOfWork`; the test commits like the transaction would and reads the
-result back through another unit of work, as the next request would. Only the repository's own queries are written
-by hand:
+result back through another unit of work, as the next request would. `LockAsync` locks for real, as the database does:
+until the commit or the rollback, another lock of the same aggregate waits at most two seconds and then loses the race,
+and a commit that changes a locked aggregate waits for it — a concurrent test on the double shows what the database
+would. Only the repository's own queries are written by hand:
 
 <!-- snippet:koto/in-memory-repository -->
 ```csharp
