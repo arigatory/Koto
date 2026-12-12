@@ -46,7 +46,8 @@ public sealed class InMemoryStore
 /// <item><description>a commit over an aggregate another unit of work committed first since it was read throws
 /// <see cref="System.Data.DBConcurrencyException"/> — the same exception as EF Core's and Marten's units of work, so
 /// <c>TransactionBehavior</c> repeats the command — and writes nothing;</description></item>
-/// <item><description>a rollback discards the changes, the copies and the events: the next read starts over.</description></item>
+/// <item><description>a rollback discards the changes, the copies and the events: the next read starts over. A failed
+/// commit (a conflict, a refusal of a domain event handler) does the same.</description></item>
 /// </list>
 /// With <c>AddTransactionBehavior()</c> every command commits or rolls back by itself. An aggregate is copied field
 /// by field (it needs no constructor, setters or serializer contract); a change is what makes the copy differ from
@@ -87,6 +88,20 @@ public sealed class InMemoryUnitOfWork : IUnitOfWork
     /// Another unit of work committed one of the changed aggregates after this one read it; nothing is written.
     /// </exception>
     public async Task CommitAsync(CancellationToken ct = default)
+    {
+        try
+        {
+            await CommitOnceAsync(ct).ConfigureAwait(false);
+        }
+        catch
+        {
+            // A failed commit is a rollback, as in a database: a later commit writes nothing of this attempt.
+            await RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    private async Task CommitOnceAsync(CancellationToken ct)
     {
         var events = new List<IDomainEvent>();
         if (_domainEvents is not null)

@@ -151,9 +151,16 @@ public sealed class MartenUnitOfWork : IUnitOfWork, IIntegrationEventOutbox
     }
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// A commit that fails rolls the transaction back and forgets the attempt, as <see cref="RollbackAsync"/> does: a
+    /// refusal or an exception of a domain event handler, handlers that never stop, an integration event without a
+    /// route, a conflict. The SQL the attempt ran on <c>session.Connection</c> never commits with a later command of the
+    /// scope, and the connection goes back to the pool.
+    /// </remarks>
     public async Task CommitAsync(CancellationToken ct = default)
     {
         var listenersBefore = _session.Listeners.Count;
+        var saving = false;
         try
         {
             await _domainEvents.DispatchAsync(_ => Task.FromResult(_tracker.TakeRaised()), ct).ConfigureAwait(false);
@@ -181,16 +188,32 @@ public sealed class MartenUnitOfWork : IUnitOfWork, IIntegrationEventOutbox
             if (_participants.Length > 0)
                 Participant();
 
+            saving = true;
             await MartenConflicts.SaveAsync(() => _session.SaveChangesAsync(ct)).ConfigureAwait(false);
+            _active = false;
             _tracker.ClearAll();
+        }
+        catch
+        {
+            // A save that failed was rolled back by Marten. A failure before the save left the transaction open: end it
+            // here, or the next commit of the scope would commit what this attempt wrote on session.Connection.
+            RemoveListeners(listenersBefore);
+            if (saving)
+                _active = false;
+            await RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+            throw;
         }
         finally
         {
-            // Marten ends the transaction itself: committed, or rolled back when the save failed.
-            _active = false;
-            while (_session.Listeners.Count > listenersBefore)
-                _session.Listeners.RemoveAt(_session.Listeners.Count - 1);
+            RemoveListeners(listenersBefore);
         }
+    }
+
+    // The outbox of the commit listens to the session for this commit only.
+    private void RemoveListeners(int keep)
+    {
+        while (_session.Listeners.Count > keep)
+            _session.Listeners.RemoveAt(_session.Listeners.Count - 1);
     }
 
     /// <inheritdoc/>
