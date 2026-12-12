@@ -49,4 +49,30 @@ internal static class RunningCommand
         if (Current.Value is { } sender)
             throw new NestedCommandException(command, sender);
     }
+
+    // The attempt of the command whose transaction is open in this flow: its domain event handlers run in it as well.
+    private static readonly AsyncLocal<Attempt?> OpenTransaction = new();
+
+    /// <summary>
+    /// Marks the flow as holding the transaction of an attempt of <paramref name="command"/> until the calling async
+    /// method returns; the attempt counts the calls to other systems made in it.
+    /// </summary>
+    public static Attempt BeginAttempt(Type command) => OpenTransaction.Value = new Attempt(command);
+
+    /// <summary>Counts a call to another system; returns the command whose transaction is open, or null outside one.</summary>
+    public static Type? CountOutgoingCall()
+    {
+        if (OpenTransaction.Value is not { } attempt)
+            return null;
+        Interlocked.Increment(ref attempt.OutgoingCalls);
+        return attempt.Command;
+    }
+
+    /// <summary>One attempt of a command holding its transaction.</summary>
+    internal sealed class Attempt(Type command)
+    {
+        public Type Command { get; } = command;
+
+        public int OutgoingCalls;
+    }
 }

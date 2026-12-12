@@ -2,6 +2,7 @@ using Koto.Application;
 using Koto.Observability.Enrichers;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
@@ -34,6 +35,12 @@ public static class HostApplicationBuilderExtensions
     /// Traces: ASP.NET Core, HttpClient, Koto (<c>koto.command</c> / <c>koto.query</c>), Wolverine (handlers, sends,
     /// Kafka), Npgsql (SQL of EF Core, Marten and the outbox) and Marten. Metrics: the same plus .NET runtime and EF Core.
     /// The libraries are subscribed by name: nothing is referenced, an absent library costs nothing.
+    /// <para>
+    /// Every <c>HttpClient</c> from <c>IHttpClientFactory</c> is watched for calls made while a command holds its
+    /// transaction (from its handler or its domain event handlers): each counts in <c>koto.transaction.http_calls</c>
+    /// and in the slow transaction warning (event 1102), and a <c>Warning</c> (event 1110) names the command, the method
+    /// and the address without the query, once a minute for a command and an address.
+    /// </para>
     /// </remarks>
     public static IHostApplicationBuilder AddKotoObservability(
         this IHostApplicationBuilder builder,
@@ -44,8 +51,23 @@ public static class HostApplicationBuilderExtensions
 
         ConfigureSerilog(builder, opts);
         ConfigureOpenTelemetry(builder, opts);
+        WatchOutgoingCalls(builder.Services);
 
         return builder;
+    }
+
+    // Every client from IHttpClientFactory, the typed and named ones of the service included, gets the sensor first in
+    // its chain, so a call counts once however many times a resilience handler repeats it.
+    private static void WatchOutgoingCalls(IServiceCollection services)
+    {
+        if (services.Any(s => s.ServiceType == typeof(OutgoingCallSensor)))
+            return;
+
+        services.AddSingleton(sp => new OutgoingCallSensor(
+            sp.GetRequiredService<ILogger<OutgoingCallSensor>>(),
+            sp.GetService<TimeProvider>() ?? TimeProvider.System));
+        services.ConfigureHttpClientDefaults(http =>
+            http.AddHttpMessageHandler(sp => new OutgoingCallHandler(sp.GetRequiredService<OutgoingCallSensor>())));
     }
 
     private static void ConfigureSerilog(IHostApplicationBuilder builder, ObservabilityOptions opts)

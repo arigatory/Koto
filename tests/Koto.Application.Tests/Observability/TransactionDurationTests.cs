@@ -15,15 +15,48 @@ namespace Koto.Application.Tests.Observability;
 [Collection(nameof(TelemetryCollection))]
 public sealed class TransactionDurationTests
 {
-    private sealed record Wait(int Milliseconds) : ICommand;
+    /// <summary>Waits, after calling other systems <paramref name="Calls"/> times (a sensor reports each call).</summary>
+    private sealed record Wait(int Milliseconds, int Calls = 0) : ICommand;
 
     private sealed class WaitHandler : ICommandHandler<Wait>
     {
         public async Task<AppResult> HandleAsync(Wait command, CancellationToken ct = default)
         {
+            for (var call = 0; call < command.Calls; call++)
+                CommandTransaction.CountOutgoingCall().Should().Be(typeof(Wait));
             await Task.Delay(command.Milliseconds, ct);
             return AppResult.Ok;
         }
+    }
+
+    /// <summary>The first attempt calls another system three times and loses a race; the second calls once and waits.</summary>
+    private sealed record CallLoseThenWait(int Milliseconds) : ICommand;
+
+    private sealed class CallLoseThenWaitHandler : ICommandHandler<CallLoseThenWait>
+    {
+        private int _attempts;
+
+        public async Task<AppResult> HandleAsync(CallLoseThenWait command, CancellationToken ct = default)
+        {
+            if (++_attempts == 1)
+            {
+                for (var call = 0; call < 3; call++)
+                    CommandTransaction.CountOutgoingCall();
+                throw new DBConcurrencyException("Another request changed Account at the same time.");
+            }
+
+            CommandTransaction.CountOutgoingCall();
+            await Task.Delay(command.Milliseconds, ct);
+            return AppResult.Ok;
+        }
+    }
+
+    private sealed record Look : IQuery<int>;
+
+    private sealed class LookHandler : IQueryHandler<Look, int>
+    {
+        public Task<AppResult<int>> HandleAsync(Look query, CancellationToken ct = default) =>
+            Task.FromResult<AppResult<int>>(CommandTransaction.CountOutgoingCall() is null ? 0 : 1);
     }
 
     /// <summary>Waits, then loses the race for a row the way the database reports it.</summary>
@@ -80,12 +113,19 @@ public sealed class TransactionDurationTests
         services.AddKotoApplication(o => { o.AddTransactionBehavior(maxAttempts: command is WaitAndLose ? 1 : 3, slowTransaction: slowTransaction); o.ValidateHandlers = false; });
         services.AddTransient<ICommandHandler<Wait>, WaitHandler>();
         services.AddTransient<ICommandHandler<WaitAndLose>, WaitAndLoseHandler>();
+        services.AddScoped<ICommandHandler<CallLoseThenWait>, CallLoseThenWaitHandler>();
         await using var provider = services.BuildServiceProvider();
         await using var scope = provider.CreateAsyncScope();
         var dispatcher = scope.ServiceProvider.GetRequiredService<ICqrsDispatcher>();
         if (command is Wait wait)
         {
             (await dispatcher.SendAsync(wait)).IsSuccess.Should().BeTrue();
+            return;
+        }
+
+        if (command is CallLoseThenWait callLoseThenWait)
+        {
+            (await dispatcher.SendAsync(callLoseThenWait)).IsSuccess.Should().BeTrue();
             return;
         }
 
@@ -120,8 +160,25 @@ public sealed class TransactionDurationTests
         measurement.Tags["koto.transaction.outcome"].Should().Be("committed");
     }
 
+    /// <summary>
+    /// The owner's decision B7 (round 4): the warning says what the attempt did. It called other systems: their number.
+    /// It did not: the time went into waiting for rows or into long queries.
+    /// </summary>
     [Fact]
-    public async Task A_transaction_held_longer_than_the_threshold_is_a_warning()
+    public async Task A_slow_transaction_with_outgoing_calls_says_how_many()
+    {
+        var warnings = new Warnings();
+
+        await SendAsync(new Wait(60, Calls: 2), warnings, slowTransaction: TimeSpan.FromMilliseconds(10));
+
+        var warning = warnings.Entries.Should().ContainSingle().Subject;
+        warning.Id.Id.Should().Be(1102);
+        warning.Message.Should().Contain(nameof(Wait)).And.Contain("outgoing calls inside it: 2")
+            .And.Contain("belongs before or after the command");
+    }
+
+    [Fact]
+    public async Task A_slow_transaction_without_outgoing_calls_says_it_waited_for_rows_or_ran_long_queries()
     {
         var warnings = new Warnings();
 
@@ -129,7 +186,34 @@ public sealed class TransactionDurationTests
 
         var warning = warnings.Entries.Should().ContainSingle().Subject;
         warning.Id.Id.Should().Be(1102);
-        warning.Message.Should().Contain(nameof(Wait)).And.Contain("INonTransactionalCommand");
+        warning.Message.Should().Contain(nameof(Wait))
+            .And.Contain("made no outgoing calls: the command waited for rows or ran long queries")
+            .And.NotContain("belongs before or after the command");
+    }
+
+    [Fact]
+    public async Task Every_attempt_counts_its_own_calls()
+    {
+        var warnings = new Warnings();
+
+        await SendAsync(new CallLoseThenWait(60), warnings, slowTransaction: TimeSpan.FromMilliseconds(30));
+
+        warnings.Entries.Should().ContainSingle().Which.Message.Should().Contain("outgoing calls inside it: 1");
+    }
+
+    [Fact]
+    public async Task Outside_a_command_transaction_nothing_is_counted()
+    {
+        CommandTransaction.CountOutgoingCall().Should().BeNull();
+
+        var services = new ServiceCollection();
+        services.AddScoped<IUnitOfWork, Uow>();
+        services.AddKotoApplication(o => { o.AddTransactionBehavior(); o.ValidateHandlers = false; });
+        services.AddTransient<IQueryHandler<Look, int>, LookHandler>();
+        await using var provider = services.BuildServiceProvider();
+        await using var scope = provider.CreateAsyncScope();
+
+        (await scope.ServiceProvider.GetRequiredService<ICqrsDispatcher>().QueryAsync(new Look())).Value.Should().Be(0);
     }
 
     /// <summary>
