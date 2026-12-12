@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The use cases of the bonus program: commands, handlers, ports. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Bonus.Domain\Bonus.Domain.csproj" />
+    <ProjectReference Include="..\..\..\src\Koto.Application\Koto.Application.csproj" />
+    <ProjectReference Include="..\..\..\src\Koto.Validation\Koto.Validation.csproj" />
+  </ItemGroup>
+
+</Project>
