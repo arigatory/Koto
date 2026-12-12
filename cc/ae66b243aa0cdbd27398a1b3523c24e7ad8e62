@@ -1,0 +1,31 @@
+src/Koto.Application/Persistence/IAggregateLocks.cs
+  s_bb283ff98600ae::t_608c752e77751d 1-12
+src/Koto.Application/Pipeline/TransactionBehavior.cs
+  s_bb283ff98600ae::t_42199899ab5fa4 188
+src/Koto.EventSourcing.Marten/MartenAggregateLocks.cs
+  s_bb283ff98600ae::t_9f9ae7e70d1639 1-26
+src/Koto.EventSourcing.Marten/ServiceCollectionExtensions.cs
+  s_bb283ff98600ae::t_9ab5fd863ea8c6 126
+src/Koto.Infrastructure.EFCore/EfCoreAggregateLocks.cs
+  s_bb283ff98600ae::t_47f086e8a48f6d 1-33
+src/Koto.Infrastructure.EFCore/EfCoreUnitOfWork.cs
+  s_bb283ff98600ae::t_04bbcc7c95b4d9 75-78
+src/Koto.Infrastructure.EFCore/ServiceCollectionExtensions.cs
+  s_bb283ff98600ae::t_9b5a2d24ccbfe3 64
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ccae66b243aa0cdbd27398a1b3523c24e7ad8e62",
+  "prompts": {},
+  "sessions": {
+    "s_bb283ff98600ae": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "184638ef-3ef7-40b0-adca-08ca472d5a7d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
