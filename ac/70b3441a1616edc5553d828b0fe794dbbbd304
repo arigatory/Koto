@@ -1,0 +1,46 @@
+src/Koto.Observability/OutgoingCallSensor.cs
+  s_8440178bb0c441::t_327bae18eb42e8 82-83,91-93
+  s_8440178bb0c441::t_160055cfc59cb4 1-81,84-90,94-121
+src/Koto.Application/Pipeline/TransactionBehavior.cs
+  s_8440178bb0c441::t_7e9d4968b6d22e 128,157,163-164,170-171,173,309,311-321
+src/Koto.Observability/HostApplicationBuilderExtensions.cs
+  s_8440178bb0c441::t_c457eb588b0a1e 5,38-43,54,59-70
+  s_8440178bb0c441::t_e584e0ffe6a882 71-72
+src/Koto.Observability/Koto.Observability.csproj
+  s_8440178bb0c441::t_c457eb588b0a1e 16
+tests/Koto.Observability.Tests/OutgoingCallSensorTests.cs
+  s_8440178bb0c441::t_b05d0264fab897 1-235,237-287
+  s_8440178bb0c441::t_9bb8af54f74ba4 236
+tests/Koto.Application.Tests/Observability/TransactionDurationTests.cs
+  s_8440178bb0c441::t_6f5aa6be319318 18-19,25-26,32-61,116,126-131,163-166,169-175,177-178,180,189,191-200,202-216
+  s_8440178bb0c441::t_9147faf4bc243e 168,176,181,190,201
+  s_8440178bb0c441::t_47563ca92f16da 179
+src/Koto.Application/README.md
+  s_8440178bb0c441::t_400e1363b9dcdf 196-200
+src/Koto.Observability/README.md
+  s_8440178bb0c441::t_400e1363b9dcdf 12-16
+adr/ADR-043-handler-sensors.md
+  s_8440178bb0c441::t_7133ba2af1d986 79-100
+docs/review-fixes/r4-http-sensor.md
+  s_8440178bb0c441::t_09e542e7947369 1-171
+src/Koto.Application/Pipeline/CommandTransaction.cs
+  s_8440178bb0c441::t_75c44179244806 1-16
+src/Koto.Application/CQRS/NestedCommandException.cs
+  s_8440178bb0c441::t_4a208d9c380890 52-77
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ac70b3441a1616edc5553d828b0fe794dbbbd304",
+  "prompts": {},
+  "sessions": {
+    "s_8440178bb0c441": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4ebd0b2f-95b3-4dea-8e0c-4d0b0583883c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
