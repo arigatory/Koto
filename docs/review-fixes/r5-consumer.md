@@ -3,7 +3,8 @@
 Ветка `fix/rv5-consumer` от `fix/review-2026-12` (`52b1e3b`). Бриф: `fix5-briefs/consumer.md`, задание владельца:
 `fix5-briefs/owner-round5.md` (находка 1, «цена команды»). Источник: `review5/reports/review5-runtime.md` (§3 находка 1,
 мелочь 3, идеи 1–2), `review5/reports/review5-core.md` (§3, идея 4), проба `review5/probes/review5-runtime/new5/N5`.
-Ревью: `round5/reviews/consumer.md` (Б-1…Б-5) и два захода замечаний оркестратора, ответы — в разделе «Ревью».
+Ревью: `round5/reviews/consumer.md` (Б-1…Б-5, перепроверка П-1…П-3) и замечания оркестратора, ответы — в разделе
+«Ревью». В ветку влит `fix/review-2026-12` (`7da8444`: потоки А, В, Д, Ж), конфликтов не было.
 
 | Коммит | Что |
 |---|---|
@@ -12,6 +13,9 @@
 | `cc14650` | Консьюмер, вызванный внутри команды, не прячет эту команду: его команда остаётся вложенной |
 | `f71c18a` | Замечания оркестратора: пометка потока живёт в шаге — `OnlyTheCommandCommits` выполняет шаг и завершает его поток |
 | `a80e5c9` | Решение по второй команде и ревью Б-1…Б-4: отметка в объекте потока, её получает только коммит попытки команды консьюмера, один раз; консьюмер внутри команды видит её транзакцию; 1104 называет ключ дубликата |
+| `3b8c229` | Перепроверка П-1 и П-2: шаг сообщения не идёт внутри другого шага; обработчики доменных событий коммита отметку не получают |
+| `949eaab` | Слияние `fix/review-2026-12` (`7da8444`) |
+| `6e5539f` | Тест: 1104 для дубликата в хранилище в памяти |
 
 ## Сделано
 
@@ -38,11 +42,17 @@ CommandTransaction.OnlyTheCommandCommits<T>(string consumer, Type? command, obje
 
 **Отметка лежит в объекте потока, а не в отдельном `AsyncLocal`.** Участник коммита берёт её через
 `CommandTransaction.MarkOfTheMessage`. Значение не `null` только в живом потоке, в котором датчик только что пропустил
-коммит попытки команды консьюмера. Хендлер, коммит чужой команды, задача, пережившая команду или шаг, получают `null`:
+коммит попытки команды консьюмера, и вне обработчиков доменных событий этого коммита. Хендлер команды, обработчик
+доменного события, коммит чужой команды, задача, пережившая команду или шаг, получают `null`:
 отметку нельзя унести ни своим коммитом единицы работы, ни своей командой. Своего `AsyncLocal` у пакета Messaging
 больше нет.
 
 Исключение бросается до сохранения и до обработчиков доменных событий: отказанный коммит не пишет ничего.
+
+Шаг сообщения не идёт внутри другого шага: `OnlyTheCommandCommits`, вызванный в потоке шага консьюмера, бросает
+«X started a step of a message while Y was sending its command Z… does not run inside another one». Иначе внутренний
+шаг заменил бы правила внешнего. Консьюмер, вызванный внутри команды шага, идёт через поток команды и под запрет не
+попадает.
 
 ### 2. Текст о побочном коммите внутри команды (мелочь 3)
 
@@ -85,16 +95,17 @@ CommandTransaction.OnlyTheCommandCommits<T>(string consumer, Type? command, obje
 
 Значения строки в журнал не попадают: у Npgsql они в `DETAIL`, на отдельной строке. Проверено на настоящем PostgreSQL
 со строкой подключения `Include Error Detail=true`: в 1104 есть имя ограничения, нет `DETAIL` и нет значения ключа.
-В хранилище в памяти (`Koto.Testing`, `DuplicateKey`, есть на `fix/review-2026-12`, в моей базе его ещё нет) текст
-станет «…(the same key written by another command: Account 5f… is already stored: an aggregate is added once.)…»:
-осмысленно, идентификатор агрегата виден, но это тестовое хранилище.
+В хранилище в памяти (`Koto.Testing`, `DuplicateKey` потока Д) текст такой: «OpenWallet lost the race 2 times (the
+same key written by another command: Wallet WalletId { Value = 5f… } is already stored: an aggregate is added once.)
+and gave up: it answers general.aggregate.already-exists». Идентификатор агрегата виден, но это тестовое хранилище.
+Закреплено тестом `Koto.Testing.Tests/InMemoryDuplicateKeyWarningTests`.
 
 ## Замер: цена команды
 
 BenchmarkDotNet ShortRun, `Program.cs` из `bench-before`, пакеты ветки в своём фиде, кэш NuGet изолирован
 (`round5/consumer/bench-after`, логи `round5/consumer/logs/`). «До» — `round5/logs/bench-before-run{1,2}.log` (`52b1e3b`).
 
-| Метод | Ревью 4 | До (`52b1e3b`) | После п. 3 (`3ca124f`) | `cc14650` | Итог (`a80e5c9`) |
+| Метод | Ревью 4 | До (`52b1e3b`) | После п. 3 (`3ca124f`) | `cc14650` | `a80e5c9` |
 |---|---|---|---|---|---|
 | `Dispatcher_Log_Validate_Tx_*`, аллокации | 2 816 Б | 2 936 Б | 2 864 Б | 2 752 Б | **2 752 Б** |
 | `Dispatcher_NoBehaviors`, аллокации | 1 096 Б | 1 096 Б | 1 144 Б | 1 032 Б | **1 032 Б** |
@@ -105,7 +116,8 @@ BenchmarkDotNet ShortRun, `Program.cs` из `bench-before`, пакеты вет�
 - **Аллокации детерминированы, цель достигнута:** 2 752 Б против предела 2 816 Б, на 184 Б меньше, чем «до». Ушли
   второе присваивание `AsyncLocal` (`ExecutionContext` 40 Б и карта на два значения 48 Б) и объект `Attempt` 32 Б,
   пришёл `Flow` 48 Б (−72 Б); ушли замыкание 48 Б и делегат 64 Б (−112 Б). Правки по ревью размер `Flow` не изменили:
-  состояние сообщения живёт в отдельном объекте, который создаётся только на пути консьюмера.
+  состояние сообщения живёт в отдельном объекте, который создаётся только на пути консьюмера. После `a80e5c9` замер
+  не повторял: `3b8c229` заменил два флага одним байтом состояния коммита, объект остался 48 Б, путь HTTP-команды тот же.
 - **Время:** все прогоны «после» шли при средней нагрузке машины 17–85 (параллельные потоки раунда гоняли тесты).
   Ровные прогоны дают 527–587 нс при пределе 576 нс и «до» 538–591 нс: в пределах разброса, не хуже «до». Доверительный
   интервал итоговых прогонов ±270–960 нс, так что вторая значащая цифра — шум. Время стоит подтвердить замером
@@ -118,7 +130,7 @@ BenchmarkDotNet ShortRun, `Program.cs` из `bench-before`, пакеты вет�
 | Критерий | Доказательство |
 |---|---|
 | 1. Тест по пробе N5 на EF и Marten, красный без исправления | `Koto.Messaging.Wolverine.Postgres.Tests/OneRoad/SideCommitInTheConsumersFlowTests.A_behavior_that_commits_before_the_commands_transaction_throws_and_the_retry_does_the_work` и одноимённый в `Koto.EventSourcing.Marten.Tests/SideCommitInTheConsumersFlowTests`. До исправления (EF): `Runs to be 2, but found 1`, работы 0, текста нет; Marten: `Runs … found 1`, `Balance to be 6, but found 10` |
-| 2. Любой коммит в потоке консьюмера вне попытки его команды — исключение с понятным текстом | Те же тесты; `OneCommitPerMessageTests` (13 тестов, без базы) и `CommandFlowTests` (21 тест). Вторая команда через обёртку диспетчера, до и после команды консьюмера: `A_second_command_sent_before_the_consumers_command_throws_and_the_retry_does_the_work` и `…_after_…` на EF и на Marten. На `3612485` красные: EF «до» — `Runs … found 1`, работы 0; Marten «до» — `Runs … found 1`, `Balance … found 10`; «после» — исключения нет. Та же команда после успешного коммита: `…the_command_sent_again_after_it_committed_does_not_commit` (Application и Wolverine); после сбоя — разрешена: `…sent_again_after_it_failed_commits…` |
+| 2. Любой коммит в потоке консьюмера вне попытки его команды — исключение с понятным текстом | Те же тесты; `OneCommitPerMessageTests` (13 тестов, без базы) и `CommandFlowTests` (25 тестов). Вторая команда через обёртку диспетчера, до и после команды консьюмера: `A_second_command_sent_before_the_consumers_command_throws_and_the_retry_does_the_work` и `…_after_…` на EF и на Marten. На `3612485` красные: EF «до» — `Runs … found 1`, работы 0; Marten «до» — `Runs … found 1`, `Balance … found 10`; «после» — исключения нет. Та же команда после успешного коммита: `…the_command_sent_again_after_it_committed_does_not_commit` (Application и Wolverine); после сбоя — разрешена: `…sent_again_after_it_failed_commits…` |
 | 3. Отметка едет с попыткой, которая закоммитила; прежние гарантии зелёные | EF: `SideCommit….A_command_that_loses_a_race_at_commit_is_repeated_and_its_mark_commits_with_the_attempt_that_wins`; Marten: `SideCommit….A_payout_that_loses_a_race_at_commit_is_repeated_and_its_mark_commits_with_the_attempt_that_wins` (новый: триггер даёт `40001` на COMMIT после записи отметки). Оба считают декоратором хранилища: в транзакции отметка писалась дважды, после коммита — ни разу. Красные при мутациях ревьюера m6 и m7 |
 | 4. Один `AsyncLocal`, замер, не дороже ревью 4 | Таблица выше: 2 752 Б ≤ 2 816 Б; время в пределах разброса, см. оговорку. Второго `AsyncLocal` у отметки больше нет |
 | 5. Шов `RunningCommand.TransactionIsOpen` сохранён | Имя, тип и смысл прежние, в том числе для консьюмера внутри команды: `A_consumer_invoked_inside_a_command_still_sees_the_commands_transaction` (Application и Wolverine), `TransactionDurationTests.A_call_of_a_consumer_invoked_inside_the_command_counts_into_the_commands_attempt` (1102 говорит «…inside it: 3») |
@@ -138,6 +150,11 @@ BenchmarkDotNet ShortRun, `Program.cs` из `bench-before`, пакеты вет�
 | m6 ревьюера: отметка только в первой попытке | тест гонки на EF и на Marten |
 | m7 ревьюера: отметка никогда не в транзакции | тест гонки на EF и на Marten, «вторая команда после» на обоих, оба варианта «задача пережила команду» |
 | 1104 без имени ключа | `TransactionConflictTests.A_duplicate_that_gave_up_names_the_key…`, `DuplicateKeyWarningTests` (PostgreSQL) |
+
+Правки перепроверки (`3b8c229`) красные до правки: `A_step_inside_the_computing_step_is_refused…` и
+`A_step_inside_the_sending_step_is_refused…` — `Expected a <System.InvalidOperationException> to be thrown, but no
+exception was thrown`; `A_domain_event_handler_of_the_commit_gets_no_mark_and_the_participant_after_it_does` —
+`Expected journal.MarkSeenByADomainEventHandler to be <null>…, but found System.Object`.
 
 Ранее проверено: без правила «закрытый поток никто не меняет» падает
 `CommandFlowTests.Two_flows_that_outlive_one_command_do_not_see_each_other`; без переноса `Running` в поток консьюмера —
@@ -238,7 +255,12 @@ After:  Koto: a unit of work committed while Parcels.SplitAParcel.ToCommandAsync
 started without awaiting gets `null` from `CommandTransaction.CountOutgoingCall()` and may send a command (before:
 `NestedCommandException` forever). Its commits never carry a consumer's mark.
 
-**6. Two new public members of `CommandTransaction`**, for a package that consumes messages:
+**6. A step of a consumer's message does not run inside another one.** `CommandTransaction.OnlyTheCommandCommits`
+called in the flow of a consumer's step throws `InvalidOperationException` (a consumer handled inline from
+`ToCommandAsync`, a dispatcher wrapper that opens a step of its own). A consumer invoked inside a command is not
+affected.
+
+**6a. Two new public members of `CommandTransaction`**, for a package that consumes messages:
 
 ```csharp
 public static Task<T> OnlyTheCommandCommits<T>(string consumer, Type? command, object? mark, Func<Task<T>> step)
@@ -250,7 +272,8 @@ public static object? MarkOfTheMessage { get; }
   rule ends with the step. Why public: the consumer base class lives in `Koto.Messaging.Wolverine`, the state of the
   flow in `Koto.Application`.
 - `MarkOfTheMessage` gives the `mark` back to an `ICommitParticipant`, and only while a unit of work commits an
-  attempt of the consumer's command in that flow; everywhere else it is `null`. Why public: the participant that
+  attempt of the consumer's command in that flow, outside the domain event handlers of that commit; everywhere else
+  it is `null`. Why public: the participant that
   writes the mark is registered by `Koto.Messaging.Wolverine`, and the mark must come from the flow, so that no other
   commit can see it.
 
@@ -271,7 +294,8 @@ transaction.** The consumer writes the mark after the commit instead (at least o
 > the mark are saved together or not at all. Every other commit of a unit of work throws `InvalidOperationException`
 > before it writes anything: a command sent from `ToCommandAsync` instead of returned, a pipeline behavior registered
 > before `AddTransactionBehavior()` that commits in a scope of its own (an audit row), a second command sent by a
-> wrapper of `ICqrsDispatcher`, the same command sent again after it committed. Put such a write into the command: a
+> wrapper of `ICqrsDispatcher`, the same command sent again after it committed. A consumer handled inline from
+> `ToCommandAsync` throws as well: a step of a message does not run inside another one. Put such a write into the command: a
 > domain event handler writes it in the command's transaction; what must survive a refusal is the command's outcome;
 > a command that must follow is the next message (an integration event of the command, whose consumer sends it). A
 > task the command started without awaiting it is not part of the message: its later commits carry no mark.
@@ -284,8 +308,8 @@ transaction.** The consumer writes the mark after the commit instead (at least o
 > message it lets one commit through: the first successful attempt of the consumer's command. A consumer of messages
 > runs its two steps through `CommandTransaction.OnlyTheCommandCommits(consumer, command, mark, step)`: computing the
 > command (`command: null`, nothing commits) and sending it (the type of the command). A commit participant reads
-> `CommandTransaction.MarkOfTheMessage` to get the `mark` for exactly that commit. `IntegrationEventConsumerBase` does
-> all of it for you.
+> `CommandTransaction.MarkOfTheMessage` to get the `mark` for exactly that commit (a domain event handler of the
+> commit gets `null`). A step does not run inside another step. `IntegrationEventConsumerBase` does all of it for you.
 
 **`src/Koto.Application/README.md`, the paragraph on conflicts and Warning 1104:**
 
@@ -300,7 +324,7 @@ transaction.** The consumer writes the mark after the commit instead (at least o
 > throws. Audit rows go into a domain event handler; a record that must survive a refusal is the command's outcome; a
 > command that must follow is the next message.
 
-**`docs/migrations/0.5.0-preview.9-to-0.5.0-preview.10.md`:** the section "Ломающие изменения" above, items 1–8, as is.
+**`docs/migrations/0.5.0-preview.9-to-0.5.0-preview.10.md`:** the section "Ломающие изменения" above, items 1–8 (with 6a), as is.
 
 **ADR-042 / ADR-037, revision note (Russian, for the ADR):**
 
@@ -310,7 +334,8 @@ transaction.** The consumer writes the mark after the commit instead (at least o
 > никто; пока она отправляется — только её попытка, а коммит вне транзакции, команда другого типа и та же команда
 > после успеха бросают. Консьюмер выполняет оба шага через `CommandTransaction.OnlyTheCommandCommits(consumer, command,
 > mark, step)`; отметка лежит в состоянии потока, участник коммита берёт её через `CommandTransaction.MarkOfTheMessage`.
-> Задача, пережившая команду или сообщение, к потоку не относится и отметку не видит.
+> Задача, пережившая команду или сообщение, к потоку не относится и отметку не видит; обработчик доменного события
+> коммита её тоже не получает. Шаг сообщения внутри другого шага — исключение.
 
 **`PackageReleaseNotes` / `PLAN.md`, one line:**
 
@@ -324,6 +349,9 @@ transaction.** The consumer writes the mark after the commit instead (at least o
   (`*IUnitOfWork.CommitAsync was called by WriteTwoNotes*` → `*a unit of work in this flow committed while the
   transaction of WriteTwoNotes is open*`). Файл не закреплён ни за одним потоком, без правки быстрый прогон красный.
 - `tests/Fixtures/Parcels/Audited.cs` — новый файл в общей фикстуре (см. «Решил сам»).
+- `tests/Koto.Testing.Tests/InMemoryDuplicateKeyWarningTests.cs` — новый файл в чужом тестовом проекте: 1104 для
+  хранилища в памяти проверяется только там, где есть ссылка на `Koto.Testing`. Файл потока Д
+  (`InMemoryDuplicateKeyTests.cs`) не тронут.
 - `src/Koto.Application/IUnitOfWork.cs`, XML-док `ICommitParticipant` (не мой файл, не правил). Предлагаю добавить в
   конец `<summary>`: `A participant of a consumer of messages asks CommandTransaction.MarkOfTheMessage what to write: it
   is non-null only in the commit of an attempt of the consumer's command.`
@@ -344,19 +372,19 @@ transaction.** The consumer writes the mark after the commit instead (at least o
   Окно «между выходом команды из диспетчера и `finally` шага» из прошлой версии отчёта закрыто по построению (Б-1).
 - **Время в замере «после»** снято на загруженной машине (см. «Замер»): аллокации доказаны, время в пределах разброса,
   окончательное слово — за замером оркестратора.
-- **1104 в хранилище в памяти** проверить тестом не мог: `DuplicateKey` появился на `fix/review-2026-12` после моей
-  базы. Текст разобран в п. 5 «Сделано»; после слияния стоит добавить проверку в тест `Koto.Testing` на дубликат.
 - **Строка 1102 про ожидание `LockAsync`** — в плане отложена на после слияния Б, в брифе её нет.
 
 ## Проверки
 
-На `a80e5c9`:
+На итоговом дереве (после слияния `7da8444` и теста 1104 в памяти):
 
 - `dotnet build Koto.slnx` — 0 предупреждений, 0 ошибок.
-- `scripts/test-fast.sh --all` — зелёный (16 сборок).
+- `scripts/test-fast.sh --all` — зелёный (17 сборок, вместе с `Bonus.Tests` 133/133).
 - Тесты своих пакетов с Docker: `Koto.Messaging.Wolverine.Postgres.Tests` 81/81, `Koto.EventSourcing.Marten.Tests`
-  55/55, `Koto.Infrastructure.EFCore.Tests` 68/68, `Koto.Messaging.Wolverine.Tests` 64/64 (с Kafka),
-  `Koto.Application.Tests` 228/228.
+  55/55, `Koto.Infrastructure.EFCore.Tests` 69/69, `Koto.Messaging.Wolverine.Tests` 64/64 (с Kafka),
+  `Koto.Application.Tests` 235/235, `Koto.Testing.Tests` 169/169 (1 пропущен).
+- `samples/Bonus/Bonus.Tests` вместе с Integration — 138/138: консьюмеры саги из примера живут под новыми правилами
+  без правок.
 - `python3 scripts/sync-snippets.py --check` — `out of date: nothing`; `python3 scripts/check-skill-names.py` —
   `329 references, all known`.
 - Полный `dotnet test Koto.slnx`, нагрузку и `kill -9` не запускал (правило 3).
@@ -422,3 +450,25 @@ Marten добавлен отдельный тест, в котором перв�
 Сделано, п. 5 «Сделано». Тесты: `TransactionConflictTests.A_duplicate_that_gave_up_names_the_key_the_database_named_without_the_values_of_the_row`
 и `DuplicateKeyWarningTests.A_duplicate_that_gave_up_names_the_constraint_and_not_the_values_of_the_row` (PostgreSQL,
 `Include Error Detail=true`).
+
+### Перепроверка ревьюера (голова `61b1935`): «принять», мелочи П-1…П-3
+
+**П-1. Шаг внутри шага обходит «одна команда на сообщение» и «ничего не коммитит в `ToCommandAsync`».** Принято,
+`3b8c229`. `EnterConsumer` бросает исключение, если живой поток сам шаг консьюмера; текст называет оба консьюмера и
+говорит, что делать. Консьюмер, вызванный внутри команды шага, идёт через поток команды и под запрет не попадает. Пробы
+ревьюера вошли как `CommandFlowTests.A_step_inside_the_computing_step_is_refused_and_its_command_does_not_run` и
+`…the_sending_step…`; обратный случай — `A_consumer_invoked_inside_the_command_of_a_step_is_not_a_step_inside_a_step`.
+
+**П-2. В окне коммита отметку видел код обработчиков доменных событий.** Принято, `3b8c229`. Состояние коммита попытки
+стало одним байтом (`None` → `Allowed` → `Running` ↔ `Handling`): пока исполняется обработчик доменного события,
+`MarkOfTheMessage` отвечает `null`; участникам после обработчиков отметка выдаётся. XML-док обоих членов поправлен.
+Тест `CommandFlowTests.A_domain_event_handler_of_the_commit_gets_no_mark_and_the_participant_after_it_does`.
+
+**П-3. Публичная поверхность.** Без действий: оркестратор принял два члена.
+
+### Оркестратор: слияние и 1104 в памяти
+
+`fix/review-2026-12` (`7da8444`) влит без конфликтов (`949eaab`). `Bonus.Tests` с Integration зелёные, консьюмеры саги
+правок не потребовали. Отложенный тест на 1104 в хранилище в памяти дописан:
+`Koto.Testing.Tests/InMemoryDuplicateKeyWarningTests.A_duplicate_that_gave_up_says_which_aggregate_was_stored_already`.
+
