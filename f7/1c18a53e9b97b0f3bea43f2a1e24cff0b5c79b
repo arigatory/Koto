@@ -1,0 +1,33 @@
+tests/Koto.Application.Tests/CommandFlowTests.cs
+  s_21ef8194a1d2a9::t_7ac0dda7458e21 149-151,216
+  s_21ef8194a1d2a9::t_41bed5d5adf01e 293-325,327,330,332,334,336,363
+  s_21ef8194a1d2a9::t_4bbeca6382b102 326,328-329,331,333,335,337-362
+src/Koto.Messaging.Wolverine/Consuming/IntegrationEventConsumerBase.cs
+  s_21ef8194a1d2a9::t_e901a167e4e855 316-317
+  s_21ef8194a1d2a9::t_4bbeca6382b102 324,328-336,346,363-365
+  s_21ef8194a1d2a9::t_7ac0dda7458e21 323,325-327,337,339-342
+tests/Koto.Messaging.Wolverine.Tests/OneCommitPerMessageTests.cs
+  s_21ef8194a1d2a9::t_41bed5d5adf01e 1-2,30-51,54-58,64,67-68,75-117,122-123,128-154,210-212,324-382
+src/Koto.Application/CQRS/NestedCommandException.cs
+  s_21ef8194a1d2a9::t_7ac0dda7458e21 66,127-130,132-133,136-139,203
+  s_21ef8194a1d2a9::t_e901a167e4e855 35-37
+src/Koto.Application/Pipeline/CommandTransaction.cs
+  s_21ef8194a1d2a9::t_4bbeca6382b102 48,50-57
+  s_21ef8194a1d2a9::t_7ac0dda7458e21 31-36,43-44,47,49
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f71c18a53e9b97b0f3bea43f2a1e24cff0b5c79b",
+  "prompts": {},
+  "sessions": {
+    "s_21ef8194a1d2a9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2f7ca1cf-8eae-44ce-a82d-3f7431aae936",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
