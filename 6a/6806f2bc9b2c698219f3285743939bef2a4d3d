@@ -1,0 +1,43 @@
+src/Koto.Application/HandlerRegistrationValidator.cs
+  s_1297fc310f057d::t_595c1491294031 40-42
+  s_1297fc310f057d::t_09e3f374b82959 43
+src/Koto.Application/ServiceCollectionExtensions.cs
+  s_1297fc310f057d::t_595c1491294031 99,155
+src/Koto.Domain/Events/DomainEvent.cs
+  s_1297fc310f057d::t_595c1491294031 12
+tests/Koto.Application.Tests/HandlerValidationTests.cs
+  s_1297fc310f057d::t_bfd18180bee62a 86-104,196-198
+src/Koto.Application/DomainEvents/DomainEventHandlersCheck.cs
+  s_1297fc310f057d::t_595c1491294031 14,53-61,65-75,79,82,87-117
+tests/Fixtures/EventRules.Domain/Shelf.cs
+  s_1297fc310f057d::t_bfd18180bee62a 14-18
+tests/Koto.Application.Tests/Koto.Application.Tests.csproj
+  s_1297fc310f057d::t_bfd18180bee62a 27
+tests/Fixtures/ParcelContracts/ParcelContracts.csproj
+  s_1297fc310f057d::t_bfd18180bee62a 3-4
+tests/Koto.Application.Tests/KotoStartupChecksTests.cs
+  s_1297fc310f057d::t_bfd18180bee62a 319-320,322,327-333,338-363
+  s_1297fc310f057d::t_cc854957c03654 364
+tests/Fixtures/ParcelContracts/Parcels.cs
+  s_1297fc310f057d::t_bfd18180bee62a 20-22
+tests/Fixtures/EventRules/Events.cs
+  s_1297fc310f057d::t_bfd18180bee62a 129-158
+docs/review-fixes/r5-startup.md
+  s_1297fc310f057d::t_39290b69b98e69 32,34-35,71-72,76-78,92-94,101,105-120
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "6a6806f2bc9b2c698219f3285743939bef2a4d3d",
+  "prompts": {},
+  "sessions": {
+    "s_1297fc310f057d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "29ad2df7-ffc9-4101-b4f5-ce8ee34cbec4",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
