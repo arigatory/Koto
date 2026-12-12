@@ -47,7 +47,6 @@ public sealed class PartnerClient(HttpClient http) : ServiceHttpClient(http), IP
 
     public static string TopUpKey(Guid topUpId) => $"top-up-{topUpId}";
 
-    #region snippet:saga-partner-client
     // The key makes the call safe to repeat: the client's own retries, the message's and the job's all send the same one.
     private async Task<Result> ApplyAsync(string path, string key, object? body, CancellationToken ct)
     {
@@ -70,6 +69,7 @@ public sealed class PartnerClient(HttpClient http) : ServiceHttpClient(http), IP
         return answer.Value.Key == key ? Result.Ok : new PartnerAnswerNotUnderstood();
     }
 
+    #region snippet:saga-partner-client
     // A refusal is a 4xx with the partner's code. On 429 and 5xx the body is not read, whatever it says: the call may
     // have been applied, so the answer is read by its status alone — unknown.
     private async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
@@ -78,7 +78,7 @@ public sealed class PartnerClient(HttpClient http) : ServiceHttpClient(http), IP
         if (response.StatusCode == HttpStatusCode.TooManyRequests || (int)response.StatusCode >= 500) response.Content = null;
         return response;
     }
+    #endregion
 
     private sealed record Applied(string? Key);
-    #endregion
 }

@@ -48,6 +48,32 @@ SQL of EF Core on PostgreSQL is traced by Npgsql. For EF-level spans `OpenTeleme
 tracing.AddEntityFrameworkCoreInstrumentation();
 ```
 
+## The SQL lines of EF Core
+
+EF Core logs every command at `Information` (category `Microsoft.EntityFrameworkCore.Database.Command`).
+`AddKotoObservability` installs Serilog, so the `Logging:LogLevel` settings do not apply to that category; move the line
+down in EF Core itself:
+
+```csharp
+// using Microsoft.EntityFrameworkCore.Diagnostics;
+builder.Services.AddKotoEFCore<OrderDbContext>(o => o
+    .UseNpgsql(connectionString)
+    .ConfigureWarnings(w => w.Log((RelationalEventId.CommandExecuted, LogLevel.Debug))));
+```
+
+## The retry lines of the HTTP client
+
+In an outage of another service `AddServiceHttpClient` writes a `Warning` or `Error` line of Polly for every attempt,
+retry and circuit event (category `Polly`), and they drown the lines a person must see. `Logging:LogLevel` does not apply
+here either; lower their severity in Polly:
+
+```csharp
+// using Polly.Telemetry;
+builder.Services.Configure<TelemetryOptions>(o => o.SeverityProvider = _ => ResilienceEventSeverity.Debug);
+```
+
+The call's own result still says that it failed.
+
 ## Upgrading from 0.5.0-preview.9
 
 `ObservabilityOptions.CorrelationIdProvider` is gone: the enricher reads `Koto.Application.CorrelationContext.Current`.

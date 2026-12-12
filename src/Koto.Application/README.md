@@ -50,7 +50,9 @@ Wiring mistakes stop the application before the first command, with a message th
 
 - at registration: a command or query in the scanned assemblies has no handler, or more than one; declares a
   result wrapper as its result (`ICommand<Result<Guid>>` instead of `ICommand<Guid>`); declares a nullable result
-  (`IQuery<OrderDto?>` — `AppResult` never carries `null`: answer with a typed not-found error of the catalog);
+  (`IQuery<OrderDto?>` — `AppResult` never carries `null`: answer with a typed not-found error of the catalog); a query
+  handler takes `IUnitOfWork` (a query that writes is a command; the check reads the handler's own constructor
+  parameters, so a unit of work behind another service is not seen, and `ValidateHandlers = false` turns the check off);
 - before the first command: `AddTransactionBehavior()` without a registered `IUnitOfWork`; a registered
   `IUnitOfWork` without `AddTransactionBehavior()` — every command would answer success and nothing would be
   committed; behaviors out of
@@ -134,6 +136,9 @@ Errors found by a validator are bound to their field by the library (see `Koto.V
 
 Do not return `x.FirstError` — it is one error of several, and the compiler rejects it (`KOTO002`). Return `x.Errors`.
 
+A result of an interface type does not convert by itself (a C# rule): for `IQuery<IReadOnlyList<T>>` write
+`return AppResult<IReadOnlyList<T>>.Success(found);`.
+
 ## Envelope — the shape of a refusal; the whole answer on transports without a status
 
 ```jsonc
@@ -199,13 +204,17 @@ what helps, and the failed result is logged at `Information` like any other.
 ### Locking two aggregates
 
 A command that changes two aggregates other commands change at the same time — a transfer from one account to another —
-loses races under load: each waits for the other's rows, the loser repeats, opposite transfers deadlock. It locks them
-first, once, at the start of the handler, before reading either:
+loses races under load: each waits for the other's rows, the loser repeats, opposite transfers deadlock. The command
+locks both first, once, at the start of the handler, before reading either:
 
 ```csharp
 await accounts.LockAsync([command.From, command.To], ct);
-var sender = await accounts.GetByIdAsync(command.From, ct);
 ```
+
+A transfer itself is an aggregate of its own with its id from the client: the command creates it, the handlers of its
+domain event change the two accounts, and the same request sent again is answered by the stored transfer
+([samples/Bonus](https://github.com/arigatory/Koto/tree/main/samples/Bonus)). A command that changes the sender itself
+would move the points again on a client's retry.
 
 `IRepository.LockAsync` / `IEventSourcedRepository.LockAsync` lock the rows in the order of their ids until the command
 commits or rolls back, so the commands wait in turn instead of conflicting, and never in a circle. A lock waits at most
@@ -214,7 +223,9 @@ PostgreSQL, Marten, `InMemoryRepository` of Koto.Testing); a hand-written reposi
 until it does. `LockAsync` throws `InvalidOperationException` outside the transaction of a command, when called a second
 time in the same transaction (put every id into one call), and over an aggregate the unit of work has already read (its
 version was read before the lock). When the second id is known only after reading the first aggregate, read the id
-without the aggregate first (a query), then lock both and load them.
+without the aggregate first (a query), then lock both and load them; if the reference differs now,
+`throw new DBConcurrencyException(…)` and the command repeats. If a domain event handler finds the second aggregate, move
+that lookup into the command the same way, or make the second change an integration event.
 
 Every attempt records how long it held its transaction in `koto.transaction.duration` (`koto.transaction.outcome`:
 `committed` / `rolled-back`); one held longer than `AddTransactionBehavior(slowTransaction: …)` (default 500 ms,
@@ -229,26 +240,49 @@ timeout, a row changed by another command) spent its time waiting for that row, 
 wait for each other, and a deadlock costs PostgreSQL's `deadlock_timeout` (1 s). A short computation without network or side effects between the read and the write
 (a password hash, tens of milliseconds) may stay inside, as long as a rate limiter stands before the command.
 
+When a command gives up on a unique violation, Warning 1104 names the key in the database's words, e.g.
+`23505: duplicate key value violates unique constraint "IX_Users_Email"`. Only the first line of the message is logged:
+the values of the row (PostgreSQL's `DETAIL`) stay out of the log.
+
 ## Domain events
 
 A domain event does not leave the transaction (ADR-040). `IUnitOfWork.CommitAsync` saves the changes, takes the
 events off the aggregates and hands them to their `IDomainEventHandler<TEvent>`s (`DomainEventDispatcher`) in the same
 transaction, before it commits:
 
+<!-- snippet:bonus/transfer-handlers -->
 ```csharp
-public sealed class CreditTheRecipient(IAccountRepository accounts) : IDomainEventHandler<PointsSent>
+/// <summary>The sender gives the points: refused when frozen or short of points, and so is the transfer.</summary>
+public sealed class DebitTheSender(IAccountRepository accounts) : IDomainEventHandler<TransferMadeDomainEvent>
 {
-    public async Task<AppResult> HandleAsync(PointsSent sent, CancellationToken ct)
+    public async Task<AppResult> HandleAsync(TransferMadeDomainEvent made, CancellationToken ct)
     {
-        var recipient = await accounts.GetByIdAsync(sent.To, ct);
-        if (recipient is null) return new AccountNotFound(sent.To);
-        return recipient.Receive(sent.Points);
+        var sender = await accounts.GetByIdAsync(made.From, ct);
+        if (sender is null) return new AccountNotFound(made.From.Value);
+
+        return sender.Send(made.Points);
+    }
+}
+
+/// <summary>The recipient takes the points: refused when frozen, and so is the transfer.</summary>
+public sealed class CreditTheRecipient(IAccountRepository accounts) : IDomainEventHandler<TransferMadeDomainEvent>
+{
+    public async Task<AppResult> HandleAsync(TransferMadeDomainEvent made, CancellationToken ct)
+    {
+        var recipient = await accounts.GetByIdAsync(made.To, ct);
+        if (recipient is null) return new AccountNotFound(made.To.Value);
+
+        return recipient.Receive(made.Points);
     }
 }
 ```
+<!-- /snippet -->
 
 - A handler handles one concrete event: Koto finds handlers by the exact type of the event, so a handler of
-  `DomainEvent`, of an abstract event or of an interface would never run — the service does not start with one.
+  `DomainEvent`, of an abstract event, of an interface or of an event that other events derive from would not run for
+  them — the service does not start with one. Make a shared base `abstract`, handle each concrete event, and put the
+  common code in a service the handlers call. If the base is raised itself, give both an abstract base. Handlers
+  registered by hand are checked too, except factory registrations.
 - A handler may change other aggregates through their repositories and publish integration events. Several handlers
   of one event run in the order of their full type names; events its changes raise are handled in the next round, up
   to `DomainEventDispatcher.MaxRounds` (10): a longer chain is a cycle and stops the commit with the chain in the message.
@@ -263,6 +297,53 @@ public sealed class CreditTheRecipient(IAccountRepository accounts) : IDomainEve
   event-sourced aggregate marks one base type of its events, and an event of it that gains a handler derives from
   `DomainEvent` directly. The events checked are those of the domain: the scanned assemblies and the assemblies of the
   types their handlers and repositories name (`KotoApplicationAssemblies.DomainAssemblies`), not every referenced one.
+
+### A unit of work of your own
+
+`Koto.Infrastructure.EFCore`, `Koto.EventSourcing.Marten` and `Koto.Testing` bring theirs. A store of your own
+implements `IUnitOfWork` (registered as scoped). `MyStore` below stands for your storage:
+
+```csharp
+public sealed class MyUnitOfWork(MyStore store, DomainEventDispatcher domainEvents, IEnumerable<ICommitParticipant> participants)
+    : IUnitOfWork
+{
+    public Task BeginTransactionAsync(CancellationToken ct = default) => store.BeginAsync(ct);
+
+    public async Task CommitAsync(CancellationToken ct = default)
+    {
+        CommandTransaction.EnsureTheCommandCommits();   // the first line
+        WolverineHandlerFlow.EnsureACommandWrites(typeof(MyStore));   // not a Wolverine handler saving by itself
+
+        await domainEvents.DispatchAsync(async token =>
+        {
+            await store.SaveAsync(token);               // written, not committed: the handlers see it
+            return store.TakeRaisedEvents();            // the aggregates' DomainEvents, then ClearDomainEvents()
+        }, ct);
+
+        foreach (var participant in participants)       // the consumer's mark "consumed"
+            await participant.BeforeCommitAsync(store.Transaction, ct);
+
+        await store.CommitAsync(ct);
+    }
+
+    public Task RollbackAsync(CancellationToken ct = default) => store.RollbackAndForgetAsync(ct);
+}
+```
+
+- A unit of work calls `CommandTransaction.EnsureTheCommandCommits()` first thing in `CommitAsync`. It throws when the
+  commit is not the one `TransactionBehavior` makes for the command whose transaction is open in this flow (a commit from
+  the handler, from a domain event handler, from a unit of work of another scope). In the flow of a consumer's message it
+  lets one commit through: the first successful attempt of the consumer's command.
+- `RollbackAsync` also forgets what the attempt tracked: the command may run again in the same scope.
+- A lost write race must surface as `System.Data.DBConcurrencyException` (or a `DbException` with SQLSTATE 40001,
+  40P01, 55P03 or 23505): that is what `TransactionBehavior` repeats.
+- With the Postgres store of processed messages, `store.Transaction` is the open `System.Data.Common.DbTransaction`.
+
+A consumer of messages of your own (`IntegrationEventConsumerBase` does all of it) runs its two steps through
+`CommandTransaction.OnlyTheCommandCommits(consumer, command, mark, step)`: computing the command (`command: null`, nothing
+commits) and sending it (the type of the command). A commit participant reads `CommandTransaction.MarkOfTheMessage` to get
+the `mark` for exactly that commit (a domain event handler of the commit gets `null`). A step does not run inside another
+step.
 
 ## Events
 
@@ -305,6 +386,10 @@ EF Core with `ToPagedListAsync` in `Koto.Infrastructure.EFCore`.
   `TransactionBehavior`, and `IUnitOfWork.CommitAsync` from a handler while it is open throws. A command that wrote
   and then refused returns an outcome instead; a call to another system moves before or after the command; a command
   that writes nothing becomes an `IQuery<T>`.
+- A handler of an event that other events derive from, and a query handler that takes `IUnitOfWork`, stop the start.
+- In the flow of a consumer's message only the consumer's command commits, once; new members of `CommandTransaction`
+  (`OnlyTheCommandCommits`, `MarkOfTheMessage`) and the type `WolverineHandlerFlow`, which the storage packages ask before
+  they save in a Wolverine handler.
 
 Guide with before/after code: [From 0.5.0-preview.9 to preview.10](https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md#from-050-preview9-to-preview10).
 

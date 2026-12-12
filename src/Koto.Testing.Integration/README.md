@@ -81,3 +81,8 @@ await kafka.PublishAsync("explicit.topic", payload);                            
 ```
 
 No Testcontainers dependency: container lifecycle stays in your fixture — these pieces compose with any host/container layout (single service, multi-service saga, in-memory TestServer).
+
+## An empty queue
+
+Wolverine keeps a handled message in `wolverine_incoming_envelopes` for 5 minutes with `status = 'Handled'`: the queue is
+empty when no row has `status <> 'Handled'`.

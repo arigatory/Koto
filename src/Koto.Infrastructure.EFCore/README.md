@@ -68,13 +68,19 @@ A change of any part of the aggregate (a new order line, a changed owned value) 
 so two requests that both read "9 lines of 10" cannot both add the tenth. The request that loses the race is not an
 exception for the caller: `TransactionBehavior` (Koto.Application) rolls the attempt back and runs the command again in the
 same scope and, if it keeps losing, answers `general.aggregate.conflict` (409). A unique-key violation is answered with `general.aggregate.already-exists` (409).
+A `KotoDbContext` is not saved by a Wolverine handler. `SaveChanges` / `SaveChangesAsync` in the flow of one, outside
+the transaction of a command it sent, throws before anything is written (ADR-042): the handler sends a command through
+`ICqrsDispatcher`, and the command's handler makes the write. Requests, scheduled jobs and tests are not Wolverine
+handlers: for them the check is one read and costs nothing.
+
 A lost race is not an error in the log either: `AddKotoEFCore` lowers EF Core's own lines about a statement that lost a
-race for a row (`Database.Command[20102]` "Failed executing DbCommand", `Update[10000]`) to `Debug` without the
-exception, for a row changed by another command, a serialization failure (`40001`), a deadlock (`40P01`) and a lock
-timeout (`55P03`). Every other database error keeps EF Core's `Error` with its stack trace. A failed commit is logged by Koto as well
-(one `Error` line, answered 500); to quiet EF Core's own lines about it, set the level of the categories
+race for a row or for a key (`Database.Command[20102]` "Failed executing DbCommand", `Update[10000]`) to `Debug` without
+the exception: a row changed by another command, a serialization failure (`40001`), a deadlock (`40P01`), a lock timeout
+(`55P03`) and a unique violation (`23505`, a client's repeat of a creation). Outside a command the exception still
+reaches the caller. Every other database error keeps EF Core's `Error` with its stack trace. A failed commit is logged by
+Koto as well (one `Error` line, answered 500); to quiet EF Core's own lines about it, set the level of the categories
 `Microsoft.EntityFrameworkCore.Update` and `Microsoft.EntityFrameworkCore.Database.Command` in the service's logging
-configuration.
+configuration (with `AddKotoObservability` that configuration does not apply, see its README).
 
 ```csharp
 // The last writer wins, on purpose: an append-only log, a cache entry.
@@ -88,7 +94,8 @@ before reading them. `Repository<TAgg, TId>.LockAsync` runs one statement in the
 in the order of the key, a wait longer than two seconds is a lost race (`55P03`) that `TransactionBehavior` repeats.
 PostgreSQL only: another provider throws `NotSupportedException`. See "Locking two aggregates" in Koto.Application.
 The two-second `lock_timeout` holds only inside `LockAsync` (to the end of that command's transaction); Koto sets none for
-other commands. A timeout in the connection string would hold for everything that uses the string, migrations and
+other commands. So a command that writes a locked row without `LockAsync` waits for it with no limit, holding its pooled
+connection. A timeout in the connection string would hold for everything that uses the string, migrations and
 Wolverine's tables included, and has not been measured.
 
 ### An aggregate loads whole
@@ -205,6 +212,8 @@ The query must be ordered (`OrderBy`), otherwise page boundaries are undefined.
   `ICommitParticipant`s; `HasActiveTransaction` / `CurrentTransaction` are gone.
 - `IUnitOfWork.CommitAsync` from a handler while its command runs throws: it committed the first half of the command,
   and the behavior opened a second transaction for the rest. Return the result; the behavior commits.
+- A Wolverine handler (or a consumer in `ToCommandAsync`) that saves the context itself, through a service a factory
+  built, throws at the save.
 
 Guide with before/after code: [From 0.5.0-preview.9 to preview.10](https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md#from-050-preview9-to-preview10).
 

@@ -138,13 +138,21 @@ id), the commit throws `System.Data.DBConcurrencyException` and nothing is saved
 attempt back and runs the command again in the same scope, and after the last attempt answers
 `general.aggregate.conflict` (409).
 
+Marten logs a lost race itself, before Koto repeats the command: `Error` lines in the category `Marten.IDocumentStore`
+("Marten encountered an exception executing select …mt_quick_append_events", "Failure trying to rollback after a failed
+unit of work"). Do not alert on that category, or silence it (`"Logging": { "LogLevel": { "Marten.IDocumentStore":
+"Critical" } }`), which hides its other errors too; a command that fails is still logged by `LoggingBehavior`. With
+`AddKotoObservability` the `Logging` settings do not apply (it installs Serilog): filter by the category in the log
+backend.
+
 A command over two streams other commands append to at the same time (a payment from one till to another) locks them
 first: `await tills.LockAsync([command.From, command.To], ct)` at the start of the handler, before reading them. The
 repository runs `SET LOCAL lock_timeout = '2s'; SELECT id FROM mt_streams WHERE id = ANY(@ids) ORDER BY id FOR UPDATE` in
 the transaction of the command, so the commands wait in turn instead of conflicting. See "Locking two aggregates" in
 Koto.Application.
 The two-second `lock_timeout` holds only inside `LockAsync` (to the end of that command's transaction); Koto sets none for
-other commands. A timeout in the connection string would hold for everything that uses the string, Marten's
+other commands. So a command that writes a locked stream without `LockAsync` waits for it with no limit, holding its
+pooled connection. A timeout in the connection string would hold for everything that uses the string, Marten's
 schema migrations and Wolverine's tables included, and has not been measured.
 
 The unit of work is a database transaction on the session, held while the handler runs: SQL the handler runs on
@@ -153,6 +161,10 @@ throws, a conflict, an integration event without a route — rolls the transacti
 `RollbackAsync` does, so the next command of the scope (or a later `CommitAsync`) writes nothing of it. Each commit
 takes a fresh Wolverine outbox, so the integration events of a failed attempt never leave with a later commit of the
 scope.
+
+A session of the store is not saved by a Wolverine handler: `SaveChangesAsync` in the flow of one, outside the
+transaction of a command it sent, throws before Marten writes (ADR-042) — the scope's `IDocumentSession` and a session the
+handler opened from `IDocumentStore` alike. The handler sends a command through `ICqrsDispatcher`.
 
 Saving the session is committing that transaction, so while a command runs only the unit of work does it:
 `session.SaveChangesAsync()` in a handler (or in a domain event handler) throws and the command rolls back. Outside a
@@ -218,6 +230,7 @@ aggregates are cleared only after the commit succeeds; `RollbackAsync` discards 
   event handlers of the aggregates' events (ADR-040); a Wolverine handler does not take `IDocumentSession` (ADR-042).
 - `session.SaveChangesAsync()` while a command runs throws: it committed the command's transaction halfway. Store the
   documents and return; the unit of work commits them. `IUnitOfWork.CommitAsync` from the handler throws the same way.
+- A session saved by a Wolverine handler (or a consumer in `ToCommandAsync`) outside a command throws at the save.
 
 Guide with before/after code: [From 0.5.0-preview.9 to preview.10](https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md#from-050-preview9-to-preview10).
 

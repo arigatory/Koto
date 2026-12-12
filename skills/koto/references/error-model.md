@@ -11,10 +11,6 @@ One failure travels as a value from the aggregate to the client. Three layers, o
 ## 1. Define errors as records
 
 ```csharp
-// Domain — the rule and the data the client needs to react to it. Application — what only a handler can know.
-public sealed record OrderAlreadyCancelled(OrderId OrderId)
-    : Error("shop.order.already-cancelled", "The order is already cancelled.");
-
 public sealed record OrderNotFound(Guid OrderId) : Error("shop.order.not-found", "There is no such order.");
 ```
 
@@ -48,7 +44,7 @@ Add to an error only when the handler knows something the domain does not:
 
 ## 4. Validation (Koto.Validation)
 
-Binding comes first: `T` must be sent (body, route, query string), `T?` may be absent, an unreadable body is `general.request.malformed`. The handler parses the values it needs (`if (email.IsFailure) return email.Errors.ForField(nameof(command.Email));`). A validator covers what never reaches the domain, and `ValidationBehavior` answers one error per failure, bound to its field:
+Binding comes first: `T` must be sent (body, route, query string), `T?` may be absent (a value-type property outside the constructor is checked only when marked `required`: `public required int Quantity { get; init; }`), an unreadable body is `general.request.malformed`. The handler parses the values it needs (`if (email.IsFailure) return email.Errors.ForField(nameof(command.Email));`). A validator covers what never reaches the domain, and `ValidationBehavior` answers one error per failure, bound to its field:
 
 | Rule | Answer |
 |---|---|
@@ -60,13 +56,9 @@ Binding comes first: `T` must be sent (body, route, query string), `T?` may be a
 ## 5. On the wire: the result, or the envelope of a refusal
 
 ```json
-HTTP 200  { "id": "7c9e…", "lines": [ … ] }
-HTTP 204
-
-HTTP 409  { "success": false, "result": null,
-            "errors": [ { "code": "shop.order.already-cancelled", "message": "The order is already cancelled.",
-                          "field": null, "details": { "orderId": "7c9e…" } } ],
-            "correlationId": "0f3c…", "timestamp": "2026-11-29T12:05:09Z" }
+HTTP 200  { "id": "7c9e…" }          HTTP 204
+HTTP 409  { "success": false, "result": null, "errors": [ { "code": "shop.order.already-cancelled",
+            "message": "…", "field": null, "details": { "orderId": "7c9e…" } } ], "correlationId": "0f3c…", "timestamp": "…" }
 ```
 
 - On HTTP a success is the result itself (a void command: 204); only a refusal is the envelope. `details` is the record properties of the whole chain; `field` is camelCased.
@@ -83,38 +75,27 @@ HTTP 409  { "success": false, "result": null,
 | code contains `.already-` or ends with `.conflict` (`general.aggregate.conflict` after the command repeats ran out) | 409 |
 | code ends with `.unauthorized` / `.forbidden` | 401 / 403 |
 | code ends with `.rate-limited` / `.upstream-unavailable` / `.upstream-timeout` / `.upstream-failed` | 429 / 503 / 504 / 502 |
-| Koto's own codes, by the whole code: `general.method.not-allowed`, `general.media-type.unsupported`, `general.server.internal-error` / `general.server.failed`, `general.server.unavailable`, `general.response.empty` / `general.remote.unknown-error` (a domain's `*.not-allowed` stays 422) | 405, 415, 500, 503, 502 |
 | code starts with `general.` or `validation.` — a request not understood; a `field` does not change the status | 400 |
 | anything else — a business rule said no | 422 (`FallbackStatusCode`) |
-| an exception mapped with `Map<TException>(e => error)` | the status of that error's code |
-| a request aborted by the client | 499, no body |
-| an answer no endpoint wrote (401, 403, unknown route, 405, 415, 429, 500, 503) | its own status and code; another 4xx `general.request.refused`, 5xx `general.server.failed` (`details.status`) |
-| any other exception (`UseKotoApi` / `UseKotoErrorResponses`) | 500 |
 
+Exceptions, aborted requests, answers no endpoint wrote and the library's own codes: the Koto.Api.AspNetCore README.
 Configure with `AddKotoApi(o => o.Map(...))` / `AddKotoAspNetCore(o => o.Map(...))`. Map an exception only when a client can act on it.
 
 ## 6. Clients
 
-- Branch on the status: 2xx is the result (204: none), 4xx/5xx the envelope — switch on `errors[].code`, read `details`, show `message` at the input named by `field`, the rest globally. One helper: `if (res.ok) return res.status === 204 ? undefined : res.json(); throw toEnvelope(await res.json().catch(() => null), res.status)` — a body that is not an envelope (a proxy's page) becomes an error from the status.
+- Branch on the status: 2xx is the result (204: none), 4xx/5xx the envelope — switch on `errors[].code`, read `details`, show `message` at the input named by `field`, the rest globally.
 - Another Koto service: `ServiceHttpClient.ReadResultAsync<T>(Http.GetAsync(…, ct), ct)` → `Result<T>` ([dotnet-service.md](dotnet-service.md#calling-another-service)).
 
 ## 7. Tests
 
-```csharp
-order.Cancel("Again", now).Should().BeFailureWith<OrderAlreadyCancelled>().Which.OrderId.Should().Be(order.Id);
-result.Should().BeFailureWith<OrderNotFound>().Which.OrderId.Should().Be(unknown);   // looked up inside the EnrichedError
-appResult.Should().HaveErrorForField("email");                                      // case-insensitive
-```
-
-Also `BeSuccess()` (`.Which` is the value), `HaveValue(x)`, `HaveError<TError>()` (any position), by code `BeFailureWith("shop.email.malformed")`, `HaveErrors("a", "b")`.
+`BeSuccess()` (`.Which` is the value), `BeFailureWith<OrderNotFound>().Which…` (looked up inside the `EnrichedError`),
+`HaveValue(x)`, `HaveError<TError>()` (any position), `HaveErrorForField("email")`, by code
+`BeFailureWith("shop.email.malformed")`, `HaveErrors("a", "b")`.
 
 ## Migration
 
-Guide with before/after code, a section per preview: `docs/migrations/0.4-to-0.5.md`. Bump every Koto package at once, build, start once, run the tests, do what they say. What they do **not** say (preview.9 → preview.10):
-
-1. On HTTP a success is the result itself (void: 204); a field-bound domain refusal is 422. Clients change with the server.
-2. A missing or `null` non-nullable request value is 400 `general.value.is-required` (in MVC a value type without a default too): make optional ones `T?`.
-3. A write conflict or a lock timeout repeats the command up to 5 times, then 409; a domain event handler's refusal refuses the command.
-4. Remote failures, an empty success and an unknown remote code are 502/503/504/429; writes are retried only with `WithIdempotencyKey`.
-5. Deploy consumers once they have caught up (`koto.consumed_messages`); Marten outside `Development` checks the schema.
-6. Only `TransactionBehavior` commits: a command that committed by itself becomes a saga, an outcome or a query (eight cases in the guide).
+Guide with before/after code, a section per preview:
+https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md. Bump every Koto package at once, build, start
+once, run the tests, do what they say. What they do not say, and clients see (preview.9 → preview.10): a success is the
+result itself (void: 204); a missing non-nullable request value is 400 `general.value.is-required`; a domain refusal bound
+to a field is 422.

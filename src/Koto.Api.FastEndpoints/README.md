@@ -290,6 +290,22 @@ once as an error, details never sent. Two kinds are not faults of the server: a 
 Debug, and an exception mapped with `Map<TException>(e => new SomeError(…))` is answered with that error and the
 status of its code, logged at Information.
 
+## Several hosts in one test process
+
+FastEndpoints keeps its serializer options and its service resolver in static fields, one per process, and every host
+that maps endpoints replaces them. xUnit runs test classes in parallel, so two hosts (`WebApplicationFactory`,
+`TestServer`) starting at once can fail with `InvalidOperationException: This JsonSerializerOptions instance is
+read-only or has already been used…`, now and then. If more than one test class of an assembly starts a FastEndpoints
+host, run the classes one after another:
+
+```csharp
+[assembly: CollectionBehavior(DisableTestParallelization = true)]
+```
+
+A unit test with FastEndpoints' `Factory.Create` in the same assembly takes services from the last mapped host: after
+that host is disposed it throws `ObjectDisposedException`. Keep a host alive for the test, or move such tests to an
+assembly that starts no host.
+
 ## Upgrading from 0.5.0-preview.9
 
 - Every command endpoint has `CheckAsync` (before the command) and `AfterAsync` (after it); a command with an outcome

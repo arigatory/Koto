@@ -29,6 +29,15 @@ The rule behind the table: **ours + theirs is never above what there was**. Less
 - **A command of the job looks at the state.** Between the job's reading and its command the message may have recorded
   the outcome, so `StartCancelling`, `Expire` and every outcome change nothing when the state has moved on.
 
+## The transfer, under load
+
+A transfer is an aggregate with its id from the client; the handlers of its event change the two accounts, and the
+command locks both first (`Bonus.Application/Transfers/TransferPoints.cs`). Measured in a review probe, 2000 transfers
+over 20–40 accounts, 50 requests at once: without `LockAsync` 4–5 % gave up with `409 general.aggregate.conflict` at the
+default 5 attempts (17 % at 3) and opposite transfers deadlocked; with it no command gave up and there was no deadlock, at
+50 and at 200 requests at once. The price is the wait: p95 0.3 s at 50, 0.8 s at 200. `load/transfer-twice.sh` and
+`load/transfer-kill.sh` check that a transfer sent twice, or again after `kill -9`, happens once.
+
 ## Tests
 
 `dotnet test samples/Bonus/Bonus.Tests`. All but one class need no Docker (`scripts/test-fast.sh` runs exactly those):

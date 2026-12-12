@@ -20,7 +20,7 @@ dotnet add package Koto.Testing --prerelease
 | `ErrorCatalog` | `ShouldBeValid(assemblies)` — every error constructs, every code is well-formed and unique; `ShouldBeCovered(tests, assemblies)` — every error is named by a test; `EnrichmentShouldBeComplete(assemblies)` — no handler answers the short form of an error that has a fuller one; `Scan(assemblies)` lists them |
 | `DomainMap` | The domain as a specification in Markdown: what each operation refuses with and raises, what each command answers and with which HTTP status — generated from the code and kept current by a test |
 | `Scenario` | A story of commands and queries played through the real pipeline, each outcome checked on the spot |
-| `InMemoryUnitOfWork` / `InMemoryRepository<TAgg, TId>` / `AddKotoInMemoryPersistence()` | In-memory storage that behaves like a database: each unit of work reads its own copy of an aggregate, writes land on commit, a commit runs the `IDomainEventHandler<T>`s of the raised events first (registered through `AddKotoInMemoryPersistence`, ADR-040), a rollback leaves nothing, and a commit over a change committed first throws `DBConcurrencyException` — like EF Core, so `TransactionBehavior` repeats the command. The unit of work is also the outbox (`IIntegrationEventPublisher`): an integration event leaves with the commit into `InMemoryStore.Published`, and a refused command publishes nothing. For handler tests, scenarios and prototypes |
+| `InMemoryUnitOfWork` / `InMemoryRepository<TAgg, TId>` / `AddKotoInMemoryPersistence()` | In-memory storage that behaves like a database: each unit of work reads its own copy of an aggregate, writes land on commit, a commit runs the `IDomainEventHandler<T>`s of the raised events first (registered through `AddKotoInMemoryPersistence`, ADR-040), a rollback leaves nothing, and a commit over a change committed first throws `DBConcurrencyException`, and a commit that adds an id already stored throws a `DbException` with `SqlState` 23505 — like PostgreSQL, so the command is repeated and answers by its own rule, or `general.aggregate.already-exists` after the last attempt. A commit of the unit of work in the flow of a Wolverine handler outside a command throws, as on EF Core and Marten. The unit of work is also the outbox (`IIntegrationEventPublisher`): an integration event leaves with the commit into `InMemoryStore.Published`, and a refused command publishes nothing. For handler tests, scenarios and prototypes |
 
 Namespaces: `Koto.Testing.Assertions`, `.Aggregates`, `.Architecture`, `.Catalog`, `.Fakes`, `.Scenarios`.
 
@@ -336,6 +336,9 @@ Derive the repository from `InMemoryRepository<TAgg, TId>` over an `InMemoryUnit
 `Where`); `AddKotoInMemoryPersistence()` registers the publisher, and the published events are in
 `InMemoryStore.Published`. The domain map lists the handlers of an event in the order they run and only those of its
 own type, and shows the numbers of entities and facts: commit the rewritten `docs/domain-map.md`.
+
+In the in-memory storage a commit that adds an id already stored throws a `DbException` (`SqlState` 23505), so the command
+is repeated and answers by its own rule; a commit in the flow of a Wolverine handler, outside a command it sent, throws.
 
 From 0.5.0-preview.9 to preview.10: the domain map has a new shape — operations list their refusals and events, domain
 services and facts have a section, the error table has the API's HTTP status (`*.rate-limited` 429, `*.upstream-*`
