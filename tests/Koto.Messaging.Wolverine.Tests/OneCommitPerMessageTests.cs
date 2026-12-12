@@ -52,6 +52,19 @@ public sealed class OneCommitPerMessageTests
         }
     }
 
+    /// <summary>Handles the booking inline, as <c>IMessageBus.InvokeAsync</c> from a handler would.</summary>
+    public sealed record Rebook(string Seat) : ICommand;
+
+    private sealed class RebookHandler(IServiceProvider services) : ICommandHandler<Rebook>
+    {
+        public async Task<AppResult> HandleAsync(Rebook command, CancellationToken ct = default)
+        {
+            var booked = new SeatBooked(command.Seat) { OccurredAt = DateTimeOffset.UnixEpoch };
+            await Consumer<PrintOnBooking>(services).HandleAsync(booked, Delivery(booked), ct);
+            return AppResult.Ok;
+        }
+    }
+
     /// <summary>A behavior of the service before the transaction: an audit row in a scope of its own.</summary>
     private sealed class Audit<TRequest, TResponse>(Journal journal, IServiceScopeFactory scopes) : IPipelineBehavior<TRequest, TResponse>
     {
@@ -97,6 +110,7 @@ public sealed class OneCommitPerMessageTests
         services.AddSingleton<IProcessedMessageStore>(new InMemoryProcessedMessageStore(Options.Create(new KotoWolverineOptions())));
         services.AddScoped<IUnitOfWork, JournalUnitOfWork>();
         services.AddScoped<ICommandHandler<PrintTicket>, PrintTicketHandler>();
+        services.AddScoped<ICommandHandler<Rebook>, RebookHandler>();
         services.AddKotoApplication(o =>
         {
             o.AddBehavior(typeof(Audit<,>)).AddTransactionBehavior();
@@ -189,5 +203,20 @@ public sealed class OneCommitPerMessageTests
         await unitOfWork.CommitAsync();
 
         journal.Commits.Should().Equal("the command", "after the message");
+    }
+
+    // ADR-042: a consumer invoked inside a command does not hide that command; its command is a nested one.
+    [Fact]
+    public async Task A_consumer_invoked_inside_a_command_does_not_send_its_command()
+    {
+        var journal = new Journal();
+        await using var provider = Service(journal);
+        await using var scope = provider.CreateAsyncScope();
+
+        var send = () => scope.ServiceProvider.GetRequiredService<ICqrsDispatcher>().SendAsync(new Rebook("12A"));
+
+        (await send.Should().ThrowAsync<NestedCommandException>()).WithMessage("*PrintTicket was sent from inside Rebook*");
+        journal.Printed.Should().BeEmpty();
+        journal.Commits.Should().BeEmpty();
     }
 }

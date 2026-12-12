@@ -128,7 +128,9 @@ internal static class RunningCommand
     /// (<paramref name="commandSent"/> is false), and only an attempt of the command commits while it is sent.
     /// </summary>
     public static void OnlyTheCommandCommits(string consumer, bool commandSent) =>
-        Current.Value = new Flow(Starter.Consumer) { Consumer = consumer, CommandSent = commandSent };
+        // A consumer invoked inside a command (IMessageBus.InvokeAsync from a handler) still runs inside it: the
+        // command it sends is a nested one.
+        Current.Value = new Flow(Starter.Consumer) { Running = Live?.Running, Consumer = consumer, CommandSent = commandSent };
 
     /// <summary>
     /// Throws when a unit of work commits in this flow and the commit is not the one of a command's transaction, made
