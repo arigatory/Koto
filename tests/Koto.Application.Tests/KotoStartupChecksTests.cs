@@ -306,6 +306,63 @@ public class KotoStartupChecksTests
     }
 
     [Fact]
+    public void A_handler_of_an_event_that_other_events_derive_from_stops_the_start()
+    {
+        var services = new ServiceCollection();
+        services.AddKotoApplication(EventRules);
+
+        var thrown = Validate(services).Should().Throw<InvalidOperationException>().Which.Message;
+        var lines = thrown.Split('\n');
+
+        lines.Should().ContainSingle(l => l.Contains("EventRules.OnAnyParcelEvent handles"))
+            .Which.Should().Contain("EventRules.OnAnyParcelEvent handles EventRules.ParcelEvent")
+            .And.Contain("EventRules.ParcelDelivered, EventRules.ParcelMisplaced, EventRules.ParcelMoved, " +
+                         "EventRules.ParcelTagged<TTag> derive from it")
+            .And.Contain("make ParcelEvent abstract")
+            .And.Contain("if ParcelEvent is raised itself, give both an abstract base")
+            .And.Contain("handle each concrete event")
+            .And.Contain("a service");
+        lines.Should().ContainSingle(l => l.Contains("EventRules.OnParcelMoved handles"))
+            .Which.Should().Contain("EventRules.ParcelDelivered derives from it");
+        // The derived events are searched in every domain assembly, not only the handler's.
+        lines.Should().ContainSingle(l => l.Contains("EventRules.OnShelfEvent handles"))
+            .Which.Should().Contain("EventRules.Domain.ShelfDusted derives from it");
+        lines.Should().ContainSingle(l => l.Contains("EventRules.OnMeasuredInt handles"))
+            .Which.Should().Contain("handles EventRules.Measured<System.Int32>, and EventRules.MeasuredTwice<TUnit> derives from it")
+            .And.Contain("make Measured abstract")
+            .And.NotContain("MeasuredByName");
+        // Lawful: a leaf handler, a [NoHandler] base without a handler, an abstract base with handlers of its leaves.
+        thrown.Should().NotContain("OnParcelDelivered").And.NotContain("Seal").And.NotContain("Crate");
+    }
+
+    // Registered by hand and never scanned: generic, so scanning this assembly does not pick it up.
+    private sealed class RegisteredByHand<TEvent> : IDomainEventHandler<TEvent>
+        where TEvent : IDomainEvent
+    {
+        public Task<AppResult> HandleAsync(TEvent domainEvent, CancellationToken ct) => Task.FromResult(AppResult.Ok);
+    }
+
+    [Fact]
+    public void A_handler_registered_by_hand_is_held_to_the_same_rule()
+    {
+        var services = new ServiceCollection();
+        services.AddKotoApplication(EventRules);
+        foreach (var name in new[] { "EventRules.CrateEvent", "EventRules.ParcelMoved" })
+        {
+            var handled = EventRules.GetType(name, throwOnError: true)!;
+            services.AddTransient(
+                typeof(IDomainEventHandler<>).MakeGenericType(handled), typeof(RegisteredByHand<>).MakeGenericType(handled));
+        }
+
+        var lines = Validate(services).Should().Throw<InvalidOperationException>().Which.Message.Split('\n');
+
+        lines.Should().ContainSingle(l => l.Contains("RegisteredByHand<EventRules.CrateEvent> handles"))
+            .Which.Should().Contain("an abstract event");
+        lines.Should().ContainSingle(l => l.Contains("RegisteredByHand<EventRules.ParcelMoved> handles"))
+            .Which.Should().Contain("EventRules.ParcelDelivered derives from it");
+    }
+
+    [Fact]
     public void A_domain_event_handler_is_not_contravariant()
     {
         // The compiler must not promise what the dispatcher does not do: a handler of DomainEvent is no handler of an event.

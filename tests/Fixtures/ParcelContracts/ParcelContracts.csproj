@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- Test fixture: a contracts project — integration events only, every one with its Topic (PublishIntegrationEvents scans it). -->
+  <!-- Test fixture: a contracts project — integration events, every one with its Topic (PublishIntegrationEvents scans
+       it), and a query handled elsewhere. -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <IsPackable>false</IsPackable>

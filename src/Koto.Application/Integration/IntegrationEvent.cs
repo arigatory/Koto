@@ -1,10 +1,10 @@
 namespace Koto.Application;
 
 /// <summary>
-/// Base record for integration events. <see cref="OccurredAt"/> is required: the producer gives the time it
-/// has — <c>TimeProvider.GetUtcNow()</c> in a handler, the domain's <c>now</c> in a translator — so the base
-/// never reads the clock. <see cref="EventId"/> is created on first read unless it was set (a translator
-/// derives a deterministic one from its cause); both are <c>init</c>-settable so deserialization on the
+/// Base record for integration events. <see cref="OccurredAt"/> is required: the producer gives the time it has —
+/// the field of the domain event that carries the moment, or <c>TimeProvider.GetUtcNow()</c> in a handler — so the
+/// base never reads the clock. <see cref="EventId"/> is created on first read unless it was set (a producer that has to
+/// name the same event the same way derives it from the cause); both are <c>init</c>-settable so deserialization on the
 /// consumer side preserves the producer's identity (idempotency depends on this).
 /// </summary>
 /// <remarks>
