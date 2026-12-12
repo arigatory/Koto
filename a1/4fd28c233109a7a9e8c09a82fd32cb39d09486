@@ -1,0 +1,43 @@
+samples/Bonus/Bonus.Worker/Partner/PartnerClient.cs
+  s_854fdb1326b3e2::t_4fb098925ea37a 72,81
+docs/review-fixes/r5-docs.md
+  s_854fdb1326b3e2::t_2aa52f8beee026 1-71
+skills/koto/references/domain-as-spec.md
+  s_854fdb1326b3e2::t_4fb098925ea37a 182,195,197,199-201,204-207,209-210,270-273
+skills/koto/references/sagas-and-outcomes.md
+  s_854fdb1326b3e2::t_4fb098925ea37a 79,85-86,91-92,94,141,144-145,176,191-202,262-264,365,381-383
+samples/Bonus/Bonus.Domain/Transfers/Transfer.cs
+  s_854fdb1326b3e2::t_4fb098925ea37a 26,43
+src/Koto.Application/README.md
+  s_854fdb1326b3e2::t_4fb098925ea37a 207-208,214-218,226-227,252,254-255,257,259-274,278
+src/Koto.Messaging.Wolverine/README.md
+  s_854fdb1326b3e2::t_4fb098925ea37a 172-173,282-284
+skills/koto/SKILL.md
+  s_854fdb1326b3e2::t_4fb098925ea37a 26,95,123
+skills/koto/references/publishing.md
+  s_854fdb1326b3e2::t_4fb098925ea37a 11-12
+skills/koto/references/dotnet-service.md
+  s_854fdb1326b3e2::t_4fb098925ea37a 220-221,232-233
+src/Koto.Testing.Integration/README.md
+  s_854fdb1326b3e2::t_4fb098925ea37a 84-88
+src/Koto.Testing/README.md
+  s_854fdb1326b3e2::t_4fb098925ea37a 23
+skills/koto/references/error-model.md
+  s_854fdb1326b3e2::t_4fb098925ea37a 81,86,97-101
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a14fd28c233109a7a9e8c09a82fd32cb39d09486",
+  "prompts": {},
+  "sessions": {
+    "s_854fdb1326b3e2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "072f86cc-a135-4df3-98d3-c22dc3786ec3",
+        "model": "unknown"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
