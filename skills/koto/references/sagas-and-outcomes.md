@@ -138,8 +138,8 @@ public static bool IsRefusal(IReadOnlyList<Error> errors, IReadOnlyCollection<st
 ```
 <!-- /snippet -->
 
-- Never "any failure", never "any 4xx": the contract lists the codes of each call. The partner's codes are data (the refusal reason), not errors of your catalog — declared there, they show in the
-  domain map as your answers. Test every row of the `Koto.Infrastructure.Http` error table through the real client
+- Never "any failure", never "any 4xx": the contract lists the codes of each call. The partner's codes are data (the refusal reason): do **not** declare them
+  as errors in your own catalog — declared there, they would show in the domain map as your answers. Test every row of the `Koto.Infrastructure.Http` error table through the real client
   (`Bonus.Tests/IsRefusalTests.cs`).
 - A partner with its own error format: override `MapErrorResponse`. A partner that is your own Koto service keeps its
   refusal as an outcome (above): a rolled-back refusal may answer the next call differently.
@@ -186,6 +186,11 @@ opts.Policies.OnException<PartnerDidNotAnswerException>().Discard();
 <!-- /snippet -->
 
 It costs one `Error` line a message. Only the consumer of a step that a job makes too may throw this exception.
+
+**Do not look for the alert by level `Error`**: find the job's own line, "… have waited for the partner past the deadline"
+(category `Koto.Scheduling.ScheduledJobBase`). And quiet the client's Polly lines, which bury it in an outage:
+`builder.Services.Configure<TelemetryOptions>(o => o.SeverityProvider = _ => ResilienceEventSeverity.Debug);` (`using Polly.Telemetry;`,
+[Koto.Observability, "The retry lines of the HTTP client"](https://github.com/arigatory/Koto/blob/main/src/Koto.Observability/README.md#the-retry-lines-of-the-http-client)).
 
 ### The job: the guarantee and the only clock
 
@@ -267,7 +272,9 @@ public sealed class SettleWithdrawals(IServiceScopeFactory scopes, TimeProvider 
   queries and the repository: `Bonus.Application/Withdrawals/WaitingWithdrawals.cs`, `Bonus.Worker/Storage/Repositories.cs`.
 - **Nothing waits in silence**: a code you did not list is unknown for ever. Once a run, one `Error` line counts all that
   waited past the deadline, in any waiting state — `Cancelling` and a pending release too.
-- The job calls one at a time: give the partner's client a short timeout.
+- The job calls one at a time. The client's defaults (3 s an attempt, 10 s a call) are enough while a run over all that
+  waits fits its period; shorten with `o => o.Resilience = r => r.TotalRequestTimeout.Timeout = TimeSpan.FromSeconds(5)` in
+  `AddServiceHttpClient`.
 
 ### The aggregate, by kind
 
