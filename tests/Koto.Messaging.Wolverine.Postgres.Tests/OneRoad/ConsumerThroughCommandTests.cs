@@ -171,7 +171,7 @@ public sealed class ConsumerThroughCommandTests(OutboxPostgres postgres) : IClas
         var deadline = DateTime.UtcNow.AddSeconds(20);
         while (!warnings.Entries.Any(e => e.Message.Contains("ToCommandAsync ran", StringComparison.Ordinal)) && DateTime.UtcNow < deadline)
             await Task.Delay(100);
-        warnings.Entries.Should().Contain(e => e.Message.Contains($"a command committed while {typeof(SplitAParcel).FullName}.ToCommandAsync ran", StringComparison.Ordinal));
+        warnings.Entries.Should().Contain(e => e.Message.Contains($"a unit of work committed while {typeof(SplitAParcel).FullName}.ToCommandAsync ran", StringComparison.Ordinal));
         (await OutboxHost.CountParcelsAsync(db, label + "-first")).Should().Be(0);
         (await OutboxHost.CountParcelsAsync(db, label + "-second")).Should().Be(0);
         await host.StopAsync();

@@ -12,17 +12,3 @@ public sealed record PointsTransferred : IntegrationEvent
 
     protected override string? PartitionKey => TransferId.ToString();
 }
-
-/// <summary>Credit these points at the partner under the withdrawal's id. Version 1. Consumed by this service only.</summary>
-public sealed record PartnerCreditRequested : IntegrationEvent
-{
-    public required Guid WithdrawalId { get; init; }
-    public required Guid AccountId { get; init; }
-    public required int Points { get; init; }
-}
-
-/// <summary>Make sure the partner holds no credit under the withdrawal's id. Version 1. Consumed by this service only.</summary>
-public sealed record PartnerCreditCancelRequested : IntegrationEvent
-{
-    public required Guid WithdrawalId { get; init; }
-}

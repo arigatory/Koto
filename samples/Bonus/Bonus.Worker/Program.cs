@@ -1,5 +1,6 @@
 using Bonus.Application.Accounts;
 using Bonus.Application.Notices;
+using Bonus.Application.TopUps;
 using Bonus.Application.Transfers;
 using Bonus.Application.Withdrawals;
 using Bonus.Worker.Jobs;
@@ -20,7 +21,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Wolverine;
 
-var conn = Environment.GetEnvironmentVariable("BONUS_DB") ?? "Host=localhost;Port=55611;Database=bonus;Username=postgres;Password=pg;Maximum Pool Size=100";
+var conn = Environment.GetEnvironmentVariable("BONUS_DB") ?? "Host=localhost;Port=5432;Database=bonus;Username=postgres;Password=pg;Maximum Pool Size=100";
 var partnerUrl = Environment.GetEnvironmentVariable("PARTNER_URL") ?? "http://localhost:5091";
 var mode = args.FirstOrDefault() ?? "serve";
 int Arg(string name, int fallback) => args.SkipWhile(a => a != "--" + name).Skip(1).Select(int.Parse).DefaultIfEmpty(fallback).First();
@@ -34,12 +35,19 @@ builder.Services.AddKotoEFCore<BonusDb>(o => o.UseNpgsql(conn));
 builder.Services.AddScoped<IAccountRepository, AccountRepository>();
 builder.Services.AddScoped<ITransferRepository, TransferRepository>();
 builder.Services.AddScoped<IWithdrawalRepository, WithdrawalRepository>();
+builder.Services.AddScoped<ITopUpRepository, TopUpRepository>();
 builder.Services.AddScoped<ITransferNoticeRepository, TransferNoticeRepository>();
 builder.Services.AddKotoWolverine();
 builder.Services.AddPostgresProcessedMessageStore(conn);
 builder.Services.AddServiceHttpClient<IPartnerProgramme, PartnerClient>("partner", partnerUrl);
 builder.AddKotoObservability(o => o.ServiceName = "bonus-worker");
-builder.Services.AddKotoScheduling(s => s.AddJob<CloseOverdueWithdrawals>("0/15 * * * * ?"));
+#region snippet:saga-wiring
+// The jobs are the guarantee: every 15 seconds each waiting withdrawal and top-up gets its step. The messages keep
+// Koto's default retry policy; nothing here depends on how long they retry.
+builder.Services.AddKotoScheduling(s => s
+    .AddJob<SettleWithdrawals>("0/15 * * * * ?")
+    .AddJob<SettleTopUps>("0/15 * * * * ?"));
+#endregion
 builder.UseWolverine(opts =>
 {
     opts.UseKotoDurableOutbox(conn);
@@ -47,9 +55,13 @@ builder.UseWolverine(opts =>
     opts.Durability.Mode = DurabilityMode.Solo;      // one replica
 });
 
+// run: the worker serves and, in the same process, sends the intents of the saga acceptance (load/w5.sh, load/w6.sh).
 if (mode == "run")
-    builder.Services.AddSingleton(new LoadPlan(Arg("transfers", 2000), Arg("concurrency", 50), Arg("withdrawals", 0), Arg("repeat-every", 0), args.Contains("--freeze"), Arg("pace-ms", 0)));
-if (mode == "run") builder.Services.AddHostedService<LoadRunner>();
+{
+    builder.Services.AddSingleton(new SagaPlan(Arg("withdrawals", 100), Arg("top-ups", 0),
+        args.SkipWhile(a => a != "--reward").Skip(1).FirstOrDefault() ?? "mixed"));
+    builder.Services.AddHostedService<SagaAcceptance>();
+}
 
 var host = builder.Build();
 if (mode == "transfer") { await TransferAcceptance.RunAsync(host, args); return; }   // load/transfer-*.sh
@@ -71,36 +83,6 @@ if (mode == "setup")
         if (opened.IsFailure) Console.WriteLine($"OPEN {n}: {opened.FirstError.Code}");
     }
     Console.WriteLine("SETUP-DONE");
-    await host.StopAsync();
-    return;
-}
-
-if (mode == "replay")
-{
-    await host.StartAsync();
-    var store = host.Services.GetRequiredService<Wolverine.Persistence.Durability.IMessageStore>();
-    await store.DeadLetters.ReplayMatchingAsync(new Wolverine.Persistence.Durability.DeadLetterManagement.DeadLetterEnvelopeQuery(JasperFx.Core.TimeRange.AllTime()), CancellationToken.None);
-    Console.WriteLine("REPLAYED");
-    await Task.Delay(TimeSpan.FromSeconds(30));
-    await host.StopAsync();
-    return;
-}
-
-if (mode == "dup")
-{
-    // The same integration event (one EventId) delivered twice: the subscriber must hear it once.
-    await host.StartAsync();
-    var copy = new Bonus.Application.Contracts.PointsTransferred
-    {
-        TransferId = Guid.Parse("dddddddd-0000-0000-0000-000000000001"), From = TestAccounts.Id(0), To = TestAccounts.Id(1), Points = 1,
-        OccurredAt = DateTimeOffset.UtcNow,
-    };
-    var bus = host.Services.GetRequiredService<IMessageBus>();
-    await bus.PublishAsync(copy);
-    await bus.PublishAsync(copy);
-    await Task.WhenAll(bus.PublishAsync(copy).AsTask(), bus.PublishAsync(copy).AsTask());
-    Console.WriteLine($"DUP-SENT 4 copies of event {copy.EventId}");
-    await Task.Delay(TimeSpan.FromSeconds(40));
     await host.StopAsync();
     return;
 }

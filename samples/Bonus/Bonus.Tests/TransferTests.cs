@@ -1,6 +1,7 @@
 using Bonus.Application.Accounts;
 using Bonus.Application.Contracts;
 using Bonus.Application.Notices;
+using Bonus.Application.TopUps;
 using Bonus.Application.Transfers;
 using Bonus.Application.Withdrawals;
 using Bonus.Domain.Accounts;
@@ -31,6 +32,7 @@ public sealed class TransferTests
             .AddScoped<ITransferRepository>(sp => new TransfersThatWait(new Transfers(sp.GetRequiredService<InMemoryUnitOfWork>()), _meeting))
             .AddScoped<ITransferNoticeRepository, Notices>()
             .AddScoped<IWithdrawalRepository, Withdrawals>()
+            .AddScoped<ITopUpRepository, TopUps>()
             .AddSingleton<TimeProvider>(new Clock(Noon))
             .BuildServiceProvider();
         _bonus = new Scenario(_services);

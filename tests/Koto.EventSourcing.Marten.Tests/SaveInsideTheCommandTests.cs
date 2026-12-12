@@ -136,7 +136,7 @@ public sealed class SaveInsideTheCommandTests : IAsyncLifetime
         var send = () => scope.ServiceProvider.GetRequiredService<ICqrsDispatcher>().SendAsync(new StoreTwoMemos(tag));
 
         (await send.Should().ThrowAsync<InvalidOperationException>())
-            .WithMessage("*IUnitOfWork.CommitAsync was called by StoreTwoMemos*");
+            .WithMessage("*a unit of work in this flow committed while the transaction of StoreTwoMemos is open*");
         (await MemoAsync(tag + "-first")).Should().BeNull();
         (await MemoAsync(tag + "-second")).Should().BeNull();
     }
