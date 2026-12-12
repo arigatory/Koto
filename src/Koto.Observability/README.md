@@ -63,8 +63,9 @@ builder.Services.AddKotoEFCore<OrderDbContext>(o => o
 
 ## The retry lines of the HTTP client
 
-In an outage of another service `AddServiceHttpClient` writes a `Warning` or `Error` line of Polly for every attempt,
-retry and circuit event (category `Polly`), and they drown the lines a person must see. `Logging:LogLevel` does not apply
+In an outage of another service `AddServiceHttpClient` writes Polly lines (category `Polly`) for every attempt, retry
+and circuit event — `Warning`, `Error`, and `Information` with a stack trace for a call the open circuit rejected — and
+they drown the lines a person must see. `Logging:LogLevel` does not apply
 here either; lower their severity in Polly:
 
 ```csharp
