@@ -145,6 +145,10 @@ throws, a conflict, an integration event without a route — rolls the transacti
 takes a fresh Wolverine outbox, so the integration events of a failed attempt never leave with a later commit of the
 scope.
 
+Saving the session is committing that transaction, so while a command runs only the unit of work does it:
+`session.SaveChangesAsync()` in a handler (or in a domain event handler) throws and the command rolls back. Outside a
+command the session saves as usual.
+
 ## Integration events
 
 Publish them through `IIntegrationEventPublisher`; `MartenUnitOfWork` writes them in the commit's transaction and
@@ -202,6 +206,8 @@ aggregates are cleared only after the commit succeeds; `RollbackAsync` discards 
 - `EventSourcedAggregateRoot` has a `Version`: an aggregate that declared its own renames it.
 - `IEventSourcedRepository.SaveAsync` is gone: `Append` and let the unit of work commit. The commit runs the domain
   event handlers of the aggregates' events (ADR-040); a Wolverine handler does not take `IDocumentSession` (ADR-042).
+- `session.SaveChangesAsync()` while a command runs throws: it committed the command's transaction halfway. Store the
+  documents and return; the unit of work commits them.
 
 Guide with before/after code: [From 0.5.0-preview.9 to preview.10](https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md#from-050-preview9-to-preview10).
 

@@ -12,19 +12,55 @@ namespace Koto.EventSourcing.Marten;
 /// unit of work hands their new events to the domain event handlers, writes them into their streams at commit and
 /// clears them after a successful commit, and only then. A staged aggregate is what the repository returns for its id
 /// until the commit, so a domain event handler sees the change the command made.
+/// <para>
+/// It also guards the session: only the unit of work saves it while a command runs (the save is the commit of the
+/// command's transaction), and a save of the session never loses the events of a staged aggregate.
+/// </para>
 /// </summary>
 public sealed class MartenAggregateTracker
 {
     private readonly List<Staged> _staged = [];
     private bool _guarding;
     private bool _queued;
-    private bool _written;
+    private bool _commandRuns;
+    private bool _unitOfWorkSaves;
 
     internal void Track(IDocumentSession session, IEventSourcedAggregate aggregate, Type type, Guid stream, long version)
     {
+        Guard(session);
+
+        if (!_staged.Exists(s => ReferenceEquals(s.Aggregate, aggregate)))
+            _staged.Add(new Staged(aggregate, type, stream, version));
+    }
+
+    // From here until the command's transaction ends, only the unit of work saves the session.
+    internal void CommandStarts(IDocumentSession session)
+    {
+        Guard(session);
+        _commandRuns = true;
+    }
+
+    internal void CommandEnds() => _commandRuns = false;
+
+    // The unit of work saves the session itself: the commit, or the rollback through a refused commit.
+    internal async Task SaveAsUnitOfWork(Func<Task> save)
+    {
+        _unitOfWorkSaves = true;
+        try
+        {
+            await save().ConfigureAwait(false);
+        }
+        finally
+        {
+            _unitOfWorkSaves = false;
+        }
+    }
+
+    // A save of the session past the unit of work throws instead of committing half a command or losing staged events.
+    private void Guard(IDocumentSession session)
+    {
         if (!_guarding)
         {
-            // A save of the session past the unit of work would not write the staged events: it throws instead.
             session.Listeners.Add(new SaveGuard(this));
             _guarding = true;
         }
@@ -35,9 +71,6 @@ public sealed class MartenAggregateTracker
             session.QueueSqlCommand("SELECT 1");
             _queued = true;
         }
-
-        if (!_staged.Exists(s => ReferenceEquals(s.Aggregate, aggregate)))
-            _staged.Add(new Staged(aggregate, type, stream, version));
     }
 
     internal IEventSourcedAggregate? Find(Type type, Guid stream) =>
@@ -61,7 +94,6 @@ public sealed class MartenAggregateTracker
     // Starts or appends to the stream of every staged aggregate, at the version it was loaded at.
     internal void WriteTo(IDocumentSession session)
     {
-        _written = true;
         foreach (var staged in _staged)
         {
             var events = staged.Aggregate.UncommittedEvents.Cast<object>().ToArray();
@@ -87,14 +119,22 @@ public sealed class MartenAggregateTracker
     {
         _staged.Clear();
         _queued = false;
-        _written = false;
     }
 
-    // The staged aggregates whose events only the commit of the unit of work writes.
     private void RefuseASaveOfTheSession()
     {
-        if (_written)
+        if (_unitOfWorkSaves)
             return;
+
+        if (_commandRuns)
+        {
+            throw new InvalidOperationException(
+                "Koto: IDocumentSession.SaveChangesAsync was called while a command runs. The session's save is the commit " +
+                "of the command's transaction, so it would commit half the command. Leave the commit to the unit of work: " +
+                "the command pipeline commits the session's documents, events and SQL when the handler returns.");
+        }
+
+        // The staged aggregates whose events only the commit of the unit of work writes.
         var unwritten = _staged.Where(s => s.Aggregate.UncommittedEvents.Count > 0).ToList();
         if (unwritten.Count == 0)
             return;
@@ -192,6 +232,7 @@ public sealed class MartenUnitOfWork : IUnitOfWork, IIntegrationEventOutbox
         // The session's reads and the SQL the handler runs on session.Connection go through this transaction.
         await _session.BeginTransactionAsync(ct).ConfigureAwait(false);
         _active = true;
+        _tracker.CommandStarts(_session);
     }
 
     /// <inheritdoc/>
@@ -242,8 +283,8 @@ public sealed class MartenUnitOfWork : IUnitOfWork, IIntegrationEventOutbox
                 Participant();
 
             saving = true;
-            await MartenConflicts.SaveAsync(() => _session.SaveChangesAsync(ct)).ConfigureAwait(false);
-            _active = false;
+            await _tracker.SaveAsUnitOfWork(() => MartenConflicts.SaveAsync(() => _session.SaveChangesAsync(ct))).ConfigureAwait(false);
+            Ended();
             _tracker.ClearAll();
         }
         catch
@@ -252,7 +293,7 @@ public sealed class MartenUnitOfWork : IUnitOfWork, IIntegrationEventOutbox
             // here, or the next commit of the scope would commit what this attempt wrote on session.Connection.
             RemoveListeners(listenersBefore);
             if (saving)
-                _active = false;
+                Ended();
             await RollbackAsync(CancellationToken.None).ConfigureAwait(false);
             throw;
         }
@@ -281,7 +322,7 @@ public sealed class MartenUnitOfWork : IUnitOfWork, IIntegrationEventOutbox
         if (!_active)
             return;
 
-        _active = false;
+        Ended();
         // Marten has no public rollback for a session's transaction: a save whose participant refuses to commit makes
         // Marten roll it back, close the connection and leave the session ready for the next transaction.
         var participant = Participant();
@@ -289,7 +330,7 @@ public sealed class MartenUnitOfWork : IUnitOfWork, IIntegrationEventOutbox
         _session.QueueSqlCommand("SELECT 1");
         try
         {
-            await _session.SaveChangesAsync(CancellationToken.None).ConfigureAwait(false);
+            await _tracker.SaveAsUnitOfWork(() => _session.SaveChangesAsync(CancellationToken.None)).ConfigureAwait(false);
         }
         catch (Exception exception) when (SessionParticipant.Ended(exception))
         {
@@ -299,6 +340,13 @@ public sealed class MartenUnitOfWork : IUnitOfWork, IIntegrationEventOutbox
             participant.RollingBack = false;
             _session.EjectAllPendingChanges();
         }
+    }
+
+    // The command's transaction is over: the session saves on its own again.
+    private void Ended()
+    {
+        _active = false;
+        _tracker.CommandEnds();
     }
 
     // One participant of the session's transaction for the life of the unit of work.
