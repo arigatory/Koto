@@ -44,13 +44,22 @@ namespace Koto.Messaging.Wolverine.Consuming;
 /// The mark is never written before the commit.
 /// </para>
 /// <para>
+/// One unit of work per message: while the consumer handles the event, only an attempt of its command commits. Any
+/// other commit of a unit of work in the consumer's flow throws <see cref="InvalidOperationException"/> before it
+/// writes anything — a command sent from <see cref="ToCommandAsync"/>, a pipeline behavior that commits in a scope of
+/// its own before <c>TransactionBehavior</c> (an audit row), a second command sent by a wrapper of the dispatcher: it
+/// would be saved apart from the mark. Such a write belongs to the command: a domain event handler writes it in the
+/// command's transaction, what must survive a refusal is the command's outcome, and a command that must follow is the
+/// next message.
+/// </para>
+/// <para>
 /// A command that refuses (a failed result) is an answer, not a failure: the event is marked consumed, the refusal is
 /// logged at <c>Warning</c> and the message is not retried. A command that gave up on write conflicts
 /// (<c>general.aggregate.conflict</c>), or a refusal <see cref="IsTooEarly"/> recognises, did not answer: the event is
 /// retried like after an exception, and each such attempt is logged at <c>Warning</c> without a stack trace. An
 /// exception releases the claim, is logged once at <c>Error</c> (by <c>LoggingBehavior</c> when it came out of a
-/// pipeline that has one, by the consumer otherwise) and goes to Wolverine's retry policy and, after the last attempt,
-/// to the dead letter queue.
+/// pipeline that has one, by the consumer otherwise) and goes to Wolverine's retry policy, which decides what follows:
+/// by default the event is retried and, after the last attempt, moved to the dead letter queue.
 /// </para>
 /// <para>
 /// The key includes the consumer's full type name: renaming or moving the class starts its deduplication over. Any name
@@ -168,8 +177,9 @@ public abstract class IntegrationEventConsumerBase<TEvent> : IWolverineHandler
             await using (renewal.ConfigureAwait(false))
             {
                 var command = await ConsumedMessageMark.WhileComputing(_consumer, () => ToCommandAsync(@event, ct)).ConfigureAwait(false);
-                // The mark enters the flow only now: the command it rides with is the only commit of this message.
-                result = await ConsumedMessageMark.WhileSending(mark, () => SendAsync(command, ct)).ConfigureAwait(false);
+                // The mark enters the flow only now: an attempt of this command is the only commit of the message
+                // and the only one that gets the mark; any other commit in the flow throws.
+                result = await ConsumedMessageMark.WhileSending(mark, command.GetType(), () => SendAsync(command, ct)).ConfigureAwait(false);
             }
 
             // A command that kept losing write races gave up, and "too early" is not an answer yet: either way the event
@@ -187,7 +197,7 @@ public abstract class IntegrationEventConsumerBase<TEvent> : IWolverineHandler
         {
             await ReleaseAsync(eventId, holder).ConfigureAwait(false);
             ConsumerTelemetry.Consumed(_consumer, _eventType, "exception");
-            throw; // Wolverine retries it, then moves the message to the dead letter queue
+            throw; // the retry policy decides: by default Wolverine retries it, then moves it to the dead letter queue
         }
 
         if (result.IsFailure)
@@ -301,40 +311,25 @@ internal static class CommandSender
 
 /// <summary>
 /// Writes the mark "consumed" in the transaction of the consumer's command, right before it commits (ADR-042). The
-/// consumer puts the pending mark into its flow while it sends the command; the unit of work of that command calls
-/// this participant inside its transaction.
+/// consumer gives the pending mark to the step that sends its command
+/// (<see cref="CommandTransaction.OnlyTheCommandCommits"/>); the unit of work of that command calls this participant
+/// inside its transaction, and the flow hands the mark to that commit only
+/// (<see cref="CommandTransaction.MarkOfTheMessage"/>): an attempt of the consumer's command, the first that
+/// succeeds. A commit of anything else gets no mark: another command, a task that outlived the command or the message.
 /// </summary>
 internal sealed class ConsumedMessageMark : ICommitParticipant
 {
-    private static readonly AsyncLocal<Pending?> Current = new();
-    private static readonly AsyncLocal<string?> Computing = new();
+    public static Task<IResultBase> WhileSending(Pending mark, Type command, Func<Task<IResultBase>> send) =>
+        CommandTransaction.OnlyTheCommandCommits(mark.Consumer, command, mark, send);
 
-    // An AsyncLocal set in an async method is seen by what it awaits and gone when it returns.
-    public static async Task<IResultBase> WhileSending(Pending mark, Func<Task<IResultBase>> send)
-    {
-        Current.Value = mark;
-        return await send().ConfigureAwait(false);
-    }
-
-    public static async Task<ICommandBase> WhileComputing(string consumer, Func<ValueTask<ICommandBase>> compute)
-    {
-        Computing.Value = consumer;
-        return await compute().ConfigureAwait(false)
-            ?? throw new InvalidOperationException($"{consumer}.ToCommandAsync returned no command.");
-    }
+    public static Task<ICommandBase> WhileComputing(string consumer, Func<ValueTask<ICommandBase>> compute) =>
+        CommandTransaction.OnlyTheCommandCommits(consumer, command: null, mark: null, async () =>
+            await compute().ConfigureAwait(false)
+            ?? throw new InvalidOperationException($"{consumer}.ToCommandAsync returned no command."));
 
     public async Task BeforeCommitAsync(object transaction, CancellationToken ct)
     {
-        if (Computing.Value is { } consumer)
-        {
-            throw new InvalidOperationException(
-                $"Koto: a command committed while {consumer}.ToCommandAsync ran. A consumer's message commits once, with " +
-                "the command ToCommandAsync returns: that commit carries the mark \"consumed\", so a retry of the message " +
-                "does not repeat it. Return the command instead of sending it; a call to another system stays in " +
-                "ToCommandAsync, its outcome goes into the returned command.");
-        }
-
-        if (Current.Value is not { } mark || transaction is not DbTransaction database)
+        if (CommandTransaction.MarkOfTheMessage is not Pending mark || transaction is not DbTransaction database)
             return;
         mark.Written = await mark.Store
             .TryCompleteInTransactionAsync(mark.Consumer, mark.MessageId, mark.Holder, database, ct)

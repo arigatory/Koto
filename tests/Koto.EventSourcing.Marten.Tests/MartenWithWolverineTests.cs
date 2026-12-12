@@ -36,6 +36,9 @@ public static class DepositProbe
     /// <summary>Accounts whose first deposit commit fails after the mark was written in its transaction.</summary>
     public static readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, bool> FailCommitOnce = new();
 
+    /// <summary>How many times the consumer was handed the event of an account: Wolverine's attempts of the message.</summary>
+    public static readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, int> Deliveries = new();
+
     public static IServiceProvider Services = null!;
     public static int FailTheNextCommit;
 }
@@ -51,12 +54,23 @@ public sealed class DepositHandler(IEventSourcedRepository<Account, AccountId> a
 
         if (DepositProbe.RivalOnce.TryRemove(command.Account.Value, out _))
         {
-            await using var rivalScope = DepositProbe.Services.CreateAsyncScope();
-            var rivals = rivalScope.ServiceProvider.GetRequiredService<IEventSourcedRepository<Account, AccountId>>();
-            var rival = (await rivals.GetByIdAsync(command.Account, ct))!;
-            rival.Move(0);
-            rivals.Append(rival);
-            await rivalScope.ServiceProvider.GetRequiredService<IUnitOfWork>().CommitAsync(ct);
+            // Another request changes the account while this one runs: in a flow of its own, as a request has. A commit
+            // in the command's flow is not a rival, it is a commit from the handler, and throws.
+            Task rivalRequest;
+            using (ExecutionContext.SuppressFlow())
+            {
+                rivalRequest = Task.Run(async () =>
+                {
+                    await using var rivalScope = DepositProbe.Services.CreateAsyncScope();
+                    var rivals = rivalScope.ServiceProvider.GetRequiredService<IEventSourcedRepository<Account, AccountId>>();
+                    var rival = (await rivals.GetByIdAsync(command.Account, ct))!;
+                    rival.Move(0);
+                    rivals.Append(rival);
+                    await rivalScope.ServiceProvider.GetRequiredService<IUnitOfWork>().CommitAsync(ct);
+                }, ct);
+            }
+
+            await rivalRequest;
         }
 
         if (DepositProbe.FailCommitOnce.TryRemove(command.Account.Value, out _))
@@ -79,8 +93,11 @@ public sealed class DepositRequestedConsumer(
     ICqrsDispatcher dispatcher, IProcessedMessageStore store, ILogger<IntegrationEventConsumerBase<DepositRequested>> logger)
     : IntegrationEventConsumerBase<DepositRequested>(dispatcher, store, logger)
 {
-    protected override ValueTask<ICommandBase> ToCommandAsync(DepositRequested requested, CancellationToken ct) =>
-        new(new Deposit(new AccountId(requested.AccountId), requested.Coins));
+    protected override ValueTask<ICommandBase> ToCommandAsync(DepositRequested requested, CancellationToken ct)
+    {
+        DepositProbe.Deliveries.AddOrUpdate(requested.AccountId, 1, (_, n) => n + 1);
+        return new(new Deposit(new AccountId(requested.AccountId), requested.Coins));
+    }
 }
 
 public sealed record NoteDeposit(Guid AccountId);
@@ -234,21 +251,26 @@ public sealed class MartenWithWolverineTests : IAsyncLifetime
         return (long)(await command.ExecuteScalarAsync())! == 1;
     }
 
-    private async Task<DepositRequested> RequestDepositAsync(AccountId account, int coins)
+    private async Task<DepositRequested> RequestDepositAsync(AccountId account, int coins, bool attemptsMayFail = true)
     {
         var requested = new DepositRequested { AccountId = account.Value, Coins = coins, OccurredAt = DateTimeOffset.UnixEpoch };
-        await PublishAndWaitAsync(requested);
+        await PublishAndWaitAsync(requested, attemptsMayFail);
         return requested;
     }
 
     /// <summary>
     /// Publishes and returns once Wolverine is done with everything the publish started: the consumer ran, its retries
     /// included, and the message succeeded or went to the dead letters. Nothing of it runs later. A failed attempt is
-    /// part of some scenarios here, so exceptions do not fail the session; the checks after it do.
+    /// part of some scenarios here, so exceptions do not fail the session; the checks after it do. A scenario whose
+    /// message must be handled in one attempt says so: then an exception that reaches Wolverine fails the session.
     /// </summary>
-    private Task<ITrackedSession> PublishAndWaitAsync(object message) =>
-        _host.TrackActivity().Timeout(TimeSpan.FromSeconds(30)).DoNotAssertOnExceptionsDetected()
-            .ExecuteAndWaitAsync((Func<IMessageContext, Task>)(c => c.PublishAsync(message).AsTask()));
+    private Task<ITrackedSession> PublishAndWaitAsync(object message, bool attemptsMayFail = true)
+    {
+        var session = _host.TrackActivity().Timeout(TimeSpan.FromSeconds(30));
+        if (attemptsMayFail)
+            session = session.DoNotAssertOnExceptionsDetected();
+        return session.ExecuteAndWaitAsync((Func<IMessageContext, Task>)(c => c.PublishAsync(message).AsTask()));
+    }
 
     // review3-runtime blocker 1: the mark used to be written before Marten committed, so a commit that lost a race left
     // the event "processed" and the deposit lost. Now the command repeats and the mark commits with its work.
@@ -258,10 +280,12 @@ public sealed class MartenWithWolverineTests : IAsyncLifetime
         var account = await OpenAccountAsync();
         DepositProbe.RivalOnce[account.Value] = true;
 
-        var requested = await RequestDepositAsync(account, 10);
+        // One attempt of the message: the repeat is the command's (TransactionBehavior), no exception reaches Wolverine.
+        var requested = await RequestDepositAsync(account, 10, attemptsMayFail: false);
 
         (await BalanceAsync(account)).Should().Be(10);
         DepositProbe.Runs[account.Value].Should().Be(2, "the command lost the race and ran again");
+        DepositProbe.Deliveries[account.Value].Should().Be(1, "the repeat is the command's: the mark rode with the attempt that committed");
         (await ConsumedAsync(requested.EventId)).Should().BeTrue();
     }
 

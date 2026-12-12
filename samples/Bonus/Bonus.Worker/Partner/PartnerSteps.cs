@@ -65,6 +65,9 @@ public static class PartnerSteps
     }
 }
 
-/// <summary>The partner's answer is unknown: the message goes back to Koto's retries. Nothing depends on them — the job makes the same step.</summary>
+/// <summary>
+/// The partner's answer is unknown, so the consumer has no command to send. Only the consumers of a step that a job
+/// makes too throw it: the service discards such a message (Program.cs) instead of retrying it.
+/// </summary>
 public sealed class PartnerDidNotAnswerException(string operation, Guid id)
     : Exception($"The partner did not answer for {operation} {id}: the step will be made again.");
