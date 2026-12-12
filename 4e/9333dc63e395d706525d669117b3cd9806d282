@@ -1,0 +1,34 @@
+src/Koto.Infrastructure.EFCore/EfCoreUnitOfWork.cs
+  s_8a9d58730c9fd3::t_0682f1518c7fb2 28-30,99-104,107
+src/Koto.EventSourcing.Marten/MartenUnitOfWork.cs
+  s_8a9d58730c9fd3::t_55287e54f23625 154-159,163,191,193,196-198,200-203,208
+  s_8a9d58730c9fd3::t_16059714ce1d33 199,212-215
+  s_8a9d58730c9fd3::t_f63912b70df50b 204-205,216-218
+tests/Koto.Infrastructure.EFCore.Tests/Consistency/FailedCommitTests.cs
+  s_8a9d58730c9fd3::t_0682f1518c7fb2 186
+  s_8a9d58730c9fd3::t_e392b4edef048c 1-185,187-194
+tests/Koto.EventSourcing.Marten.Tests/FailedCommitTests.cs
+  s_8a9d58730c9fd3::t_99dcf5d28fc7ff 1-221
+tests/Koto.Testing.Tests/InMemoryFailedCommitTests.cs
+  s_8a9d58730c9fd3::t_f3633358564cc1 85-106
+  s_8a9d58730c9fd3::t_b7e111f32bb908 1-16,18-84,107
+  s_8a9d58730c9fd3::t_c59178f11f76d8 17
+src/Koto.Testing/Fakes/InMemoryUnitOfWork.cs
+  s_8a9d58730c9fd3::t_f3633358564cc1 49-50,91-104
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4e9333dc63e395d706525d669117b3cd9806d282",
+  "prompts": {},
+  "sessions": {
+    "s_8a9d58730c9fd3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4df80c96-e568-4c3e-aaea-3efb6c28c79d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
