@@ -1,0 +1,31 @@
+src/Koto.Analyzers/HandlerDependencyAnalyzer.cs
+  s_c57601f078e6ac::t_085d2f6efe678e 17-19,88,123-124,133,147-150,155-164,167-169,202-203,205-214,235-241
+  s_c57601f078e6ac::t_4087d0e154e42f 204
+  s_c57601f078e6ac::t_2630d0ab021fab 242
+tests/Koto.Analyzers.Tests/HandlerDependencyTests.cs
+  s_c57601f078e6ac::t_afc63098959f63 251,290
+  s_c57601f078e6ac::t_6c581f94dd3b13 41-45,245-250,252-289,291-312
+  s_c57601f078e6ac::t_424c24e5facbd7 313
+tests/Koto.Analyzers.Tests/UncheckedValueTests.cs
+  s_c57601f078e6ac::t_6c581f94dd3b13 330-363
+src/Koto.Analyzers/UncheckedValueAnalyzer.cs
+  s_c57601f078e6ac::t_ee0bfe52ce0df5 141
+  s_c57601f078e6ac::t_3c391c0824fa76 73-86,89,135-140,142-147,163-175
+  s_c57601f078e6ac::t_fcdda1dd6d10fc 176-177
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a24a0d42f53521d3720753aeb0b0c6c53720d51a",
+  "prompts": {},
+  "sessions": {
+    "s_c57601f078e6ac": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4812a53c-9cf1-4cc1-a15e-51c90a861a38",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
