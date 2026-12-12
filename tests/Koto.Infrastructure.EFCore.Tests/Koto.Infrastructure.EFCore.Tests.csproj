@@ -30,6 +30,8 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Koto.Infrastructure.EFCore\Koto.Infrastructure.EFCore.csproj" />
     <ProjectReference Include="..\..\src\Koto.Testing.Integration\Koto.Testing.Integration.csproj" />
+    <!-- An integration event the service forgot to route (owner decision 4 of round 4). -->
+    <ProjectReference Include="..\Fixtures\ForgottenContracts\ForgottenContracts.csproj" />
   </ItemGroup>
 
 </Project>

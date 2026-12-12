@@ -27,6 +27,8 @@
     <ProjectReference Include="..\..\src\Koto.EventSourcing.Marten\Koto.EventSourcing.Marten.csproj" />
     <!-- A service with an event-sourced aggregate usually runs the Wolverine outbox too: both must load in one process. -->
     <ProjectReference Include="..\..\src\Koto.Messaging.Wolverine.Postgres\Koto.Messaging.Wolverine.Postgres.csproj" />
+    <!-- An integration event the service forgot to route (owner decision 4 of round 4). -->
+    <ProjectReference Include="..\Fixtures\ForgottenContracts\ForgottenContracts.csproj" />
   </ItemGroup>
 
 </Project>

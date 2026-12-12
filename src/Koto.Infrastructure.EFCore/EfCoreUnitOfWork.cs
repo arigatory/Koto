@@ -22,7 +22,8 @@ namespace Koto.Infrastructure.EFCore;
 ///   the changes of the command in its queries too;</item>
 ///   <item>lets every <see cref="ICommitParticipant"/> write (the mark of a consumed integration event);</item>
 ///   <item>writes the integration events handed over by <see cref="IIntegrationEventPublisher"/> into Wolverine's outbox
-///   and commits; Wolverine sends them after the commit.</item>
+///   and commits; Wolverine sends them after the commit. An event without a route (no Kafka topic, no consumer of the
+///   service) is not dropped: the commit rolls back with an exception that names it.</item>
 /// </list>
 /// <para>
 /// A refusal of a domain event handler (<see cref="DomainEventRefusedException"/>) or any failure rolls everything back:
@@ -154,7 +155,7 @@ public class EfCoreUnitOfWork<TContext> : IUnitOfWork, IIntegrationEventOutbox
         var outbox = new DbContextOutbox(_wolverine, []);
         outbox.Enroll(_context);
         foreach (var integrationEvent in integrationEvents)
-            await outbox.PublishAsync(integrationEvent).ConfigureAwait(false);
+            await IntegrationEventRoutes.SendAsync(outbox, integrationEvent).ConfigureAwait(false);
         integrationEvents.Clear();
         await outbox.SaveChangesAndFlushMessagesAsync(ct).ConfigureAwait(false);
     }

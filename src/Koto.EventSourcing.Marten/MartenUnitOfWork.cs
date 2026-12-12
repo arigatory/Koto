@@ -96,7 +96,8 @@ public sealed class MartenAggregateTracker
 /// <para>
 /// Integration events handed over by <c>IIntegrationEventPublisher</c> go into a Wolverine outbox over the same
 /// session (<see cref="IMartenOutbox"/>, registered by <c>AddKotoMarten</c>): written in the commit's transaction, sent
-/// after it, dropped by <see cref="RollbackAsync"/> (ADR-030). Each commit takes a fresh outbox, so the envelopes of a
+/// after it, dropped by <see cref="RollbackAsync"/> (ADR-030). An event without a route (no Kafka topic, no consumer of
+/// the service) is not dropped: the commit rolls back with an exception that names it. Each commit takes a fresh outbox, so the envelopes of a
 /// commit that failed are never sent by a later commit of the scope. A stream changed by another command since it was
 /// loaded makes <see cref="CommitAsync"/> throw <see cref="System.Data.DBConcurrencyException"/>.
 /// </para>
@@ -178,7 +179,7 @@ public sealed class MartenUnitOfWork : IUnitOfWork, IIntegrationEventOutbox
                 // after SaveChanges. Its listener leaves the session with the commit, whatever the outcome.
                 var outbox = new MartenOutbox(runtime, _session);
                 foreach (var integrationEvent in _integrationEvents)
-                    await outbox.PublishAsync(integrationEvent).ConfigureAwait(false);
+                    await IntegrationEventRoutes.SendAsync(outbox, integrationEvent).ConfigureAwait(false);
                 _integrationEvents.Clear();
             }
 
