@@ -23,6 +23,7 @@ dotnet add package Koto.Domain --prerelease
 | `ErrorList<TError>` | The errors of a failed result; returning it propagates all of them |
 | `Errors.General` | A few shared errors: `ValueIsRequired`, `InvalidLength`, `CollectionIsTooSmall/Large`. "Not found" is typed where the entity lives: `record OrderNotFound(Guid OrderId)` |
 | `IDomainEvent` / `DomainEvent` | What happened inside the service |
+| `Outcome` | The base of a command's outcomes, when every ending of the command commits and the endpoint answers each ([below](#an-outcome)) |
 
 > Repositories and the unit of work are ports of the application layer: `IRepository<TAgg, TId>` and
 > `IUnitOfWork` live in **Koto.Application**. The domain knows nothing about storage.
@@ -178,6 +179,22 @@ public sealed class Account : EventSourcedAggregateRoot<AccountId>
 
 The base class is part of this package, so an event-sourced domain project references `Koto.Domain` only.
 
+## An outcome
+
+A command whose every ending must commit — a wrong password that still counts the attempt — succeeds with an outcome,
+and the endpoint answers it after the commit (Koto.Api.FastEndpoints, Koto.Api.AspNetCore):
+
+```csharp
+public abstract record SignInOutcome : Outcome;
+public sealed record SignedIn(TokenPair Tokens) : SignInOutcome;
+public sealed record WrongPassword(int AttemptsLeft) : SignInOutcome;   // the counter is saved
+
+public Result<SignInOutcome> SignIn(string password) => …;              // a refusal still rolls everything back
+```
+
+A refusal (`Error`) changes nothing; an outcome is a success the client may still hear as a refusal. Each concrete
+outcome is `sealed` and declared next to its base: the compiler then checks that an answer names every one (`KOTO009`).
+
 ## Analyzers
 
 The package carries compiler checks. Every project that references a Koto package gets them; there is
@@ -193,6 +210,8 @@ nothing to install.
 | `KOTO006` | A command sends a command: `dispatcher.SendAsync(…)` in a handler of a command or of a domain event, or `ICqrsDispatcher` among its dependencies, itself or through a service it takes | A domain event and its handler, a domain or application service, or the caller (endpoint, job, consumer) sends the commands one after another |
 | `KOTO007` (warning) | A handler of a transactional command or of a domain event takes `HttpClient`, `IHttpClientFactory` or a `ServiceHttpClient`: the call repeats when the command is retried and holds a pool connection while it waits | Call the service before or after the command, or make the command `INonTransactionalCommand` |
 | `KOTO008` (warning) | The same handler takes a second connection: `DbDataSource`, `DbConnection`, `IDbConnection`, `IDocumentStore`, `IDbContextFactory<T>` or a second `DbContext` type | Read through the command's own connection and transaction: a repository, the command's `DbContext` or `IDocumentSession` |
+| `KOTO009` | An answer leaves an outcome out: `Answer` of `CommandEndpoint<TCommand, TOutcome, TResult>`, a lambda passed as `answer:`, or a method shaped like an answer (one parameter of an abstract outcome, an `AppResult<T>` back) does not name a concrete outcome in a type pattern — `_` and `default` do not count. Also a concrete outcome that is not `sealed`, or lives outside the assembly of its base | `WrongPassword wrong => new WrongCredentials(wrong.AttemptsLeft),` — one arm per outcome (an abstract outcome between them and the base names its own); `sealed record`, next to the base |
+| `KOTO010` | An outcome is sent as the answer: `CommandEndpoint<TCommand, TResult>` / `MappedCommandEndpoint<TRequest, TCommand, TResult>` with an outcome for `TResult`, or `ToHttpResult(Async)` / `ToActionResult(Async)` on an outcome without `answer:` | `CommandEndpoint<TCommand, TOutcome, TResult>` and `Answer`; `.ToHttpResultAsync(http, answer: Answer)` |
 
 All but `KOTO004`, `KOTO007` and `KOTO008` are errors, not warnings: a refusal nobody reads is a bug. A result is anything that implements
 `IResultBase` — `Result`, `Result<T>`, `AppResult`, `AppResult<T>` — also inside a `Task` or a `ValueTask`.
@@ -206,6 +225,8 @@ MSTest, TUnit): a test reads the value it has just arranged and builds a wrong h
 
 ## Upgrading from 0.5.0-preview.9
 
+- New: `Outcome`, the base of a command's outcomes, with the analyzer rules `KOTO009` (an answer names every outcome)
+  and `KOTO010` (an outcome is not an answer).
 - `DomainEvent` / `IDomainEvent` have no `OccurredAt` and read no clock: an event that needs its moment declares a
   `DateTimeOffset` property filled from `now`. `EventId` is created on first read and `init`-settable; equality ignores it.
 - `Errors.General.NotFound` is removed: write a typed `XNotFound` record with a `….not-found` code.

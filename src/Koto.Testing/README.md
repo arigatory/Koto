@@ -151,7 +151,10 @@ The test writes `docs/domain-map.md` from the code. It is a specification, not a
 - what a command's domain events set off in its transaction: each event's handlers (`IDomainEventHandler<T>`) in the
   order they run (by full name), the aggregates they change, the events they raise in turn and the integration events they publish. A handler's
   refusal is the command's answer, so it is in the command's table. Koto calls the handlers of an event's own
-  type only, and so does the map: an `IDomainEventHandler<DomainEvent>` is on no event.
+  type only, and so does the map (a handler of `DomainEvent`, an abstract event or an interface stops the start);
+- the **outcomes** of a command that succeeds with an `Outcome` (`Outcomes: SignedIn, WrongPassword.`) and what its
+  endpoint answers — the refusal of `CheckAsync` and of `Answer` — in its table, from `endpoint`, when the API assembly
+  is passed to the map. A Minimal API or MVC `answer:` is read when it is a method or a lambda of a class.
 
 The map does not show the conditions of a refusal (the `if` before it): a changed condition shows up in the diff of
 the code, a changed number in the numbers of the rules.
