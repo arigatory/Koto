@@ -114,3 +114,76 @@ README, скиллу и руководству миграции ничего н�
 ## Не сделано и почему
 - Паузы и число попыток не настраиваются переменными окружения: пока незачем.
 - Выносить помощник в `Koto.Testing.Integration` для потребителей не стал: это новый публичный API.
+
+## Дополнение: гонка в Koto.Api.FastEndpoints.Tests
+
+`HttpAnswersTests.A_refusal_is_the_same_envelope_byte_for_byte` падал в полном прогоне с «This JsonSerializerOptions
+instance is read-only…» из `MapFastEndpoints`.
+
+### Причина
+Две статики FastEndpoints 5.35, по одной на процесс. `src/` ни при чём: в продукте хост один.
+
+1. **Опции сериализатора.** Каждый `MapFastEndpoints` заменяет общий `Config.Serializer.Options` новым экземпляром и
+   продолжает его менять. xUnit гоняет тестовые классы параллельно: хост A, стартуя, берёт уже заменённый экземпляр
+   хоста B, который успел обслужить запрос и запечатан.
+   Проверено временным тестом: A остановлен внутри `configure`, B стартует и отвечает на `/ping`; дальше A видит
+   «options are still mine: False; read-only: True», и присваивание `TypeInfoResolver` даёт то же исключение. В цикле
+   падали `AddTypedHeaderValueParsers` (4) и `IgnoreToHeaderAttributes` (1) внутри `MapFastEndpoints`.
+2. **`ServiceResolver`.** Вылез, когда убрали параллельность: `Factory.Create` (юнит-тесты `MappedEndpointTests`) берёт
+   сервисы у последнего смапленного хоста, уже уничтоженного (`ObjectDisposedException`, 171 прогон из 200). Раньше его
+   прикрывал порядок: эти тесты обычно успевали до первого `Dispose`.
+
+### Исправление
+- `OneHostAtATime.cs`: `[assembly: CollectionBehavior(DisableTestParallelization = true)]`. Атрибут сборки, а не общая
+  коллекция: новый класс не может забыть к ней присоединиться.
+- `MappedEndpointTests`: на время теста держат свой живой хост. Утверждения не менялись.
+
+Пауз и повторов нет.
+
+### Доказательство
+200 прогонов сборки (50 раундов по 4 копии параллельно, load average 30–70):
+
+| | красных из 200 |
+|---|---|
+| до | **6** |
+| только без параллельности | 171 (вторая статика) |
+| после | **0** |
+
+104 теста; сборка идёт 1–3 с, как и до правки.
+
+### Остальные тестовые проекты
+| Проект | Подвержен сейчас | Почему |
+|---|---|---|
+| Shop.Tests | нет | FastEndpoints-хост поднимает один класс (`PromoCodeEndpointTests`), внутри класса тесты идут по очереди. Второй такой класс вернёт гонку |
+| Shop.Behaviour.Tests | нет | два класса, но FastEndpoints только у `Shop_built_with_Koto` |
+| Koto.Testing.Integration.Tests | нет | FastEndpoints не использует |
+
+`Factory.Create` вне моей сборки нигде не вызывается.
+
+### Абзац для README `Koto.Api.FastEndpoints` (в `Koto.Testing.Integration` не нужен)
+
+```markdown
+### Several hosts in one test process
+
+FastEndpoints keeps its serializer options and its service resolver in static fields, one per process, and every host
+that maps endpoints replaces them. xUnit runs test classes in parallel, so two hosts (`WebApplicationFactory`,
+`TestServer`) starting at once can fail with `InvalidOperationException: This JsonSerializerOptions instance is
+read-only or has already been used…`, now and then. If more than one test class of an assembly starts a FastEndpoints
+host, run the classes one after another:
+
+    [assembly: CollectionBehavior(DisableTestParallelization = true)]
+
+A unit test with FastEndpoints' `Factory.Create` in the same assembly takes services from the last mapped host: after
+that host is disposed it throws `ObjectDisposedException`. Keep a host alive for the test, or move such tests to an
+assembly that starts no host.
+```
+
+### Решил сам
+- Параллельность выключена во всей сборке, хотя части классов хост не нужен: сборка идёт секунды, а разметка по
+  классам была бы договорённостью.
+- В `samples/Shop.Tests` ничего не менял (не мои файлы, гонки сейчас нет).
+
+### Не сделано
+- Исходники FastEndpoints 5.35 не читал (установка декомпилятора не разрешена): причина установлена временными тестами
+  через публичный API, стеками и документацией.
+- Датчика на `Factory.Create` без живого хоста нет: новый такой тест надо писать по образцу `MappedEndpointTests`.
