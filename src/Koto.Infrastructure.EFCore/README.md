@@ -69,12 +69,13 @@ so two requests that both read "9 lines of 10" cannot both add the tenth. The re
 exception for the caller: `TransactionBehavior` (Koto.Application) rolls the attempt back and runs the command again in the
 same scope and, if it keeps losing, answers `general.aggregate.conflict` (409). A unique-key violation is answered with `general.aggregate.already-exists` (409).
 A lost race is not an error in the log either: `AddKotoEFCore` lowers EF Core's own lines about a statement that lost a
-race for a row (`Database.Command[20102]` "Failed executing DbCommand", `Update[10000]`) to `Debug` without the
-exception, for a row changed by another command, a serialization failure (`40001`), a deadlock (`40P01`) and a lock
-timeout (`55P03`). Every other database error keeps EF Core's `Error` with its stack trace. A failed commit is logged by Koto as well
-(one `Error` line, answered 500); to quiet EF Core's own lines about it, set the level of the categories
+race for a row or for a key (`Database.Command[20102]` "Failed executing DbCommand", `Update[10000]`) to `Debug` without
+the exception: a row changed by another command, a serialization failure (`40001`), a deadlock (`40P01`), a lock timeout
+(`55P03`) and a unique violation (`23505`, a client's repeat of a creation). Outside a command the exception still
+reaches the caller. Every other database error keeps EF Core's `Error` with its stack trace. A failed commit is logged by
+Koto as well (one `Error` line, answered 500); to quiet EF Core's own lines about it, set the level of the categories
 `Microsoft.EntityFrameworkCore.Update` and `Microsoft.EntityFrameworkCore.Database.Command` in the service's logging
-configuration.
+configuration (with `AddKotoObservability` that configuration does not apply, see its README).
 
 ```csharp
 // The last writer wins, on purpose: an append-only log, a cache entry.

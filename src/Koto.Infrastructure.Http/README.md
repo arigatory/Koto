@@ -85,7 +85,10 @@ The standard resilience pipeline is applied automatically:
 | Total timeout (all attempts and delays) | 10 s |
 | Retries | 3, from 200 ms with exponential back-off and jitter, on 5xx/408/429, timeouts and connection failures |
 | Retried methods | GET, HEAD, OPTIONS, TRACE; POST, PUT, PATCH, DELETE only with an `Idempotency-Key` header |
-| Circuit breaker | Microsoft.Extensions.Http.Resilience defaults |
+| Circuit breaker | Microsoft.Extensions.Http.Resilience defaults: opens for 5 s when 10 % of at least 100 attempts within 30 s failed |
+
+While the circuit is open a call fails at once with `general.remote.upstream-unavailable`, without reaching the other
+service: in an outage that is expected, and whatever must happen anyway is repeated later by a job over the database.
 
 A request that changes something is not repeated blindly: the server may have applied it before the
 connection broke, and a second POST would charge twice. Give it a key with `WithIdempotencyKey(key)`
@@ -139,7 +142,7 @@ no value. The calling handler returns them like any other domain result.
 The status column is `KotoApiOptions.StatusCodeFor` in Koto.Api.AspNetCore: a failing dependency shows up
 as 5xx in your metrics, not as clients' bad requests. A 400/422 without an envelope is a request *this* service
 built and the other one refused, so it is a 502 too, and its body (an HTML page, a stack trace) never becomes the
-message your clients read. Override `MapErrorResponse(response, body)` to read a remote format you know and map it
+message your clients read. Override `protected override Error MapErrorResponse(HttpResponseMessage response, string? body)` to read a remote format you know and map it
 to errors of your own catalog.
 
 ## Service-to-service auth

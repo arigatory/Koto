@@ -41,6 +41,16 @@ What the sample leaves out on purpose: a database and message delivery. With EF 
 `KotoDbContext`, `AddKotoEFCore<TContext>()` registers the repositories and the unit of work, and
 `AddTransactionBehavior()` commits after each command — the domain and the handlers stay as they are.
 
+## Bonus — a saga with a partner, and a transfer
+
+[`Bonus`](Bonus/README.md) is a loyalty programme with an outside partner over HTTP, and a transfer between two
+accounts. Three kinds of the partner's effect, one rule — ours + theirs is never above what there was: a hold (`TopUp`:
+the deadline refuses at once, the release is repeated), a credit the partner can cancel (`Withdrawal` of miles: the
+deadline starts a cancellation, the points come back only after the partner confirmed it), a credit it cannot cancel
+(`Withdrawal` of a gift card: the deadline refuses nothing, the job asks under the same key and a person is told). A
+message is the fast path; a job over the state in the database is the guarantee. Its tests run against a fake partner,
+all but one class without Docker; `load/w5.sh` and `load/w6.sh` are the acceptance under failures.
+
 ## Shop.WithoutKoto — the same shop, by hand
 
 [`Shop.WithoutKoto`](Shop.WithoutKoto) implements the same behaviour with plain ASP.NET Core.

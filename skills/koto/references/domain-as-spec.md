@@ -15,9 +15,8 @@ Shop.Application/
   Orders/      PlaceOrder.cs  CancelOrder.cs  FindOrders.cs  AnnounceTheCancellation.cs  IOrderRepository.cs
 ```
 
-- Folders are named after the business (`Orders/`), never after the kind of class (`Entities/`, `Errors/`).
-- `<Aggregate>Errors.cs` reads as the list of its rules; same for `<Aggregate>Events.cs`.
-- A use case is one file: the command (or query), its validator if any, its handler; reactions to an event too.
+Folders are named after the business (`Orders/`), never after the kind of class (`Entities/`). `<Aggregate>Errors.cs`
+reads as the list of its rules. A use case is one file: the command or query, its validator, its handler.
 
 ## An aggregate
 
@@ -105,10 +104,9 @@ public sealed record CancellationWindowClosed(DateTimeOffset ClosedAt)
     : Error("shop.order.cancellation-window-closed", "It is too late to cancel this order.");
 ```
 
-- One record per rule, named so that `return new <Name>(…)` reads as the reason: `OrderAlreadyCancelled`, not `InvalidState`. Prefer it to the shared `Errors.General.*`.
-- The properties are what the client needs to react: the limit, the time, the id — primitives (`decimal Rubles`), since `details` is JSON.
-- Code `<context>.<entity>.<problem>`: `.not-found` → 404, `.already-` → 409, otherwise 422; a field never changes it.
-- An error only a handler can detect (`OrderNotFound`, `EmailAlreadyRegistered`) lives in the application project.
+- One record per rule, named so that `return new <Name>(…)` reads as the reason: `OrderAlreadyCancelled`, not `InvalidState`.
+- The properties are what the client needs to react, as primitives (`details` is JSON). Codes and statuses:
+  [error-model.md](error-model.md). An error only a handler can detect (`OrderNotFound`) lives in the application project.
 
 ## A value object
 
@@ -134,9 +132,8 @@ public sealed record Email
 }
 ```
 
-A `sealed record` with a private constructor and `Create`; `ValueObject` only when equality is not "all properties
-equal". Name the property after what it holds (`Address`), not `Value`. What the value alone can tell lives on it, so
-the rule reads as a sentence: `if (email.BelongsToStaff) return new StaffCannotRegisterAsCustomers();`.
+A `ValueObject` base only when equality is not "all properties equal"; name the property after what it holds. What the
+value alone can tell lives on it: `if (email.BelongsToStaff) return new StaffCannotRegisterAsCustomers();`.
 
 **`Create` parses; it never says "required".** Every string is an `Email` or the reason it is not one (`""` is
 `EmailIsMalformed`). No `EmailIsRequired`, no `Errors.General.ValueIsRequired` from a factory: whether an email is
@@ -165,38 +162,17 @@ the aggregate, no two changed aggregates in one handler, no rule in the handler:
 |---|---|
 | Changes A, reads B ("a banned member cannot join") | B is a **read-only argument**: `meetup.Join(member, now)` → `if (member.IsBanned) return new BannedMemberCannotJoin(member.Id);`. Or pass only the fact: `meetup.Join(member.Id, member.IsBanned, now)` |
 | Changes A from a decision over A and B ("the price for this customer and order") | A **domain service**: a static class named by the business with a pure function → `Result<T>`; A takes the decision: `var price = Pricing.For(customer, order); if (price.IsFailure) return price.Errors; return order.Confirm(price.Value, now);` |
-| Changes A and B ("an order counts against the customer's limit") | A changes in its command and raises an event; B changes in an `IDomainEventHandler<TEvent>` |
+| Changes A and B ("an order counts against the customer's limit") | A changes in its command and raises an event; B changes in an `IDomainEventHandler<TEvent>` (its shape: `DebitTheSender` below) |
 | Moves something from A to B ("send points") | A transfer aggregate, [below](#a-transfer-two-aggregates-that-change-together) |
 
-<!-- snippet:koto/domain-event-handler -->
-```csharp
-public sealed class CountTheOpenOrder(ICustomerRepository customers) : IDomainEventHandler<OrderPlacedDomainEvent>
-{
-    public async Task<AppResult> HandleAsync(OrderPlacedDomainEvent placed, CancellationToken ct)
-    {
-        var customer = await customers.GetByIdAsync(placed.CustomerId, ct);
-        if (customer is null) return new CustomerNotFound(placed.CustomerId.Value);
-
-        return customer.TakeOrder();
-    }
-}
-```
-<!-- /snippet -->
-
-The handler runs in the command's transaction, after A's changes are saved: it sees them, and its refusal refuses the
-command — nothing is saved, the client gets the refusal. No compensation, no idempotency of its own; events its
-aggregate raises run the next round (ten at most). Telling other services is the same kind of handler calling
-`IIntegrationEventPublisher` (`Shop.Application/Orders/AnnounceTheCancellation.cs`).
-
-The read aggregate of the first two forms is not locked; a rule that must hold while B changes at the same moment means
-the data belongs in one aggregate. Test the rule on the aggregate and the order of refusals in a `Scenario`.
+The event handler runs in the command's transaction, after A's changes are saved: its refusal refuses the command, and
+nothing is saved. Telling other services is the same kind of handler calling `IIntegrationEventPublisher`. A read
+aggregate is not locked: a rule that must hold while B changes at the same moment means the data belongs in one aggregate.
 
 **The price of changing two.** The command holds both rows until it commits; commands changing the same aggregates
-queue on them, every wait ends as a conflict and a repeat, opposite changes deadlock. In the review's transfer probe (40
-accounts, 50 requests at once) 4–5 % of transfers gave up with 409 at the default 5 attempts (17 % at 3). Ask first:
-can the invariant live in one aggregate? Can the second change come after the commit (an integration event)? If
-neither, lock both before reading them, as the transfer below does: the rows are locked in the order of their ids until
-the commit, so the commands wait in turn — 0 conflicts and 0 deadlocks at 50 and at 200 requests at once.
+queue on them, lose races and deadlock. Ask first: can the invariant live in one aggregate? Can the second change come
+after the commit (an integration event)? If neither, lock both before reading them, as the transfer below does: the rows
+are locked in the order of their ids until the commit, so the commands wait in turn (figures: `samples/Bonus/README.md`).
 
 `LockAsync` runs once per command and takes one type. Two aggregates of two types (a reader and a book): lock the one
 more commands change at once, in every command that changes both; the other is guarded by its version, and a lost race
@@ -348,11 +324,9 @@ public void An_order_cannot_be_cancelled_once_the_window_has_closed()
 }
 ```
 
-- The test name is the rule in plain words. Build the aggregate through its own factory and methods; a small helper
-  names the starting point (`OrderPlacedAtNoon()`). The value is `.Should().BeSuccess().Which`, not `.Value`.
-- Assert the refusal by type and data (`BeFailureWith<T>().Which…`), what happened by the event (`HaveRaised<T>()`),
-  and that a refusal changed nothing (`HaveRaisedNothing()` / `NotHaveRaised<T>()`).
-- An event-sourced aggregate starts from `Given.History<Account>(new AccountOpened(id), new CoinsDeposited(10))`.
+- The test name is the rule; build the aggregate through its own factory; the value is `.Should().BeSuccess().Which`.
+- Assert the refusal by type and data, what happened by the event, and that a refusal changed nothing
+  (`HaveRaisedNothing()`). An event-sourced aggregate starts from `Given.History<Account>(new AccountOpened(id))`.
 - A test clock that a story moves on:
 
 <!-- snippet:koto/test-clock -->
@@ -382,12 +356,9 @@ Eight one-line tests every service has (`using Koto.Testing.Architecture;`, `usi
 ```
 
 The map's path is relative to the test file's folder (from `tests/MyService.Tests/`: `"../../docs/domain-map.md"`).
-`ShouldBeCovered` counts an error named in a test that runs (`response.Should().BeRefusalWith<T>()` too). The map test
-writes `docs/domain-map.md` from the code — operations with refusals and events, entities and facts with conditions and
-numbers, errors with HTTP status, every command's answers (its endpoint's, marked `endpoint`) and the handlers its
-domain events set off, in run order — and fails once when it changed: run again and commit. Read it first in an
-unfamiliar service; after a change of behaviour read its diff (it shows no conditions: read those in the code diff).
-Never edit it by hand.
+`ShouldBeCovered` counts an error named in a test that runs. The map test writes `docs/domain-map.md` from the code
+(operations, rules' numbers, errors with statuses, answers, event handlers) and fails once when it changed: run again and
+commit. Read it first in an unfamiliar service; never edit it.
 
 Rules that interact — the order of two refusals, a story of commands — are a `Scenario` over the real pipeline
 (`using Koto.Testing.Scenarios;`, wiring in [dotnet-service.md](dotnet-service.md#tests)); `Fails<T>` looks among all
@@ -401,7 +372,5 @@ clock.Advance(Order.CancellationWindow + TimeSpan.FromMinutes(1));
 await shop.Fails<OrderAlreadyCancelled>(new CancelOrderCommand(order, "Again, later"));   // not CancellationWindowClosed
 ```
 
-## Specifications next to the code
-
 A spec describes a change not built yet; once built, the rules are the domain and its tests, "what" is the domain map,
-"why" an ADR. When a spec and the code disagree, the code is right.
+"why" an ADR.

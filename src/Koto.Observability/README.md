@@ -61,6 +61,19 @@ builder.Services.AddKotoEFCore<OrderDbContext>(o => o
     .ConfigureWarnings(w => w.Log((RelationalEventId.CommandExecuted, LogLevel.Debug))));
 ```
 
+## The retry lines of the HTTP client
+
+In an outage of another service `AddServiceHttpClient` writes a `Warning` or `Error` line of Polly for every attempt,
+retry and circuit event (category `Polly`), and they drown the lines a person must see. `Logging:LogLevel` does not apply
+here either; lower their severity in Polly:
+
+```csharp
+// using Polly.Telemetry;
+builder.Services.Configure<TelemetryOptions>(o => o.SeverityProvider = _ => ResilienceEventSeverity.Debug);
+```
+
+The call's own result still says that it failed.
+
 ## Upgrading from 0.5.0-preview.9
 
 `ObservabilityOptions.CorrelationIdProvider` is gone: the enricher reads `Koto.Application.CorrelationContext.Current`.

@@ -83,28 +83,13 @@ public sealed class PlaceOrderHandler(ICustomerRepository customers, IOrderRepos
 
 ```
 
-Queries: `record GetOrderQuery(Guid OrderId) : IQuery<OrderDto>` + `IQueryHandler<GetOrderQuery, OrderDto>`; a missing order is `return new OrderNotFound(id);`, never `IQuery<OrderDto?>`. `TimeProvider.System` is registered by `AddKotoApplication` (yours wins).
+Queries: `record GetOrderQuery(Guid OrderId) : IQuery<OrderDto>` + its `IQueryHandler<,>`; a missing order is a refusal, never
+`IQuery<OrderDto?>`. `TimeProvider.System` is registered by `AddKotoApplication`. `IOrderRepository : IRepository<Order, OrderId>`
+is an **Application** port: `GetByIdAsync` (the whole aggregate or `null`), `Add`, `Delete`, never wrapped in `Result<>`.
 
-`IOrderRepository : IRepository<Order, OrderId>` belongs to the **Application** project: `Task<TAgg?> GetByIdAsync(id, ct)` (the whole aggregate, `null` when missing), `void Add(agg)`, `void Delete(agg)` — never wrapped in `Result<>`.
-
-A value the domain checks is parsed once, in the handler (`Email.Create(command.Email)` + `.ForField`). A validator, keyed by the command or query, is only for what never reaches the domain — the paging or the filter of a query; without constructor parameters it is a singleton (no state in fields):
-
-<!-- snippet:koto/validator -->
-```csharp
-public sealed class FindOrdersValidator : AbstractValidator<FindOrdersQuery>
-{
-    public const int MaxPageSize = 100;
-
-    public FindOrdersValidator()
-    {
-        RuleFor(query => query.Page).GreaterThanOrEqualTo(1);
-        RuleFor(query => query.PageSize).InclusiveBetween(1, MaxPageSize);
-    }
-}
-```
-<!-- /snippet -->
-
-Other rules: `MustBeValueObjectOrNull(Phone.Create)` for an optional value the handler does not parse; `Must(…)` always with `.WithErrorCode("shop.order.too-big")`.
+A validator (`AbstractValidator<FindOrdersQuery>`) is only for what never reaches the domain — paging and filters of a
+query; `MustBeValueObjectOrNull(Phone.Create)` for an optional value the handler does not parse; `Must(…)` always with
+`.WithErrorCode("shop.order.too-big")`.
 
 ### Infrastructure (EF Core)
 
@@ -136,17 +121,9 @@ Registration:
 
 One database transaction holds the whole handler and its domain event handlers: raw SQL commits, rolls back and repeats with the command; a read goes through the command's own `DbContext` (`db.Database.GetDbConnection()`). Change aggregates and return: `TransactionBehavior` commits. A failed commit rolls back and forgets the attempt.
 
-A value object read from a column: the converter is an expression tree, so it calls a method that checks the result. Tightening a value's rule makes old rows unreadable: migrate the data before you release it.
-
-```csharp
-builder.Property(c => c.Email).HasConversion(email => email.Address, value => RestoreEmail(value));
-
-private static Email RestoreEmail(string value)   // stored valid: a value that no longer parses is broken data
-{
-    var email = Email.Create(value);
-    return email.IsSuccess ? email.Value : throw new InvalidOperationException($"Stored email '{value}' is not valid.");
-}
-```
+A value object read from a column: the converter is an expression tree, so it calls a method that checks the result and
+throws on broken data (recipe: the Koto.Infrastructure.EFCore README). Tightening a value's rule makes old rows
+unreadable: migrate the data before you release it.
 
 ### Api
 
@@ -163,9 +140,11 @@ public sealed class PlaceOrderEndpoint : MappedCommandEndpoint<PlaceOrderRequest
 
 Plain `CommandEndpoint<TCommand[, TResult]>` / `QueryEndpoint<TQuery, TResult>` when the request *is* the command; route and query-string values bind by name and are not required in the body; a command without properties needs no dummy one. Binding is strict (table in SKILL.md), with or without a body. A success answers the result (200) or 204, a refusal the envelope. An endpoint configurator of the host runs after Koto's.
 
-**Steps around the command** (every command endpoint; `HandleAsync` is sealed): `CheckAsync(command, ct)` before it — a refusal is the answer, the command is not sent (a rate limit); `AfterAsync(command, result, ct)` after the commit, before the answer, with the result, success or refusal — its exception is logged and changes nothing (a mail after the code is issued). What `CheckAsync` took and must give back if the command throws goes to `HttpContext.Response.RegisterForDispose(…)`; `AfterAsync` marks what to keep (example: [sagas-and-outcomes.md](sagas-and-outcomes.md)). A step holds one call with no consequence for the database (a counter, a limiter) — never a sequence of commands, a call that needs compensation, anything that must survive a crash (a command that needs to call another system and record the result: [sagas-and-outcomes.md](sagas-and-outcomes.md)).
-
-Need to refuse the client and still save a change (a wrong code counted, a reused token revoked)? See [sagas-and-outcomes.md](sagas-and-outcomes.md).
+**Steps around the command** (every command endpoint): `CheckAsync(command, ct)` before it — a refusal is the answer (a
+rate limit); `AfterAsync(command, result, ct)` after the commit, success or refusal, its exception only logged. What
+`CheckAsync` took and must give back goes to `HttpContext.Response.RegisterForDispose(…)`. A step holds one call with no
+consequence for the database — never a sequence of commands or anything that must survive a crash (that is a saga:
+[sagas-and-outcomes.md](sagas-and-outcomes.md)).
 
 ### Program.cs
 
@@ -194,28 +173,10 @@ A wrong wiring stops the start with a message that says what to write.
 
 ## A worker or console without ASP.NET
 
-The same use cases, the same pipeline, the same checks. With the generic host:
+The same use cases, pipeline and checks: `Host.CreateApplicationBuilder`, the `AddKoto…` lines above without the API ones,
+`builder.UseWolverine(…)` for the outbox. A background service opens one scope per command:
 
 ```csharp
-var builder = Host.CreateApplicationBuilder(args);
-var useCases = typeof(ScanParcelHandler).Assembly;
-
-builder.Services.AddKotoApplication(o => o.AddLoggingBehavior().AddValidationBehavior().AddTransactionBehavior(), useCases);
-builder.Services.AddKotoValidation(useCases);
-builder.Services.AddKotoEFCore<ParcelDb>(o => o.UseNpgsql(conn));
-builder.Services.AddScoped<IParcelRepository, ParcelRepository>();
-builder.Services.AddKotoWolverine();
-builder.Services.AddPostgresProcessedMessageStore(conn);
-builder.UseWolverine(opts =>
-{
-    opts.UseKotoDurableOutbox(conn);
-    opts.UseKotoInProcessMessaging(useCases);        // or UseKotoKafka(kafka, "parcels", partitions: 12, useCases)
-});
-builder.Services.AddHostedService<ScannerPoller>();
-
-await builder.Build().RunAsync();                    // start-up checks run before the first command
-
-// ScannerPoller (a BackgroundService), per scan: one scope, one command, its own unit of work
 await using var scope = scopes.CreateAsyncScope();
 var result = await scope.ServiceProvider.GetRequiredService<ICqrsDispatcher>().SendAsync(new ScanParcelCommand(scan.ParcelId, scan.At), stop);
 ```
@@ -224,17 +185,18 @@ Without the generic host: `services.AddLogging()`, `provider.ValidateKoto()` aft
 
 ## Concurrency and repeated commands
 
-- A lost write race (token, serialization failure, deadlock, unique violation, lock timeout) rolls the command back — tracker, outbox, queued events, raw SQL — and `TransactionBehavior` repeats it in the same scope after a random 5–25 ms × the attempt, then answers `general.aggregate.conflict` (409; a unique violation that persists: `general.aggregate.already-exists`). Nothing to catch.
-- `AddTransactionBehavior(maxAttempts: 5, slowTransaction: TimeSpan.FromMilliseconds(500))` — the defaults. Do not raise attempts for aggregates other commands change at the same time: lock them ([recipe](domain-as-spec.md#a-rule-over-two-aggregates)). A command that gave up logs Warning 1104 with what helps; a slow attempt that waited for a row logs 1103.
-- A hot aggregate shows in `koto.conflicts{koto.conflict.outcome=retried}` and `koto.conflict` span events; repeats and EF Core's lines about lost races are `Debug`. Marten logs its own `Error` lines for a lost race (category `Marten.IDocumentStore`, README of Koto.EventSourcing.Marten): do not alert on them.
+- A lost write race (token, serialization failure, deadlock, unique violation, lock timeout) rolls the whole attempt back,
+  and `TransactionBehavior` repeats the command (`AddTransactionBehavior(maxAttempts: 5)`), then answers
+  `general.aggregate.conflict` (a persisting unique violation: `general.aggregate.already-exists`). Nothing to catch.
+- Aggregates that other commands change at the same time: do not raise the attempts, lock them
+  ([recipe](domain-as-spec.md#a-rule-over-two-aggregates)). Warning 1104 (gave up) and 1103 (waited for a row) say so;
+  `koto.conflicts` counts. Marten logs its own `Error` lines for a lost race (`Marten.IDocumentStore`): do not alert on them.
 
 ## Events and messages
 
 | Need | Write |
 |---|---|
-| Change another aggregate in this service | `IDomainEventHandler<TEvent>`, in the command's transaction — [recipe](domain-as-spec.md#a-rule-over-two-aggregates) |
 | Tell other services about a domain event | a domain event handler that calls `publisher.PublishAsync(new OrderPlacedV1 { … OccurredAt = clock.GetUtcNow() }, ct)` — leaves with the commit, dropped by a rollback |
-| A domain event nobody reacts to | `[NoHandler]` |
 | Work on a Wolverine message (in-process, Kafka) | a Wolverine handler + `UseKotoInProcessMessaging(asm)` that sends a command through `ICqrsDispatcher`; it takes no storage |
 | Kafka | `opts.UseKotoKafka(kafka, "orders", partitions: 12, asm).PublishIntegrationEvents(contracts)` — partitions ≥ consumer replicas; every contract has `public const string Topic`; an aggregate's event overrides `protected override string? PartitionKey => OrderId.ToString();` |
 | Consume an integration event | `IntegrationEventConsumerBase<TEvent>` in the infrastructure/host project (below) |
@@ -284,24 +246,19 @@ public sealed class PaymentsClient(HttpClient http) : ServiceHttpClient(http), I
 }
 ```
 
-`AddServiceHttpClient<IPayments, PaymentsClient>("payments", baseUrl)`, a constructor parameter anywhere (Wolverine handlers too). A success is the result itself. Remote Koto refusals arrive as `RemoteError`s with the remote code, except answers no endpoint wrote (401, 403, unknown route, 405, 415, 5xx), mapped by status: `general.remote.upstream-unavailable` (503), `-timeout` (504), `-failed` (502, also a 400/422 without an envelope), `general.remote.rate-limited` (429); an empty success where a value is expected (`general.response.empty`) and a malformed remote code (`general.remote.unknown-error`) are 502. Timeouts are results — no `try/catch`. GET/HEAD/OPTIONS are retried; a write only with an idempotency key. Defaults: 3 s an attempt, 10 s a call.
+`AddServiceHttpClient<IPayments, PaymentsClient>("payments", baseUrl)`, a constructor parameter anywhere. Timeouts and other failures are results, no `try/catch`: a remote Koto refusal is a `RemoteError` with the remote code,
+everything else a `general.remote.*` error (the table is in the Koto.Infrastructure.Http README). GET/HEAD/OPTIONS are
+retried; a write only with an idempotency key. 3 s an attempt, 10 s a call.
 
 ## Tests
 
 Domain tests and the eight one-line tests: [domain-as-spec.md](domain-as-spec.md#tests-the-rules-as-sentences). `Should()` needs `using Koto.Testing.Assertions;` for results and aggregates, `using AwesomeAssertions;` for plain values. A handler over the in-memory storage:
 
-```csharp
-internal sealed class InMemoryOrders(InMemoryUnitOfWork unitOfWork) : InMemoryRepository<Order, OrderId>(unitOfWork), IOrderRepository
-{
-    // the interface's own queries read through Where(order => …)
-}
-```
+Derive a repository from `InMemoryRepository<Order, OrderId>` (its queries: `Where(predicate)`). A handler test commits
+like the transaction would: `new InMemoryUnitOfWork(store)` per step, then `CommitAsync()`, and reads through another unit
+of work (`samples/Shop/Shop.Tests/CancelOrderTests.cs`). Integration events leave with the commit into `store.Published`.
 
-A handler test commits like the transaction would: `new InMemoryUnitOfWork(store)` per step, then `CommitAsync()`, and
-reads the result through another unit of work (`samples/Shop/Shop.Tests/CancelOrderTests.cs`). Integration events leave
-with the commit into `store.Published`; a refused command publishes nothing.
-
-A `Scenario` over the real pipeline — `samples/Shop/Shop.Tests/ShopScenarioTests.cs`. The in-memory storage behaves like a database (a copy per unit of work, a version check at commit, nothing left by a rollback, domain event handlers in the commit); a repository's own query is `Where(predicate)`:
+A `Scenario` over the real pipeline — `samples/Shop/Shop.Tests/ShopScenarioTests.cs`. The in-memory storage behaves like a database (a copy per unit of work, a version check, a rollback, domain event handlers):
 
 ```csharp
 var services = new ServiceCollection()

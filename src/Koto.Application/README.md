@@ -136,6 +136,9 @@ Errors found by a validator are bound to their field by the library (see `Koto.V
 
 Do not return `x.FirstError` — it is one error of several, and the compiler rejects it (`KOTO002`). Return `x.Errors`.
 
+A result of an interface type does not convert by itself (a C# rule): for `IQuery<IReadOnlyList<T>>` write
+`return AppResult<IReadOnlyList<T>>.Success(found);`.
+
 ## Envelope — the shape of a refusal; the whole answer on transports without a status
 
 ```jsonc
