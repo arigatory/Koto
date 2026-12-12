@@ -1,0 +1,68 @@
+src/Koto.Api.AspNetCore/KotoStatusCodeResponse.cs
+  s_46a87581d06ae5::t_73b21dccd02c12 33-38,68-70,81-82
+  s_46a87581d06ae5::t_61733c8d2e8388 32
+src/Koto.Infrastructure.Http/README.md
+  s_46a87581d06ae5::t_73b21dccd02c12 111,117,121,164-165
+src/Koto.Api.AspNetCore/KotoApiOptions.cs
+  s_46a87581d06ae5::t_73b21dccd02c12 25-26
+src/Koto.Infrastructure.Http/ServiceHttpClient.cs
+  s_46a87581d06ae5::t_73b21dccd02c12 28
+tests/Koto.Application.Tests/ErrorHttpStatusTests.cs
+  s_46a87581d06ae5::t_73b21dccd02c12 45-47,56
+src/Koto.Application/Errors/ErrorHttpStatus.cs
+  s_46a87581d06ae5::t_73b21dccd02c12 8-12,28-29,35,37-38
+src/Koto.Application/README.md
+  s_46a87581d06ae5::t_73b21dccd02c12 23
+src/Koto.Infrastructure.Http/HttpErrors.cs
+  s_46a87581d06ae5::t_73b21dccd02c12 19-22
+docs/review-fixes/r4-misc.md
+  s_46a87581d06ae5::t_73b21dccd02c12 1-218
+src/Koto.EventSourcing.Marten/README.md
+  s_46a87581d06ae5::t_73b21dccd02c12 154-157,216-217
+src/Koto.Api.AspNetCore/README.md
+  s_46a87581d06ae5::t_73b21dccd02c12 15,105,226-228
+src/Koto.Messaging.Wolverine/README.md
+  s_46a87581d06ae5::t_73b21dccd02c12 188-192
+src/Koto.EventSourcing.Marten/MartenUnitOfWork.cs
+  s_46a87581d06ae5::t_73b21dccd02c12 15-18,29-30,33-64,178,180-189,288,339-340,349,378,386,398-403
+  s_46a87581d06ae5::t_2afc6cafd1bc5d 404
+tests/Koto.Api.AspNetCore.Tests/LibraryStatusSensorTests.cs
+  s_46a87581d06ae5::t_73b21dccd02c12 25-28,94,97,100
+src/Koto.Application/Pipeline/LoggingBehavior.cs
+  s_46a87581d06ae5::t_73b21dccd02c12 2,44,50-67
+  s_46a87581d06ae5::t_2c0b361744efc3 68-69
+src/Koto.Infrastructure.Http/RemoteError.cs
+  s_46a87581d06ae5::t_73b21dccd02c12 17
+tests/Koto.Infrastructure.Http.Tests/StatusClassTests.cs
+  s_46a87581d06ae5::t_73b21dccd02c12 20-21,28-50
+src/Koto.Messaging.Wolverine/Consuming/ConsumerLog.cs
+  s_46a87581d06ae5::t_73b21dccd02c12 60-63
+tests/Koto.Messaging.Wolverine.Postgres.Tests/Discovery/NotYetLogTests.cs
+  s_46a87581d06ae5::t_73b21dccd02c12 95-134
+tests/Koto.Messaging.Wolverine.Tests/IntegrationEventConsumerBaseTests.cs
+  s_46a87581d06ae5::t_73b21dccd02c12 25,37-43,307-329
+  s_46a87581d06ae5::t_60fa612ce6c4f7 330
+tests/Koto.Application.Tests/PipelineBehaviorTests.cs
+  s_46a87581d06ae5::t_73b21dccd02c12 153-167
+src/Koto.Messaging.Wolverine/Consuming/IntegrationEventConsumerBase.cs
+  s_46a87581d06ae5::t_73b21dccd02c12 40-42,107-108,117-119
+  s_46a87581d06ae5::t_ee33525a5ad07d 120-121
+tests/Koto.EventSourcing.Marten.Tests/SaveInsideTheCommandTests.cs
+  s_46a87581d06ae5::t_73b21dccd02c12 1-154
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b55075a98e4eb1f6d05b68932c77c80fa7c6f8bf",
+  "prompts": {},
+  "sessions": {
+    "s_46a87581d06ae5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3c657f20-bdf6-4c70-af6b-2a89ab58b204",
+        "model": "unknown"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
