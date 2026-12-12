@@ -1,0 +1,34 @@
+tests/Koto.Testing.Tests/DomainMapReactionsTests.cs
+  s_c57601f078e6ac::t_8459327266a6be 2-3,35,60,78,92,99-115
+  s_c57601f078e6ac::t_f0fa4e91e46c94 116
+tests/Fixtures/Points/Domain.cs
+  s_c57601f078e6ac::t_fccdd0dc8f13d3 69-71,86-88
+tests/Fixtures/Points/Statements.cs
+  s_c57601f078e6ac::t_fccdd0dc8f13d3 1-10
+src/Koto.Testing/Catalog/DomainMap.cs
+  s_c57601f078e6ac::t_842940641578b0 223-224,231-232
+src/Koto.Testing/Inspection/Behavior.cs
+  s_c57601f078e6ac::t_dd54c0b5ec2b4a 250-253
+  s_c57601f078e6ac::t_842940641578b0 255-261
+tests/Fixtures/Points/Application.cs
+  s_c57601f078e6ac::t_fccdd0dc8f13d3 22,66-71
+  s_c57601f078e6ac::t_03b657e54b1f3f 72
+samples/Shop/docs/domain-map.md
+  s_c57601f078e6ac::t_67058d1233828a 57,89
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f7bc7d27fd154bf12edd14b6ed1b14253b73c194",
+  "prompts": {},
+  "sessions": {
+    "s_c57601f078e6ac": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4812a53c-9cf1-4cc1-a15e-51c90a861a38",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
