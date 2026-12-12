@@ -1,0 +1,21 @@
+src/Koto.Infrastructure.Http/README.md
+  s_854fdb1326b3e2::t_2316de274bdaac 93-96
+src/Koto.Observability/README.md
+  s_854fdb1326b3e2::t_7fc572bb84c797 66-68
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5bae5db2319890b3e09ca225c4b1e81a03be9e84",
+  "prompts": {},
+  "sessions": {
+    "s_854fdb1326b3e2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "072f86cc-a135-4df3-98d3-c22dc3786ec3",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
