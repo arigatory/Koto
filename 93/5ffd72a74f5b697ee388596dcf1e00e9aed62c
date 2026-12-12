@@ -1,0 +1,33 @@
+tests/Koto.Application.Tests/HandlerValidationTests.cs
+  s_1297fc310f057d::t_400cc2553945f3 60-85,169-178
+tests/Fixtures/EventRules/Events.cs
+  s_1297fc310f057d::t_400cc2553945f3 88-128
+src/Koto.Application/Integration/IntegrationEvent.cs
+  s_1297fc310f057d::t_f0564d73068345 4-7
+src/Koto.Application/DomainEvents/DomainEventHandlersCheck.cs
+  s_1297fc310f057d::t_f0564d73068345 10-12,21,24,26-32,53,60-80
+tests/Koto.Application.Tests/KotoStartupChecksTests.cs
+  s_1297fc310f057d::t_400cc2553945f3 309-328
+  s_1297fc310f057d::t_73b8424043b820 308
+src/Koto.Application/HandlerRegistrationValidator.cs
+  s_1297fc310f057d::t_f0564d73068345 8,34-39,49-63
+  s_1297fc310f057d::t_d7005e1a2b979a 64-65
+docs/review-fixes/r5-startup.md
+  s_1297fc310f057d::t_adfbe9f33dabd1 1-101
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "935ffd72a74f5b697ee388596dcf1e00e9aed62c",
+  "prompts": {},
+  "sessions": {
+    "s_1297fc310f057d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "29ad2df7-ffc9-4101-b4f5-ce8ee34cbec4",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
