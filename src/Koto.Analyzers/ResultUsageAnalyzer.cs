@@ -10,8 +10,10 @@ namespace Koto.Analyzers;
 /// <c>Koto.Domain.IResultBase</c> — <c>Result</c>, <c>Result&lt;T&gt;</c>, <c>AppResult</c>, <c>AppResult&lt;T&gt;</c> —
 /// directly or inside a <c>Task</c> / <c>ValueTask</c>.
 /// <list type="bullet">
-/// <item><description><b>KOTO001</b> — a result is discarded: <c>order.Cancel(reason, now);</c> as a statement.</description></item>
-/// <item><description><b>KOTO002</b> — <c>FirstError</c> is returned as the failure: <c>return order.FirstError;</c> loses the other errors.</description></item>
+/// <item><description><b>KOTO001</b> — a result is discarded: <c>order.Cancel(reason, now);</c> as a statement
+/// (also <c>order?.Cancel(…);</c>), or kept in a variable that nothing reads.</description></item>
+/// <item><description><b>KOTO002</b> — <c>FirstError</c> becomes the failure: <c>return order.FirstError;</c>,
+/// <c>Result.Failure(order.FirstError)</c>, or the same through a variable or a conditional — the other errors are lost.</description></item>
 /// </list>
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
@@ -26,6 +28,10 @@ public sealed class ResultUsageAnalyzer : DiagnosticAnalyzer
     private const string Category = "Koto";
     private const string HelpLink = "https://github.com/arigatory/Koto/blob/main/src/Koto.Domain/README.md#analyzers";
 
+    private const string DiscardedDescription =
+        "An operation that returns a result says 'no' by returning errors, not by throwing. " +
+        "When nobody looks at the result, the refusal disappears and the code goes on as if the operation had worked.";
+
     private static readonly DiagnosticDescriptor DiscardedResult = new(
         DiscardedResultId,
         title: "A result is discarded",
@@ -34,8 +40,18 @@ public sealed class ResultUsageAnalyzer : DiagnosticAnalyzer
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true,
-        description: "An operation that returns a result says 'no' by returning errors, not by throwing. " +
-                     "When nobody looks at the result, the refusal disappears and the code goes on as if the operation had worked.",
+        description: DiscardedDescription,
+        helpLinkUri: HelpLink);
+
+    private static readonly DiagnosticDescriptor StoredResult = new(
+        DiscardedResultId,
+        title: "A result is discarded",
+        messageFormat: "The result of '{0}' is stored in '{1}', but nothing reads it, so a refusal would go unnoticed. " +
+                       "Return it, check it, or write '_ = …' to discard it on purpose.",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        description: DiscardedDescription,
         helpLinkUri: HelpLink);
 
     private static readonly DiagnosticDescriptor FirstErrorReturned = new(
@@ -51,7 +67,7 @@ public sealed class ResultUsageAnalyzer : DiagnosticAnalyzer
 
     /// <inheritdoc/>
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } =
-        ImmutableArray.Create(DiscardedResult, FirstErrorReturned);
+        ImmutableArray.Create(DiscardedResult, StoredResult, FirstErrorReturned);
 
     /// <inheritdoc/>
     public override void Initialize(AnalysisContext context)
@@ -65,49 +81,124 @@ public sealed class ResultUsageAnalyzer : DiagnosticAnalyzer
             if (resultBase is null) return;
 
             start.RegisterOperationAction(c => CheckStatement(c, resultBase), OperationKind.ExpressionStatement);
-            start.RegisterOperationAction(c => CheckReturn(c, resultBase), OperationKind.Return);
+            start.RegisterOperationBlockAction(c => CheckBlock(c, resultBase));
         });
     }
 
-    // order.Cancel(reason, now);   await handler.HandleAsync(command);   — and the same call left without await.
+    // order.Cancel(reason, now);   await handler.HandleAsync(command);   order?.Cancel(reason, now);
+    // — and the same call left without await, with or without ConfigureAwait.
     private static void CheckStatement(OperationAnalysisContext context, INamedTypeSymbol resultBase)
     {
         var expression = WithoutConversions(((IExpressionStatementOperation)context.Operation).Operation);
         if (expression is null || !IsResult(expression.Type, resultBase)) return;
-
-        // Only a call drops what a method returned: `_ = x`, `x = y` and `new T()` are not calls.
-        var value = expression is IAwaitOperation awaited ? WithoutConversions(awaited.Operation) : expression;
-        if (value is not IInvocationOperation call) return;
-
-        if (call.TargetMethod.Name == "ConfigureAwait" && WithoutConversions(call.Instance) is IInvocationOperation configured)
-            call = configured;
-        if (VerifiesACallOnASubstitute(call)) return;
+        if (DroppedCall(expression) is not { } call || VerifiesACallOnASubstitute(call)) return;
 
         context.ReportDiagnostic(Diagnostic.Create(DiscardedResult, expression.Syntax.GetLocation(), call.TargetMethod.Name));
     }
 
-    // return x.FirstError;   return x.FirstError.ForField("email");   — in a method that answers with a result.
-    private static void CheckReturn(OperationAnalysisContext context, INamedTypeSymbol resultBase)
+    // Rules that need the whole method body: a result kept in a variable that nothing reads (KOTO001), and
+    // FirstError that becomes a result — directly, through a call that wraps it, or through a variable (KOTO002).
+    private static void CheckBlock(OperationBlockAnalysisContext context, INamedTypeSymbol resultBase)
     {
-        var returned = ((IReturnOperation)context.Operation).ReturnedValue;
-        if (returned is null || !IsResult(returned.Type, resultBase)) return;
+        var operations = context.OperationBlocks.SelectMany(block => block.DescendantsAndSelf()).ToList();
 
-        var value = WithoutConversions(returned);
-        if (value is IInvocationOperation call) value = WithoutConversions(Receiver(call));
+        // How each local is used: its initializer, whether it is assigned again, whether anything reads it.
+        var initializers = new Dictionary<ILocalSymbol, IVariableDeclaratorOperation>(SymbolEqualityComparer.Default);
+        var reassigned = new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default);
+        var read = new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default);
+        foreach (var operation in operations)
+        {
+            if (operation is IVariableDeclaratorOperation { Initializer: not null } declarator)
+                initializers[declarator.Symbol] = declarator;
+            else if (operation is ILocalReferenceOperation local)
+                (IsWrittenOnly(local) ? reassigned : read).Add(local.Local);
+        }
 
-        if (value is not IPropertyReferenceOperation { Property.Name: "FirstError" } firstError) return;
-        if (!IsResult(firstError.Property.ContainingType, resultBase)) return;
+        foreach (var declarator in initializers.Values)
+        {
+            if (read.Contains(declarator.Symbol)) continue;
+            var value = WithoutConversions(declarator.Initializer!.Value);
+            if (value is null || !IsResult(value.Type, resultBase)) continue;
+            if (DroppedCall(value) is not { } call || VerifiesACallOnASubstitute(call)) continue;
 
-        var owner = firstError.Instance?.Syntax.ToString() ?? firstError.Property.ContainingType.Name;
-        context.ReportDiagnostic(Diagnostic.Create(FirstErrorReturned, firstError.Syntax.GetLocation(), owner));
+            context.ReportDiagnostic(Diagnostic.Create(
+                StoredResult, declarator.Syntax.GetLocation(), call.TargetMethod.Name, declarator.Symbol.Name));
+        }
+
+        foreach (var operation in operations)
+        {
+            var (firstError, at) = operation switch
+            {
+                // return x.FirstError;   AppResult a = x.FirstError;   cond ? x.FirstError : AppResult.Ok
+                IConversionOperation conversion
+                    when IsResult(conversion.Type, resultBase) && !IsResult(conversion.Operand.Type, resultBase)
+                    => (FirstErrorIn(conversion.Operand), WithoutConversions(conversion.Operand)),
+                // Result.Failure(x.FirstError);   AppResult.Failure(EnrichedError.From(x.FirstError))
+                IInvocationOperation { TargetMethod: { IsStatic: true, Name: "Failure" } } failure
+                    when IsResult(failure.TargetMethod.ContainingType, resultBase) && failure.Arguments.Length == 1
+                    => (FirstErrorIn(failure.Arguments[0].Value), WithoutConversions(failure.Arguments[0].Value)),
+                _ => (null, null),
+            };
+            if (firstError is null || !IsResult(firstError.Property.ContainingType, resultBase)) continue;
+
+            // Point at the variable when the error travelled through one, otherwise at FirstError itself.
+            var location = at is ILocalReferenceOperation ? at.Syntax.GetLocation() : firstError.Syntax.GetLocation();
+            var owner = firstError.Instance?.Syntax.ToString() ?? firstError.Property.ContainingType.Name;
+            context.ReportDiagnostic(Diagnostic.Create(FirstErrorReturned, location, owner));
+        }
+
+        // x.FirstError, x.FirstError.ForField("email"), EnrichedError.From(x.FirstError), or a variable that holds one.
+        IPropertyReferenceOperation? FirstErrorIn(IOperation? operation)
+        {
+            for (var hops = 0; hops < 8; hops++)
+            {
+                switch (WithoutConversions(operation))
+                {
+                    case IPropertyReferenceOperation { Property.Name: "FirstError" } property:
+                        return property;
+                    case IInvocationOperation call when !IsResult(call.Type, resultBase):
+                        operation = Receiver(call) ?? (call.Arguments.Length == 1 ? call.Arguments[0].Value : null);
+                        break;
+                    case ILocalReferenceOperation local
+                        when !reassigned.Contains(local.Local) && initializers.TryGetValue(local.Local, out var declarator):
+                        operation = declarator.Initializer!.Value;
+                        break;
+                    default:
+                        return null;
+                }
+            }
+
+            return null;
+        }
     }
+
+    // The call whose result an expression hands on: a call, an awaited call, a null-conditional call.
+    // Only a call drops what a method returned: `_ = x`, `x = y` and `new T()` are not calls.
+    private static IInvocationOperation? DroppedCall(IOperation expression)
+    {
+        var value = expression is IAwaitOperation awaited ? WithoutConversions(awaited.Operation) : expression;
+        while (value is IConditionalAccessOperation conditional)
+            value = WithoutConversions(conditional.WhenNotNull);
+        if (value is not IInvocationOperation call) return null;
+
+        if (call.TargetMethod.Name == "ConfigureAwait" && WithoutConversions(call.Instance) is IInvocationOperation configured)
+            call = configured;
+        return call;
+    }
+
+    // `x = …` writes x without reading it; `x += …`, `x++` and `ref x` read it as well.
+    private static bool IsWrittenOnly(ILocalReferenceOperation local) =>
+        local.Parent is ISimpleAssignmentOperation assignment && assignment.Target == local;
 
     private static bool IsResult(ITypeSymbol? type, INamedTypeSymbol resultBase)
     {
-        if (type is INamedTypeSymbol { IsGenericType: true, TypeArguments.Length: 1, Name: "Task" or "ValueTask" } task
-            && task.ContainingNamespace.ToDisplayString() == "System.Threading.Tasks")
+        // Task<Result>, ValueTask<Result>, and what ConfigureAwait makes of them.
+        if (type is INamedTypeSymbol { IsGenericType: true, TypeArguments.Length: 1 } wrapper
+            && ((wrapper.Name is "Task" or "ValueTask" && wrapper.ContainingNamespace.ToDisplayString() == "System.Threading.Tasks")
+                || (wrapper.Name is "ConfiguredTaskAwaitable" or "ConfiguredValueTaskAwaitable"
+                    && wrapper.ContainingNamespace.ToDisplayString() == "System.Runtime.CompilerServices")))
         {
-            type = task.TypeArguments[0];
+            type = wrapper.TypeArguments[0];
         }
 
         return type is not null

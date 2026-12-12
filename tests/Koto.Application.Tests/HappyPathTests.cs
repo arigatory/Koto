@@ -26,6 +26,7 @@ public class HappyPathTests
     private sealed record OrderNotFound(OrderId OrderId)
         : Error("orders.order.not-found", "The order was not found.");
 
+    [NoHandler]
     private sealed record OrderCancelledDomainEvent(OrderId OrderId, string Reason) : DomainEvent;
 
     private sealed class Order : AggregateRoot<OrderId>

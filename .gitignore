@@ -58,3 +58,6 @@ nunit-*.xml
 
 .vscode
 .claude
+
+# Python
+__pycache__/

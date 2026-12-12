@@ -20,6 +20,14 @@ public abstract class EventSourcedAggregateRoot<TId> : Entity<TId>, IEventSource
     /// <summary>Parameterless constructor for reconstitution.</summary>
     protected EventSourcedAggregateRoot() { }
 
+    /// <summary>
+    /// How many events of this aggregate are already stored: 0 for a new aggregate, the length of the stream after
+    /// <see cref="Reconstitute{TAgg}"/>, moved forward by <see cref="ClearUncommittedEvents"/> after each commit.
+    /// The store appends with "expected version = <see cref="Version"/> + uncommitted events", so two commands that
+    /// changed the same loaded version cannot both win (optimistic concurrency, ADR-030).
+    /// </summary>
+    public long Version { get; private set; }
+
     /// <summary>Events raised since the last <see cref="ClearUncommittedEvents"/> call.</summary>
     public IReadOnlyList<IDomainEvent> UncommittedEvents => _uncommittedEvents.AsReadOnly();
 
@@ -35,8 +43,14 @@ public abstract class EventSourcedAggregateRoot<TId> : Entity<TId>, IEventSource
     /// <summary>Mutates aggregate state in response to an event.</summary>
     protected abstract void Apply(IDomainEvent @event);
 
-    /// <summary>Clears uncommitted events after they have been persisted.</summary>
-    public void ClearUncommittedEvents() => _uncommittedEvents.Clear();
+    /// <summary>
+    /// Clears uncommitted events after they have been persisted; <see cref="Version"/> moves forward by their count.
+    /// </summary>
+    public void ClearUncommittedEvents()
+    {
+        Version += _uncommittedEvents.Count;
+        _uncommittedEvents.Clear();
+    }
 
     /// <summary>
     /// Creates an instance of <typeparamref name="TAgg"/> by replaying
@@ -47,7 +61,11 @@ public abstract class EventSourcedAggregateRoot<TId> : Entity<TId>, IEventSource
     {
         var aggregate = (TAgg)Activator.CreateInstance(typeof(TAgg), nonPublic: true)!;
         foreach (var @event in events)
+        {
             aggregate.Apply(@event);
+            aggregate.Version++;
+        }
+
         return aggregate;
     }
 }

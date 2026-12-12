@@ -1,5 +1,10 @@
 <Solution>
   <Folder Name="/samples/">
+    <Project Path="samples/Bonus/Bonus.Application/Bonus.Application.csproj" />
+    <Project Path="samples/Bonus/Bonus.Domain/Bonus.Domain.csproj" />
+    <Project Path="samples/Bonus/Bonus.Partner/Bonus.Partner.csproj" />
+    <Project Path="samples/Bonus/Bonus.Tests/Bonus.Tests.csproj" />
+    <Project Path="samples/Bonus/Bonus.Worker/Bonus.Worker.csproj" />
     <Project Path="samples/Shop.Behaviour.Tests/Shop.Behaviour.Tests.csproj" />
     <Project Path="samples/Shop.WithoutKoto/Shop.WithoutKoto.csproj" />
     <Project Path="samples/Shop/Shop.Api/Shop.Api.csproj" />
@@ -25,8 +30,24 @@
     <Project Path="src/Koto.Validation/Koto.Validation.csproj" />
   </Folder>
   <Folder Name="/tests/Fixtures/">
+    <Project Path="tests/Fixtures/ClockDomain/ClockDomain.csproj" />
     <Project Path="tests/Fixtures/LeakyDomain/LeakyDomain.csproj" />
+    <Project Path="tests/Fixtures/Meetups/Meetups.csproj" />
+    <Project Path="tests/Fixtures/MessagingMistakes/MessagingMistakes.csproj" />
+    <Project Path="tests/Fixtures/MisplacedValidator/MisplacedValidator.csproj" />
+    <Project Path="tests/Fixtures/ParcelContracts/ParcelContracts.csproj" />
+    <Project Path="tests/Fixtures/ForgottenContracts/ForgottenContracts.csproj" />
+    <Project Path="tests/Fixtures/Points/Points.csproj" />
+    <Project Path="tests/Fixtures/SignIns/SignIns.csproj" />
     <Project Path="tests/Fixtures/PureDomain/PureDomain.csproj" />
+    <Project Path="tests/Fixtures/EventRules/EventRules.csproj" />
+    <Project Path="tests/Fixtures/EventRules.Domain/EventRules.Domain.csproj" />
+    <Project Path="tests/Fixtures/EventRules.Neighbour/EventRules.Neighbour.csproj" />
+    <Project Path="tests/Fixtures/StartupApp/StartupApp.csproj" />
+    <Project Path="tests/Fixtures/Parcels/Parcels.csproj" />
+    <Project Path="tests/Fixtures/Wallets/Wallets.csproj" />
+    <Project Path="tests/Fixtures/Ledger/Ledger.csproj" />
+    <Project Path="tests/Fixtures/Vaults/Vaults.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Koto.Analyzers.Tests/Koto.Analyzers.Tests.csproj" />

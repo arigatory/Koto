@@ -22,6 +22,9 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\Fixtures\StartupApp\StartupApp.csproj" />
+    <ProjectReference Include="..\Fixtures\EventRules\EventRules.csproj" />
+    <ProjectReference Include="..\Fixtures\ParcelContracts\ParcelContracts.csproj" />
     <ProjectReference Include="..\..\src\Koto.Application\Koto.Application.csproj" />
   </ItemGroup>
 

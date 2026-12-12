@@ -79,6 +79,67 @@ public class FirstErrorReturnedTests
     }
 
     [Fact]
+    public async Task FirstError_wrapped_into_a_failure_is_reported()
+    {
+        var found = await Analyzed.Members("""
+            public Result Domain(Result<int> counted) =>
+                counted.IsFailure ? Result.Failure(counted.FirstError) : Result.Ok;
+
+            public AppResult<int> Handler(Result<int> counted) =>
+                counted.IsFailure ? AppResult<int>.Failure(EnrichedError.From(counted.FirstError)) : counted.Value;
+            """);
+
+        found.Select(f => (f.Id, f.Code)).Should().Equal(
+            ("KOTO002", "counted.FirstError"),
+            ("KOTO002", "counted.FirstError"));
+    }
+
+    [Fact]
+    public async Task FirstError_in_a_conditional_or_an_assignment_is_reported()
+    {
+        var found = await Analyzed.Members("""
+            public AppResult Ternary(Result counted)
+            {
+                AppResult answer = counted.IsFailure ? counted.FirstError : AppResult.Ok;
+                return answer;
+            }
+
+            public AppResult Assigned(Result counted)
+            {
+                AppResult answer = AppResult.Ok;
+                if (counted.IsFailure) answer = counted.FirstError;
+                return answer;
+            }
+            """);
+
+        found.Select(f => (f.Id, f.Code)).Should().Equal(
+            ("KOTO002", "counted.FirstError"),
+            ("KOTO002", "counted.FirstError"));
+    }
+
+    [Fact]
+    public async Task FirstError_kept_in_a_variable_and_returned_is_reported()
+    {
+        var found = await Analyzed.Members("""
+            public Result Handle(Result counted)
+            {
+                if (counted.IsFailure)
+                {
+                    var first = counted.FirstError;
+                    return first;
+                }
+
+                return Result.Ok;
+            }
+            """);
+
+        var diagnostic = found.Should().ContainSingle().Subject;
+        diagnostic.Code.Should().Be("first");
+        diagnostic.Message.Should().Be(
+            "'counted.FirstError' passes on only the first error and loses the others. Return 'counted.Errors' instead.");
+    }
+
+    [Fact]
     public async Task Reading_FirstError_is_fine_when_it_is_not_the_answer()
     {
         var found = await Analyzed.Members("""

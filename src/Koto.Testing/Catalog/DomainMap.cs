@@ -4,13 +4,16 @@ using System.Text;
 using System.Xml.Linq;
 using Koto.Application;
 using Koto.Domain;
+using Koto.Testing.Inspection;
+using static Koto.Testing.Inspection.Behavior;
 
 namespace Koto.Testing.Catalog;
 
 /// <summary>
-/// Writes the map of a domain straight from its code: aggregates with their operations and the numbers
-/// their rules use, value objects, events, the error catalog and the use cases. One file an agent or a
-/// newcomer reads instead of every source file — and it cannot drift, because a test regenerates it:
+/// Writes the map of a domain straight from its code: aggregates with their operations — what each one refuses
+/// with and what it raises — and the numbers their rules use, value objects, events, the error catalog with the
+/// HTTP status of every error, and the use cases with every answer they can give. One file an agent, a reviewer or
+/// a newcomer reads instead of every source file — and it cannot drift, because a test regenerates it:
 /// <code>
 /// [Fact]
 /// public void The_domain_map_is_up_to_date() =>
@@ -29,8 +32,8 @@ public static class DomainMap
     {
         ArgumentNullException.ThrowIfNull(assemblies);
 
-        var types = assemblies
-            .SelectMany(AssemblyScanning.GetLoadableTypes)
+        var behavior = new Behavior(assemblies);
+        var types = behavior.Types
             .Where(type => type is { IsAbstract: false, IsInterface: false, IsNested: false } && !IsCompilerGenerated(type))
             .OrderBy(type => type.Name, StringComparer.Ordinal)
             .ToArray();
@@ -38,14 +41,22 @@ public static class DomainMap
         var map = new StringBuilder();
 
         map.Append("# Domain map\n\n");
-        map.Append("Generated from the code by `DomainMap` (Koto.Testing). Do not edit it: change the code and run the tests.\n");
+        map.Append("Generated from the code by `DomainMap` (Koto.Testing). Do not edit it: change the code and run the tests.\n\n");
+        map.Append("What an operation refuses with and raises, and what a use case may answer, is read from the compiled code; ");
+        map.Append("calls through an interface (a repository, a service) are not followed. HTTP is the status Koto's API answers ");
+        map.Append("by default (`KotoApiOptions`), read from the code alone: a field does not change it. ");
+        map.Append("A command first answers its binding: a field it must carry and left out (a field bound from the route ");
+        map.Append("answers in the route instead). `endpoint` is the endpoint of the command: its check before the command ");
+        map.Append("and its answer to an outcome (a Minimal API or MVC answer is read when it is a method or a lambda of a class).\n");
 
-        WriteAggregates(map, types.Where(IsAggregate), docs);
-        WriteValueObjects(map, types.Where(type => !IsAggregate(type) && IsValueObject(type)), docs);
-        WriteEvents(map, types.Where(type => typeof(IDomainEvent).IsAssignableFrom(type)), docs);
+        WriteAggregates(map, types.Where(IsAggregate), docs, behavior);
+        WriteEntities(map, behavior.Entities, types.Where(IsAggregate).ToArray(), docs, behavior);
+        WriteValueObjects(map, types.Where(type => !IsAggregate(type) && IsValueObject(type)), docs, behavior);
+        WriteServices(map, behavior.Services, docs, behavior);
+        WriteEvents(map, types.Where(type => typeof(IDomainEvent).IsAssignableFrom(type)), docs, behavior);
         WriteErrors(map, assemblies);
-        WriteUseCases(map, "Commands", types.Where(type => typeof(ICommandBase).IsAssignableFrom(type)), docs);
-        WriteUseCases(map, "Queries", types.Where(type => typeof(IQueryBase).IsAssignableFrom(type)), docs);
+        WriteUseCases(map, "Commands", types.Where(type => typeof(ICommandBase).IsAssignableFrom(type)), docs, behavior);
+        WriteUseCases(map, "Queries", types.Where(type => typeof(IQueryBase).IsAssignableFrom(type)), docs, behavior);
 
         return map.ToString();
     }
@@ -107,7 +118,7 @@ public static class DomainMap
 
     // ── Sections ───────────────────────────────────────────────────────────────
 
-    private static void WriteAggregates(StringBuilder map, IEnumerable<Type> aggregates, Summaries docs)
+    private static void WriteAggregates(StringBuilder map, IEnumerable<Type> aggregates, Summaries docs, Behavior behavior)
     {
         var any = false;
         foreach (var aggregate in aggregates)
@@ -133,11 +144,28 @@ public static class DomainMap
 
             map.Append("Operations:\n\n");
             foreach (var operation in Operations(aggregate))
-                map.Append($"- `{Signature(operation)}` → `{Returns(operation)}`\n");
+                WriteOperation(map, operation, "", docs, behavior);
         }
     }
 
-    private static void WriteValueObjects(StringBuilder map, IEnumerable<Type> valueObjects, Summaries docs)
+    // - `Cancel(string reason, DateTimeOffset now)` → `Result` — summary
+    //   - refuses: `OrderAlreadyCancelled`, `CancellationWindowClosed`
+    //   - raises: `OrderCancelledDomainEvent`
+    private static void WriteOperation(StringBuilder map, MethodInfo operation, string indent, Summaries docs, Behavior behavior)
+    {
+        map.Append($"{indent}- `{Signature(operation)}` → `{Returns(operation)}`");
+        if (docs.Of(operation) is { } summary)
+            map.Append(" — ").Append(summary);
+        map.Append('\n');
+
+        var facts = behavior.Of(operation);
+        if (facts.Refusals.Count > 0)
+            map.Append($"{indent}  - refuses: {string.Join(", ", facts.Refusals.Select(error => $"`{error.Name}`"))}\n");
+        if (facts.Events.Count > 0)
+            map.Append($"{indent}  - raises: {string.Join(", ", facts.Events.Select(@event => $"`{@event.Name}`"))}\n");
+    }
+
+    private static void WriteValueObjects(StringBuilder map, IEnumerable<Type> valueObjects, Summaries docs, Behavior behavior)
     {
         var any = false;
         foreach (var valueObject in valueObjects)
@@ -151,13 +179,71 @@ public static class DomainMap
                 map.Append(" — ").Append(summary);
             map.Append('\n');
             foreach (var factory in Factories(valueObject))
-                map.Append($"  - `{Signature(factory)}` → `{Returns(factory)}`\n");
+                WriteOperation(map, factory, "  ", docs, behavior);
             foreach (var number in RuleNumbers(valueObject, docs))
                 map.Append("  - ").Append(number).Append('\n');
         }
     }
 
-    private static void WriteEvents(StringBuilder map, IEnumerable<Type> events, Summaries docs)
+    // - `Receipt` (inside `Ledger`) — summary
+    //   - `IsLarge(int threshold)` → `bool`
+    private static void WriteEntities(StringBuilder map, IEnumerable<Type> entities, Type[] aggregates, Summaries docs, Behavior behavior)
+    {
+        var any = false;
+        foreach (var entity in entities)
+        {
+            if (!any)
+                map.Append("\n## Entities\n\n");
+            any = true;
+
+            var owners = aggregates.Where(aggregate => aggregate.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+                .Any(field => field.FieldType == entity || field.FieldType.GetGenericArguments().Contains(entity)));
+            var inside = string.Join(", ", owners.Select(owner => $"`{owner.Name}`"));
+            WriteRules(map, entity, inside.Length > 0 ? $"- `{entity.Name}` (inside {inside})" : $"- `{entity.Name}`", docs, behavior);
+        }
+    }
+
+    // - `Calendar` — summary
+    //   - `Clash(Meetup first, Meetup second)` → `bool`
+    private static void WriteServices(StringBuilder map, IEnumerable<Type> services, Summaries docs, Behavior behavior)
+    {
+        var any = false;
+        foreach (var service in services)
+        {
+            if (!any)
+                map.Append("\n## Domain services and facts\n\n");
+            any = true;
+
+            // What it is built from: the parameters of its public constructor, not every property it shows.
+            var constructor = service.GetConstructors().MaxBy(constructor => constructor.GetParameters().Length);
+            var data = string.Join(", ", constructor?.GetParameters().Select(parameter => $"{Name(Nullability.Create(parameter))} {parameter.Name}") ?? []);
+            WriteRules(map, service, data.Length > 0 ? $"- `{service.Name}({data})`" : $"- `{service.Name}`", docs, behavior);
+        }
+    }
+
+    // A type with its summary, then its numbers (`LoanPeriod` = 14 days), its conditions (`HasUnpaidFines` → `bool`)
+    // and its operations. A number a rule uses belongs on the map wherever it lives (probe4-a Н1).
+    private static void WriteRules(StringBuilder map, Type type, string line, Summaries docs, Behavior behavior)
+    {
+        map.Append(line);
+        if (docs.Of(type) is { } summary)
+            map.Append(" — ").Append(summary);
+        map.Append('\n');
+        foreach (var number in RuleNumbers(type, docs))
+            map.Append("  - ").Append(number).Append('\n');
+        foreach (var condition in Behavior.Conditions(type))
+        {
+            map.Append($"  - `{condition.Name}` → `bool`");
+            if (docs.Of(condition) is { } said)
+                map.Append(" — ").Append(said);
+            map.Append('\n');
+        }
+
+        foreach (var operation in Operations(type))
+            WriteOperation(map, operation, "  ", docs, behavior);
+    }
+
+    private static void WriteEvents(StringBuilder map, IEnumerable<Type> events, Summaries docs, Behavior behavior)
     {
         var any = false;
         foreach (var @event in events)
@@ -169,6 +255,9 @@ public static class DomainMap
             if (docs.Of(@event) is { } summary)
                 map.Append(" — ").Append(summary);
             map.Append('\n');
+            var handlers = behavior.EventHandlersOf(@event).Select(handler => $"`{handler.Handler.Name}`").ToArray();
+            if (handlers.Length > 0)
+                map.Append($"  - handled by {string.Join(", ", handlers)}\n");
         }
     }
 
@@ -179,57 +268,112 @@ public static class DomainMap
             return;
 
         map.Append("\n## Errors\n\n");
-        map.Append("| Code | Error | Details |\n|---|---|---|\n");
+        map.Append("| Code | HTTP | Error | Details |\n|---|---|---|---|\n");
         foreach (var entry in entries)
         {
             var details = entry.Type.GetProperties(BindingFlags.Public | BindingFlags.Instance)
                 .Where(property => entry.DetailKeys.Contains(CamelCase(property.Name)))
                 .OrderBy(property => property.MetadataToken)
                 .Select(property => $"`{CamelCase(property.Name)}`: {Name(Unwrapped(property.PropertyType))}");
-            map.Append($"| `{entry.Code}` | `{entry.Type.Name}` | {string.Join(", ", details)} |\n");
+            map.Append($"| `{entry.Code}` | {ErrorHttpStatus.Of(entry.Code)} | `{entry.Type.Name}` | {string.Join(", ", details)} |\n");
         }
     }
 
-    private static void WriteUseCases(StringBuilder map, string title, IEnumerable<Type> requests, Summaries docs)
+    // ### PlaceOrderCommand
+    //
+    // `PlaceOrderCommand(Guid CustomerId, …)` → `Guid` — summary
+    //
+    // Calls `OrderLine.Create`, `Order.Place`. Raises `OrderPlacedDomainEvent`.
+    //
+    // | Answer | HTTP | Field | Error | From |
+    private static void WriteUseCases(StringBuilder map, string title, IEnumerable<Type> requests, Summaries docs, Behavior behavior)
     {
         var any = false;
         foreach (var request in requests)
         {
             if (!any)
-                map.Append($"\n## {title}\n\n");
+                map.Append($"\n## {title}\n");
             any = true;
 
-            map.Append($"- `{request.Name}({Data(request)})`");
+            map.Append($"\n### {request.Name}\n\n");
+            map.Append($"`{request.Name}({Data(request)})`");
             if (ResultOf(request) is { } result)
                 map.Append($" → `{Name(result)}`");
             if (docs.Of(request) is { } summary)
                 map.Append(" — ").Append(summary);
             map.Append('\n');
+
+            var facts = behavior.UseCase(request);
+            var does = new List<string>();
+            if (facts.Calls.Count > 0)
+                does.Add("Calls " + string.Join(", ", facts.Calls.Select(call => $"`{call}`")) + ".");
+            if (facts.Events.Count > 0)
+                does.Add("Raises " + string.Join(", ", facts.Events.Select(@event => $"`{@event.Name}`")) + ".");
+            if (facts.Published.Count > 0)
+                does.Add("Publishes " + string.Join(", ", facts.Published.Select(@event => $"`{@event.Name}`")) + ".");
+            if (does.Count > 0)
+                map.Append('\n').Append(string.Join(" ", does)).Append('\n');
+            WriteReactions(map, facts.Reactions);
+            if (ResultOf(request) is { } outcome && typeof(Outcome).IsAssignableFrom(outcome) && OutcomesOf(outcome) is { Count: > 0 } outcomes)
+                map.Append("\nOutcomes: ").Append(string.Join(", ", outcomes.Select(type => $"`{type.Name}`"))).Append(".\n");
+
+            if (facts.Answers.Count == 0 && facts.Required.Count == 0)
+                continue;
+
+            map.Append("\n| Answer | HTTP | Field | Error | From |\n|---|---|---|---|---|\n");
+            if (facts.Required.Count > 0)
+            {
+                var required = new Koto.Domain.Errors.General.ValueIsRequired();
+                var fields = string.Join(", ", facts.Required.Select(name => $"`{CamelCase(name)}`"));
+                map.Append($"| `{required.Code}` | {ErrorHttpStatus.Of(required.Code)} | {fields} | `{nameof(Koto.Domain.Errors.General.ValueIsRequired)}` | binding |\n");
+            }
+
+            foreach (var answer in facts.Answers)
+            {
+                var code = answer.Error is null ? "validation.…" : ErrorCatalog.CodeOf(answer.Error);
+                var status = answer.Error is null ? 400 : ErrorHttpStatus.Of(code);
+                var field = answer.Field is null ? "" : $"`{CamelCase(answer.Field)}`";
+                var error = answer.Error is null
+                    ? $"rule `{answer.Rule}`"
+                    : answer.Cause is null ? $"`{answer.Error.Name}`" : $"`{answer.Error.Name}` (enriches `{answer.Cause.Name}`)";
+                var origin = answer.Origin is "validator" or "handler" or "endpoint" ? answer.Origin : $"`{answer.Origin}`";
+                map.Append($"| `{code}` | {status} | {field} | {error} | {origin} |\n");
+            }
+        }
+    }
+
+    // In the same transaction:
+    //
+    // - `PointsSent` → `CreditTheRecipient`: changes `Account` (`Account.Receive`); raises `PointsReceived`
+    //   - `PointsReceived` → `RecordTheReceipt`: …
+    private static void WriteReactions(StringBuilder map, IReadOnlyList<Reaction> reactions)
+    {
+        if (reactions.Count == 0)
+            return;
+
+        map.Append("\nIn the same transaction:\n\n");
+        foreach (var reaction in reactions)
+        {
+            var does = new List<string>();
+            var changes = reaction.Calls.Where(call => !call.IsStatic && IsAggregate(call.DeclaringType!)).GroupBy(call => call.DeclaringType!)
+                .Select(owner => $"`{owner.Key.Name}` ({string.Join(", ", owner.Select(call => $"`{Behavior.NameOf(call)}`"))})").ToArray();
+            var calls = reaction.Calls.Where(call => call.IsStatic || !IsAggregate(call.DeclaringType!)).Select(call => $"`{Behavior.NameOf(call)}`").ToArray();
+            if (calls.Length > 0)
+                does.Add("calls " + string.Join(", ", calls));
+            if (changes.Length > 0)
+                does.Add("changes " + string.Join(", ", changes));
+            if (reaction.Events.Count > 0)
+                does.Add("raises " + string.Join(", ", reaction.Events.Select(@event =>
+                    reaction.Loops.Contains(@event) ? $"`{@event.Name}` (a loop: the commit stops it)" : $"`{@event.Name}`")));
+            if (reaction.Published.Count > 0)
+                does.Add("publishes " + string.Join(", ", reaction.Published.Select(@event => $"`{@event.Name}`")));
+
+            map.Append(new string(' ', 2 * reaction.Depth)).Append($"- `{reaction.Event.Name}` → `{reaction.Handler.Name}`");
+            map.Append(does.Count > 0 ? ": " + string.Join("; ", does) : "").Append('\n');
         }
     }
 
     // ── What counts as what ────────────────────────────────────────────────────
-
-    private static bool IsAggregate(Type type) =>
-        DerivesFrom(type, typeof(AggregateRoot<>)) || IsEventSourced(type);
-
-    private static bool IsEventSourced(Type type) => DerivesFrom(type, typeof(EventSourcedAggregateRoot<>));
-
-    // A value object either derives from ValueObject or is built only through a factory that can refuse.
-    private static bool IsValueObject(Type type) =>
-        typeof(ValueObject).IsAssignableFrom(type)
-        || (!DerivesFrom(type, typeof(Entity<>)) && !typeof(Error).IsAssignableFrom(type) && Factories(type).Any());
-
-    private static IEnumerable<MethodInfo> Factories(Type type) =>
-        type.GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly)
-            .Where(method => method.ReturnType == typeof(Result<>).MakeGenericType(type))
-            .OrderBy(method => method.MetadataToken);
-
-    private static IEnumerable<MethodInfo> Operations(Type type) =>
-        type.GetMethods(Declared)
-            .Where(method => !method.IsSpecialName && !IsCompilerGenerated(method)
-                             && method.GetBaseDefinition().DeclaringType == type)
-            .OrderBy(method => method.MetadataToken);
 
     private static IEnumerable<string> RuleNumbers(Type type, Summaries docs)
     {
@@ -237,9 +381,32 @@ public static class DomainMap
                      .Where(field => field.IsLiteral || field.IsInitOnly)
                      .OrderBy(field => field.MetadataToken))
         {
-            var value = Convert.ToString(field.GetValue(null), System.Globalization.CultureInfo.InvariantCulture);
+            var value = field.GetValue(null) is TimeSpan span
+                ? Words(span)
+                : Convert.ToString(field.GetValue(null), System.Globalization.CultureInfo.InvariantCulture);
             var line = $"`{field.Name}` = {value}";
             yield return docs.Of(field) is { } summary ? $"{line} — {summary}" : line;
+        }
+    }
+
+    // 01:30:00 → "1 hour 30 minutes"; 14.00:00:00 → "14 days".
+    private static string Words(TimeSpan span)
+    {
+        if (span == TimeSpan.Zero)
+            return "0 seconds";
+
+        var parts = new List<string>();
+        Add(Math.Abs(span.Days), "day");
+        Add(Math.Abs(span.Hours), "hour");
+        Add(Math.Abs(span.Minutes), "minute");
+        Add(Math.Abs(span.Seconds), "second");
+        Add(Math.Abs(span.Milliseconds), "millisecond");
+        return (span < TimeSpan.Zero ? "minus " : "") + string.Join(" ", parts);
+
+        void Add(int count, string unit)
+        {
+            if (count > 0)
+                parts.Add($"{count} {unit}{(count == 1 ? "" : "s")}");
         }
     }
 
@@ -250,20 +417,6 @@ public static class DomainMap
                                    || contract.GetGenericTypeDefinition() == typeof(IQuery<>)))
             .Select(contract => contract.GetGenericArguments()[0])
             .FirstOrDefault();
-
-    private static bool DerivesFrom(Type type, Type openGenericBase)
-    {
-        for (var current = type.BaseType; current is not null; current = current.BaseType)
-        {
-            if (current.IsGenericType && current.GetGenericTypeDefinition() == openGenericBase)
-                return true;
-        }
-
-        return false;
-    }
-
-    private static bool IsCompilerGenerated(MemberInfo member) =>
-        member.IsDefined(typeof(CompilerGeneratedAttribute), inherit: false) || member.Name.Contains('<', StringComparison.Ordinal);
 
     // ── Rendering ──────────────────────────────────────────────────────────────
 
@@ -360,7 +513,45 @@ public static class DomainMap
 
         public string? Of(Type type) => _byMember.GetValueOrDefault("T:" + type.FullName);
 
+        public string? Of(PropertyInfo property) => _byMember.GetValueOrDefault($"P:{TypeId(property.DeclaringType!)}.{property.Name}");
+
         public string? Of(FieldInfo field) => _byMember.GetValueOrDefault($"F:{field.DeclaringType!.FullName}.{field.Name}");
+
+        public string? Of(MethodInfo method) => _byMember.GetValueOrDefault(DocumentationId(method));
+
+        // The id the compiler gives a method in the XML documentation:
+        // M:Shop.Domain.Orders.Order.Place(Shop.Domain.Customers.CustomerId,System.Collections.Generic.IReadOnlyList{Shop.Domain.Orders.OrderLine},System.DateTimeOffset)
+        private static string DocumentationId(MethodInfo method)
+        {
+            var name = $"M:{TypeId(method.DeclaringType!)}.{method.Name}";
+            if (method.IsGenericMethodDefinition)
+                name += "``" + method.GetGenericArguments().Length;
+            var parameters = method.GetParameters();
+            return parameters.Length == 0 ? name : $"{name}({string.Join(",", parameters.Select(p => ParameterId(p.ParameterType)))})";
+        }
+
+        private static string TypeId(Type type) => (type.FullName ?? type.Name).Replace('+', '.');
+
+        private static string ParameterId(Type type)
+        {
+            if (type.IsGenericMethodParameter)
+                return "``" + type.GenericParameterPosition;
+            if (type.IsGenericTypeParameter)
+                return "`" + type.GenericParameterPosition;
+            if (type.IsByRef)
+                return ParameterId(type.GetElementType()!) + "@";
+            if (type.IsArray)
+                return ParameterId(type.GetElementType()!) + "[]";
+            if (type.IsGenericType)
+            {
+                var definition = type.GetGenericTypeDefinition();
+                var name = TypeId(definition);
+                name = name[..name.IndexOf('`', StringComparison.Ordinal)];
+                return $"{name}{{{string.Join(",", type.GetGenericArguments().Select(ParameterId))}}}";
+            }
+
+            return TypeId(type);
+        }
 
         // <see cref="T:Shop.Domain.Orders.Order"/> reads as "Order"; whitespace collapses to single spaces.
         private static string Plain(XElement summary)

@@ -3,7 +3,7 @@
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <PackageId>Koto.Api.FastEndpoints</PackageId>
-    <Description>FastEndpoints integration for Koto: CQRS base endpoints responding with the Koto Envelope, binding errors in the same envelope, correlation ID middleware, and global exception handler.</Description>
+    <Description>FastEndpoints integration for Koto: CQRS base endpoints answering the result (200/204) and refusals with the Koto Envelope, strict binding, correlation ID middleware, and error responses.</Description>
     <PackageTags>ddd;fastendpoints;cqrs;api;envelope;microservices;dotnet</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
   </PropertyGroup>

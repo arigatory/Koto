@@ -1,0 +1,18 @@
+<Project>
+
+  <!-- For a test project whose tests start a container; it imports this file and nothing else of the three below. -->
+  <ItemGroup>
+    <!-- Docker tests carry the trait Integration. -->
+    <Compile Include="$(MSBuildThisFileDirectory)TestDocker.cs" Link="Shared\TestDocker.cs" />
+    <!-- Retries of the container start; one failed test and skips instead of a failure per test if it never starts. -->
+    <Compile Include="$(MSBuildThisFileDirectory)ContainerStart.cs" Link="Shared\ContainerStart.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)DockerTestFramework.cs" Link="Shared\DockerTestFramework.cs" />
+    <AssemblyAttribute Include="Xunit.TestFrameworkAttribute">
+      <_Parameter1>Koto.Tests.Shared.DockerTestFramework</_Parameter1>
+      <_Parameter2>$(AssemblyName)</_Parameter2>
+    </AssemblyAttribute>
+    <!-- Diagnostic messages on: a retried container start shows in a plain dotnet test. -->
+    <None Include="$(MSBuildThisFileDirectory)xunit.runner.json" Link="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

@@ -30,7 +30,7 @@ public sealed class ServiceCollectionExtensionsTests
         using var provider = services.BuildServiceProvider(validateScopes: true);
         using var scope = provider.CreateScope();
 
-        scope.ServiceProvider.GetRequiredService<KotoDbContext>()
+        scope.ServiceProvider.GetRequiredService<RepositoryContext>().Context
             .Should().BeSameAs(scope.ServiceProvider.GetRequiredService<TestDbContext>());
         scope.ServiceProvider.GetRequiredService<IRepository<TestAggregate, TestId>>().Should().NotBeNull();
         scope.ServiceProvider.GetRequiredService<IUnitOfWork>().Should().BeOfType<EfCoreUnitOfWork<TestDbContext>>();

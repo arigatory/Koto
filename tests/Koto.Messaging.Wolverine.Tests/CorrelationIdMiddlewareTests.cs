@@ -1,31 +1,35 @@
 using AwesomeAssertions;
+using Koto.Application;
 using Koto.Messaging.Wolverine.Middleware;
-using NSubstitute;
 using Wolverine;
+using Envelope = Wolverine.Envelope;
 
 namespace Koto.Messaging.Wolverine.Tests;
 
 public class CorrelationIdMiddlewareTests
 {
     [Fact]
-    public async Task Before_sets_correlation_id_from_envelope()
+    public void Before_puts_the_envelope_correlation_into_the_one_library_context()
     {
-        var envelope = new Envelope { CorrelationId = "corr-abc" };
-        var middleware = new CorrelationIdMiddleware();
+        CorrelationContext.Current = null;
 
-        await middleware.Before(envelope);
+        CorrelationIdMiddleware.Before(new Envelope { CorrelationId = "corr-abc" });
 
-        CorrelationContext.CorrelationId.Value.Should().Be("corr-abc");
+        CorrelationContext.Current.Should().Be("corr-abc");
+        new CorrelationIdAccessor().CorrelationId.Should().Be("corr-abc");
+        CorrelationContext.Current = null;
     }
 
+    // IMessageBus.InvokeAsync from a request runs the handler inline: Wolverine stamped the envelope with the
+    // trace id, but the request's id (X-Correlation-ID from the client) is the one to keep.
     [Fact]
-    public async Task Before_sets_null_when_envelope_has_no_correlation_id()
+    public void Before_keeps_the_explicit_id_of_the_calling_flow()
     {
-        var envelope = new Envelope { CorrelationId = null };
-        var middleware = new CorrelationIdMiddleware();
+        CorrelationContext.Current = "corr-request";
 
-        await middleware.Before(envelope);
+        CorrelationIdMiddleware.Before(new Envelope { CorrelationId = "trace-id-guess" });
 
-        CorrelationContext.CorrelationId.Value.Should().BeNull();
+        CorrelationContext.Current.Should().Be("corr-request");
+        CorrelationContext.Current = null;
     }
 }

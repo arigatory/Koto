@@ -3,7 +3,7 @@ using Shop.WithoutKoto.Domain;
 namespace Shop.WithoutKoto.Api;
 
 #region snippet:envelope
-/// <summary>One response shape for every endpoint, so clients have a single thing to parse.</summary>
+/// <summary>One shape for every refusal, so clients have a single thing to parse; a success is the result itself.</summary>
 public sealed record Envelope(
     bool Success,
     object? Result,
@@ -19,8 +19,9 @@ public sealed record EnvelopeError(string Code, string Message, string? Field, I
 
 public static class Reply
 {
-    public static IResult Ok(HttpContext http, object? result = null) =>
-        Results.Json(new Envelope(true, result, [], http.CorrelationId(), http.Now()));
+    public static IResult Ok(object result) => Results.Ok(result);
+
+    public static IResult NoContent() => Results.NoContent();
 
     public static Envelope Fail(HttpContext http, IEnumerable<EnvelopeError> errors) =>
         new(false, null, [.. errors], http.CorrelationId(), http.Now());

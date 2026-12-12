@@ -1,80 +1,25 @@
 # Embedding the koto-agent React widget
 
-`koto-agent` on npm — embeddable AI agent chat widget for React. The agent works on top of an OpenAPI spec: it picks operations of the host app's API. **HTTP to your API runs in the browser** (same origin/cookies as the rest of the app). The agent-server only talks to the LLM.
+`koto-agent` on npm: an AI chat widget for React that works on top of the host app's OpenAPI spec. **HTTP to your API
+runs in the browser** (same cookies as the app); the agent-server only talks to the LLM. Full docs: the package README
+on npm and https://koto-agent.ru.
 
-Full docs: the package README on npm, and https://koto-agent.ru (SaaS cabinet, Russian).
-
-## Two paths to a publicKey
-
-- **SaaS:** register at koto-agent.ru → verify email → upload the OpenAPI spec in the cabinet → wait until spec status is Ready → copy `pk_...`.
-- **Self-hosted:** run the Koto agent-server, authenticate, then `POST /api/specs` with `{content}` and `Authorization: Bearer <JWT>` → response contains `publicKey`.
-
-Do **not** send a host URL when registering a spec. The widget resolves URLs on the page: `baseUrl` prop, otherwise `window.location.origin`, plus the path from swagger.
-
-Keep LLM context on the server (Redis `ConversationStore`, user/assistant only). The widget must **not** POST chat history each turn — only the new `message` + `connectionId`. Customer API payloads stay in the browser; `CompleteApiCall` sends the current tool result to the LLM for that turn and Redis does not store it.
-
-`publicKey` is safe to expose in the browser.
-
-## Integration
-
-```bash
-npm install koto-agent        # peer deps: react@^18, react-dom@^18
-```
+A `publicKey` (safe in the browser): register at koto-agent.ru and upload the spec, or self-hosted `POST /api/specs`
+with `{content}` and a JWT. Do not send a host URL: the widget uses `baseUrl`, else `window.location.origin`, plus the
+path from the spec. History lives on the server: the widget posts only the new `message` and `connectionId`.
 
 ```jsx
-import KotoAgent from 'koto-agent'
+import KotoAgent from 'koto-agent'          // npm install koto-agent; peers react@^18, react-dom@^18
 import 'koto-agent/dist/style.css'
 
-<KotoAgent
-  agentUrl="https://agent.example.com"
-  publicKey="pk_..."
-  mode="floating"
-  theme="auto"
-  skin="default"
+<KotoAgent agentUrl="https://agent.example.com" publicKey="pk_..." mode="floating" theme="auto"
   onMessage={() => refetchData()}
-/>
+  request={(url, init) => fetch(url, { ...init, headers: { ...init.headers, Authorization: `Bearer ${token}` } })} />
 ```
 
-Same host as the SPA — no extra props. Other gateway / JWT / axios:
-
-```jsx
-<KotoAgent publicKey="pk_..." baseUrl="https://api.example.com" />
-
-<KotoAgent
-  publicKey="pk_..."
-  request={(url, init) => fetch(url, {
-    ...init,
-    headers: { ...init.headers, Authorization: `Bearer ${token}` },
-  })}
-/>
-
-<KotoAgent
-  publicKey="pk_..."
-  request={(url, init) => axios({
-    url, method: init.method, data: init.body, withCredentials: true,
-  })}
-/>
-```
-
-Optional: `position`, `title`, `placeholder`, `initialOpen`, `width`/`height`, `userId`, `model`, `className`, `authHeader` (adds Authorization in the widget if `request` is not used; not sent to agent-server), `skin` (`default` | `minimal` | `contrast`, omit for `default`), `tokens` (CSS variables on the root; keys `--koto-accent` or `accent`). When `publicKey` is set, the built-in settings panel is hidden.
-
-`request` gets a fully resolved URL (`baseUrl` + swagger path) and fetch-style `init`. Return `Response`, `{ status, data }` (axios), or a string. For an axios instance with interceptors, parse `init.body` if it is a JSON string and pass `baseUrl={api.defaults.baseURL}` so the URL is absolute (axios will not double-prefix).
-
-## Theming
-
-Styles are scoped under `.koto-root`. Default is zinc + system fonts. `theme` is light/dark/auto. `skin` is the chrome (`default`, `minimal`, `contrast`). `tokens` override any `--koto-*` value:
-
-```jsx
-<KotoAgent
-  publicKey="pk_..."
-  skin="minimal"
-  theme="dark"
-  tokens={{ accent: '#2563eb', 'accent-2': '#1d4ed8' }}
-/>
-```
-
-## Notes
-
-- Widget UI strings are in Russian.
-- SignalR: `${agentUrl}/chatHub` — reverse proxy must pass WebSockets.
-- In Vite, proxy `/chatHub` (`ws: true`) and `/api/agent` to agent-server; `agentUrl=''`.
+`request` (only when the app needs its own client) gets the resolved URL and fetch-style `init` and returns a
+`Response`, `{ status, data }` or a string; with axios pass `baseUrl={api.defaults.baseURL}`. Other props: `baseUrl`,
+`position`, `title`, `placeholder`, `initialOpen`, `width`/`height`, `userId`, `model`, `className`, `authHeader`, `skin`
+(`default` | `minimal` | `contrast`), `tokens` (`--koto-*` values: `{ accent: '#2563eb' }`); styles are under
+`.koto-root`. Widget strings are Russian. SignalR at `${agentUrl}/chatHub`: the proxy passes WebSockets (in Vite proxy
+`/chatHub` with `ws: true` and `/api/agent`, `agentUrl=''`).

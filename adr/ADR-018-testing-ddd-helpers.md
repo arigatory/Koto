@@ -1,6 +1,6 @@
 # ADR-018: DDD-ориентированные тест-хелперы в Koto.Testing
 
-**Статус:** ✅ Принято  
+**Статус:** ✅ Принято · **Ревизовано 2026-12-12**: `FakeRepository` и `FakeIntegrationEventPublisher` удалены  
 **Дата:** 2026-06-29  
 
 ---
@@ -187,3 +187,10 @@ account.Withdraw(15).Should().BeFailureWith<InsufficientFunds>();
 
 Строковые `BeFailureWith("code")` и `HaveErrors("a", "b")` остаются: код — контракт с клиентами, и проверять
 его текстом на границе сервиса уместно.
+
+## Ревизия 2026-12-12 (раунд 4)
+
+`FakeRepository<TAgg, TId>` и `FakeIntegrationEventPublisher` удалены (решение владельца 3a): у них нет единицы работы,
+обработчики доменных событий на них не исполняются, а издатель сохранял события отказанных команд. Тест хендлера —
+`InMemoryRepository<TAgg, TId>` над `InMemoryUnitOfWork`; единица работы в памяти — транзакционный outbox, события после
+коммита лежат в `InMemoryStore.Published`. Отчёт — `docs/review-fixes/r4-testing-map.md`.

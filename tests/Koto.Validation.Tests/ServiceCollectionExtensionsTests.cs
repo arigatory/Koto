@@ -24,6 +24,18 @@ public class ServiceCollectionExtensionsTests
         public OrderedValidator() => RuleFor(x => x.Name).NotEmpty();
     }
 
+    private sealed record LookupCmd(string Name) : ICommand;
+
+    private sealed class LookupHandler : ICommandHandler<LookupCmd>
+    {
+        public Task<AppResult> HandleAsync(LookupCmd cmd, CancellationToken ct = default) => Task.FromResult(AppResult.Ok);
+    }
+
+    private sealed class LookupValidator : AbstractValidator<LookupCmd>
+    {
+        public LookupValidator(TimeProvider clock) => RuleFor(x => x.Name).Must(_ => clock.GetUtcNow().Year > 2000);
+    }
+
     private sealed class RecordingUnitOfWork : IUnitOfWork
     {
         public List<string> Calls { get; } = [];
@@ -52,13 +64,27 @@ public class ServiceCollectionExtensionsTests
         services.Should().Contain(d => d.ServiceType == typeof(IValidator<OrderedCmd>));
     }
 
+    // One road: the behavior's place is what AddKotoApplication says; AddKotoValidation only finds validators.
     [Fact]
-    public void AddKotoValidation_alone_registers_the_behavior()
+    public void AddKotoValidation_registers_validators_and_no_behavior()
     {
         var services = new ServiceCollection();
         services.AddKotoValidation(TestAssembly);
 
-        BehaviorRegistrations(services).Should().Equal(typeof(ValidationBehavior<,>));
+        BehaviorRegistrations(services).Should().BeEmpty();
+        services.Should().Contain(d => d.ServiceType == typeof(IValidator<OrderedCmd>));
+    }
+
+    // Validators keep no state: one instance serves every command (half the pipeline cost of a new one per call).
+    // A validator that takes services (a DbContext for a uniqueness rule) gets one per scope.
+    [Fact]
+    public void A_validator_without_dependencies_is_a_singleton_and_one_with_dependencies_is_scoped()
+    {
+        var services = new ServiceCollection();
+        services.AddKotoValidation(TestAssembly);
+
+        services.Single(d => d.ServiceType == typeof(IValidator<OrderedCmd>)).Lifetime.Should().Be(ServiceLifetime.Singleton);
+        services.Single(d => d.ServiceType == typeof(IValidator<LookupCmd>)).Lifetime.Should().Be(ServiceLifetime.Scoped);
     }
 
     [Fact]
@@ -71,7 +97,7 @@ public class ServiceCollectionExtensionsTests
         services.AddKotoApplication(
             o => { o.AddLoggingBehavior().AddValidationBehavior().AddTransactionBehavior(); o.ValidateHandlers = false; },
             TestAssembly);
-        services.AddKotoValidation(TestAssembly);
+        services.AddSingleton<IValidator<OrderedCmd>, OrderedValidator>();   // the test assembly also holds validators of plain types
 
         var dispatcher = services.BuildServiceProvider().GetRequiredService<ICqrsDispatcher>();
         var result = await dispatcher.SendAsync<string>(new OrderedCmd(""));
@@ -82,7 +108,7 @@ public class ServiceCollectionExtensionsTests
     }
 
     [Fact]
-    public void AddKotoValidation_before_AddKotoApplication_still_registers_the_behavior_once()
+    public void The_order_of_the_calls_does_not_move_the_behavior()
     {
         var services = new ServiceCollection();
         services.AddKotoValidation(TestAssembly);
@@ -90,6 +116,7 @@ public class ServiceCollectionExtensionsTests
             o => { o.AddLoggingBehavior().AddValidationBehavior().AddTransactionBehavior(); o.ValidateHandlers = false; },
             TestAssembly);
 
-        BehaviorRegistrations(services).Count(t => t == typeof(ValidationBehavior<,>)).Should().Be(1);
+        BehaviorRegistrations(services).Should().Equal(
+            typeof(LoggingBehavior<,>), typeof(ValidationBehavior<,>), typeof(TransactionBehavior<,>));
     }
 }

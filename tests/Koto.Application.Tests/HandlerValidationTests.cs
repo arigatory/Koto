@@ -40,6 +40,68 @@ public class HandlerValidationTests
             Task.FromResult(AppResult<AppResult<string>>.Success(AppResult<string>.Success("x")));
     }
 
+    // A query that may answer "nothing": AppResult never carries null, so the wiring is refused at start.
+    private sealed record MaybeName(Guid Id) : IQuery<string?>;
+
+    private sealed class MaybeNameHandler : IQueryHandler<MaybeName, string?>
+    {
+        public Task<AppResult<string?>> HandleAsync(MaybeName query, CancellationToken ct = default) =>
+            Task.FromResult(AppResult<string?>.Success("x"));
+    }
+
+    private sealed record MaybeCount : IQuery<int?>;
+
+    private sealed class MaybeCountHandler : IQueryHandler<MaybeCount, int?>
+    {
+        public Task<AppResult<int?>> HandleAsync(MaybeCount query, CancellationToken ct = default) =>
+            Task.FromResult(AppResult<int?>.Success(1));
+    }
+
+    // Review 5, probe R5-4: a query that writes and commits by itself bypasses the one road.
+    private sealed record SneakyQuery : IQuery<int>;
+
+    private sealed class SneakyQueryHandler(IUnitOfWork unitOfWork) : IQueryHandler<SneakyQuery, int>
+    {
+        public async Task<AppResult<int>> HandleAsync(SneakyQuery query, CancellationToken ct = default)
+        {
+            await unitOfWork.CommitAsync(ct);
+            return 1;
+        }
+    }
+
+    // A unit of work of the service's own is the same road.
+    private interface IParcelUnitOfWork : IUnitOfWork;
+
+    private sealed record SneakyOwnQuery : IQuery<int>;
+
+    private sealed class SneakyOwnQueryHandler(IParcelUnitOfWork unitOfWork) : IQueryHandler<SneakyOwnQuery, int>
+    {
+        public async Task<AppResult<int>> HandleAsync(SneakyOwnQuery query, CancellationToken ct = default)
+        {
+            await unitOfWork.CommitAsync(ct);
+            return 1;
+        }
+    }
+
+    // The query lives in a contracts project that is not scanned; the handler is what counts.
+    private sealed class ParcelWeightHandler(IUnitOfWork unitOfWork) : IQueryHandler<ParcelContracts.ParcelWeightQuery, int>
+    {
+        public async Task<AppResult<int>> HandleAsync(ParcelContracts.ParcelWeightQuery query, CancellationToken ct = default)
+        {
+            await unitOfWork.CommitAsync(ct);
+            return 1;
+        }
+    }
+
+    // Lawful for this check: it looks at query handlers only.
+    private sealed record Weigh : ICommand;
+
+    private sealed class WeighHandler(IUnitOfWork unitOfWork) : ICommandHandler<Weigh>
+    {
+        public Task<AppResult> HandleAsync(Weigh command, CancellationToken ct = default) =>
+            Task.FromResult(unitOfWork is null ? AppResult.Ok : AppResult.Ok);
+    }
+
     private static readonly Assembly TestAssembly = typeof(HandlerValidationTests).Assembly;
 
     [Fact]
@@ -83,6 +145,17 @@ public class HandlerValidationTests
     }
 
     [Fact]
+    public void Throws_when_a_query_declares_a_nullable_result()
+    {
+        var act = () => new ServiceCollection().AddKotoApplication(TestAssembly);
+
+        act.Should().Throw<InvalidOperationException>()
+            .WithMessage($"*{typeof(MaybeName).FullName}: declares a nullable result (String?)*")
+            .WithMessage($"*{typeof(MaybeCount).FullName}: declares a nullable result (Int32?)*")
+            .WithMessage("*not-found*");
+    }
+
+    [Fact]
     public void Validation_can_be_disabled()
     {
         var act = () => new ServiceCollection().AddKotoApplication(o => o.ValidateHandlers = false, TestAssembly);
@@ -111,5 +184,17 @@ public class HandlerValidationTests
 
         services.Count(d => d.ServiceType == typeof(IPipelineBehavior<,>) && d.ImplementationType == typeof(LoggingBehavior<,>)).Should().Be(1);
         services.Count(d => d.ServiceType == typeof(ICqrsDispatcher)).Should().Be(1);
+    }
+
+    [Fact]
+    public void Throws_when_a_query_handler_takes_the_unit_of_work()
+    {
+        var act = () => new ServiceCollection().AddKotoApplication(TestAssembly);
+
+        act.Should().Throw<InvalidOperationException>()
+            .WithMessage($"*{typeof(SneakyQuery).FullName}: SneakyQueryHandler takes IUnitOfWork*a query that writes is a command*")
+            .WithMessage($"*{typeof(SneakyOwnQuery).FullName}: SneakyOwnQueryHandler takes IParcelUnitOfWork*")
+            .WithMessage("*ParcelContracts.ParcelWeightQuery: ParcelWeightHandler takes IUnitOfWork*")
+            .Which.Message.Should().NotContain(nameof(WeighHandler));
     }
 }

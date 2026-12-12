@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Test fixture: domain events with and without handlers for the start-up check of ADR-040; its own assembly, so
+       the events nobody handles do not stop the hosts of other tests. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\Koto.Application\Koto.Application.csproj" />
+    <ProjectReference Include="..\EventRules.Domain\EventRules.Domain.csproj" />
+    <ProjectReference Include="..\EventRules.Neighbour\EventRules.Neighbour.csproj" />
+  </ItemGroup>
+
+</Project>

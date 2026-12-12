@@ -81,6 +81,10 @@ public sealed class OrderNotFoundException(Guid orderId)
         new Dictionary<string, object?> { ["orderId"] = orderId };
 }
 
+/// <summary>A paging rule of a request; the code repeats the one FluentValidation would give.</summary>
+public sealed class PagingRuleBrokenException(string rule, string message)
+    : ShopException($"validation.{rule}.failed", message);
+
 /// <summary>Several broken rules at once: an exception carries one failure, so a list needs its own exception.</summary>
 public sealed class SeveralRulesBrokenException(IReadOnlyList<ShopException> errors)
     : Exception("Several rules are broken.")

@@ -2,7 +2,7 @@ using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
-using Testcontainers.PostgreSql;
+using Koto.Tests.Shared;
 
 namespace Koto.Infrastructure.EFCore.Tests;
 
@@ -18,19 +18,18 @@ public sealed class PagingItem
     public string Name { get; set; } = "";
 }
 
+[Trait("Category", "Integration")] // Docker
 public sealed class QueryablePagingExtensionsTests : IAsyncLifetime
 {
-    private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:17-alpine")
-        .WithImage("postgres:17-alpine")
-        .Build();
+    private string _connectionString = "";
 
     private PagingDbContext _context = null!;
 
     public async Task InitializeAsync()
     {
-        await _postgres.StartAsync();
+        _connectionString = await TestPostgres.CreateDatabaseAsync();
         _context = new PagingDbContext(new DbContextOptionsBuilder<PagingDbContext>()
-            .UseNpgsql(_postgres.GetConnectionString())
+            .UseNpgsql(_connectionString)
             .Options);
         await _context.Database.EnsureCreatedAsync();
 
@@ -45,7 +44,6 @@ public sealed class QueryablePagingExtensionsTests : IAsyncLifetime
     public async Task DisposeAsync()
     {
         await _context.DisposeAsync();
-        await _postgres.DisposeAsync();
     }
 
     [Fact]

@@ -6,36 +6,16 @@ The process used to build Koto itself; apply it to new packages, services, and n
 spec → plan → ADR(s) → implement (test-first) → verify → docs + skill → release
 ```
 
-## 1. Spec first
-
-Before code, write a spec document (pattern: `docs/packages/NN-<name>.md` in the Koto repo):
-- **Goals / non-goals** — what the package/feature does and explicitly does not.
-- **Public API sketch** — types, signatures, DI extension methods, expected usage snippet.
-- **Dependencies** — packages, license check (see license traps in SKILL.md).
-- **Open questions** — resolved before implementation or promoted to ADRs.
-
-## 2. Record decisions as ADRs
-
-Any decision someone might later ask "why?" about gets an ADR (pattern: `adr/ADR-NNN-<slug>.md`):
-- Header: status (✅ Принято / proposed / superseded), date.
-- Sections: Context → Requirements/Options considered → Decision → Consequences.
-- ADRs are revised, not silently rewritten — note revisions in the ADR itself (e.g. ADR-005 repository move, ADR-002/003/020 revised by ADR-026).
-
-## 3. Keep a plan index
-
-`PLAN.md` at repo root: phase index with status plus the per-release change list (Russian). Consumer-facing **migration guides** live in `docs/migrations/<from>-to-<to>.md` (English, before/after code — see `0.4-to-0.5.md` for the level of detail expected).
-
-## 4. Implement test-first
-
-- Each package/feature has a paired test project (`tests/<Package>.Tests`).
-- Use `Koto.Testing` helpers: `Should()` for results and aggregates, `Given.History`, `FakeRepository`, `Layers`, `ErrorCatalog`, `DomainMap`.
-- A change to the happy path goes into `samples/Shop` first: README and skill snippets are copied from it by `python3 scripts/sync-snippets.py` (CI runs it with `--check`).
-- Warnings are errors; `ConfigureAwait(false)` in libraries (CA2007 = error).
-
-## 5. Definition of done
-
-A change is done when **ADRs, tests, the sample (`samples/Shop`), the package README and the agent skill (`skills/koto/`) are all consistent** with the code — README and skill updates ship in the same change, not later. If the public API changed, update the guide in `docs/migrations/`, the `PLAN.md` entry and the skill's migration checklist.
-
-## 6. Release
-
-See [publishing.md](publishing.md).
+1. **Spec first** (`docs/packages/NN-<name>.md`): goals and non-goals, the public API with a usage snippet,
+   dependencies and their licenses, open questions.
+2. **Decisions as ADRs** (`adr/ADR-NNN-<slug>.md`: status, context, options, decision, consequences). Revise, do not
+   rewrite silently.
+3. **`PLAN.md`**: phases with status and the changes of each release (Russian); migration guides in `docs/migrations/`.
+4. **Test-first**, a test project per package (`tests/<Package>.Tests`), with `Koto.Testing`; `Concurrently` for
+   invariants under load, Testcontainers for Postgres/Kafka, `[Trait("Category", "Integration")]` on tests that need
+   Docker (`scripts/test-fast.sh` while working, `scripts/test-all.sh` before a commit). A rule someone could get wrong
+   is better a mechanism (analyzer, start-up check, one-line test) than a sentence. A change to the happy path goes into
+   `samples/` first: snippets are copied by `python3 scripts/sync-snippets.py`. Warnings are errors;
+   `ConfigureAwait(false)` in libraries.
+5. **Done** when ADRs, tests, samples, package READMEs, `skills/koto/` and the migration guide agree with the code.
+6. **Release**: [publishing.md](publishing.md).

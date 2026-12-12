@@ -20,9 +20,9 @@ dotnet add package Koto.Validation
 | `KotoValidators.MustBePresent` | The request must carry this value; a missing one is `general.value.is-required` — for what is not a value object, such as a list |
 | `KotoValidators.ListMustContainNumberOfItems` | Min/max count rule with `Errors.General.CollectionIsTooSmall/Large` |
 | `ValidationBehavior<TRequest, TResponse>` | Runs all validators for the request **sequentially** before the handler |
-| `ValidationRuleFailed` | The error for rules not backed by a domain factory (`validation.rule.failed`, `details.rule` = the rule's code) |
-| `AddValidationBehavior()` | Puts the behavior at an explicit position in `KotoApplicationOptions` |
-| `AddKotoValidation(assemblies)` | Scans `IValidator<T>` implementations (registers the behavior if it was not added through the options) |
+| `ValidationRuleFailed` | The error for rules not backed by a domain factory, with a code per rule (`validation.not-empty.failed`, …; `details.rule` = the rule's code) |
+| `AddValidationBehavior()` | Puts the behavior into the pipeline, at this position of `KotoApplicationOptions` — the only way to add it |
+| `AddKotoValidation(assemblies)` | Registers the `IValidator<T>` implementations (singletons; scoped when the constructor takes services) |
 
 ## Register
 
@@ -33,8 +33,19 @@ builder.Services.AddKotoApplication(
 builder.Services.AddKotoValidation(typeof(PlaceOrderHandler).Assembly);
 ```
 
-With this order a validation failure never opens a transaction. Calling `AddKotoValidation` alone
-still works — the behavior is then appended after the behaviors configured in the options.
+With this order a validation failure never opens a transaction. The behavior is where `AddKotoApplication` says,
+whatever the order of the two calls: `AddKotoValidation` only registers validators.
+
+Before the first command the application checks that every validator will run, and stops with a message otherwise:
+
+- validators are registered, but `AddValidationBehavior()` is missing;
+- a validator validates a type that is neither a command, a query nor a part of one — typically an HTTP request
+  DTO (`AbstractValidator<CancelRequest>`): the pipeline runs the validators of the dispatched command only. Child
+  validators of a command's parts (`RuleForEach(x => x.Lines).SetValidator(new LineValidator())`) are fine, and so
+  is FastEndpoints' own `Validator<TRequest>`.
+
+A validator keeps no state: one without constructor parameters is a singleton (half the pipeline cost of a new
+one per command); one that takes services — a DbContext for a uniqueness rule — is created per scope.
 
 ## Write a validator — one source of truth
 
@@ -67,8 +78,20 @@ bound to its field:
   properties as `details`;
 - a required field that the request left out is `general.value.is-required`: the factory is not asked
   about a value that is not there (see below);
-- any other rule (`NotEmpty()`, `Length()`, `MustAsync()`) becomes `validation.rule.failed` with
-  `details.rule` set to the rule's error code (`NotEmptyValidator` or your `WithErrorCode` value).
+- any other rule gets a code of its own, because the code carries the meaning: `NotEmpty()` →
+  `validation.not-empty.failed`, `MaximumLength()` → `validation.maximum-length.failed`, `Must()` →
+  `validation.predicate.failed`, `.WithErrorCode("ORDER_TOO_BIG")` → `validation.order-too-big.failed`; a rule that
+  names a full code of its own (`.WithErrorCode("shop.order.too-big")`) keeps it. `details.rule` carries the rule's
+  error code as FluentValidation reports it.
+
+`Must()` and `MustAsync()` are the exception: `validation.predicate.failed` names FluentValidation's class, not your
+rule, and every predicate of the service answers with it. Give each one the code of what it checks, so a client can
+tell them apart:
+
+```csharp
+RuleFor(x => x.StartsAt).Must(BeInTheFuture).WithErrorCode("meetups.meetup.starts-in-the-past");
+RuleFor(x => x.Email).MustAsync(BeFree).WithErrorCode("identity.email.already-taken");   // 409 by its code
+```
 
 Nothing is collapsed into a string; the API layer renders every error inside the response envelope.
 
@@ -94,11 +117,14 @@ RuleFor(x => x.Age).MustBeValueObjectOrNull(Age.Create);       // the same for a
 | `""` or anything the factory refuses | the factory's error | the factory's error |
 | a valid value | fine | fine |
 
-A nullable type alone does not make a value optional: a missing `Phone` under `MustBeValueObject` is
-`general.value.is-required`. Nothing about optionality is hidden — not in the domain, not in the library:
-the name of the rule says it.
+For the validator the rule decides, not the type: a missing `Phone` under `MustBeValueObject` is
+`general.value.is-required` even when the property is `string?`. (Binding goes by the type: `string?` may be absent
+from the body, `string` may not.) A value the handler parses itself needs no validator: the handler binds the
+refusal with `ForField`.
 
-What is not a value object — a list of lines, a nested object — is required the same way, with the same code:
+Over HTTP a non-nullable list or object is already required by binding (400 before any validator). For a request
+that does not come over HTTP — a message, a job — what is not a value object is required the same way, with the same
+code:
 
 ```csharp
 RuleFor(x => x.Lines).MustBePresent();   // missing → general.value.is-required; an empty list is the order's rule
@@ -116,7 +142,23 @@ var registered = Customer.Register(email.Value, phone?.Value);   // Register(Ema
 if (registered.IsFailure) return registered.Errors;
 ```
 
+## Upgrading from 0.5.0-preview.10
+
+- The order of the behaviors is checked at start: `AddValidationBehavior()` after `AddTransactionBehavior()`, or
+  before `AddLoggingBehavior()` — in one `AddKotoApplication` call or across several — stops the application with the
+  order to write: `o.AddLoggingBehavior().AddValidationBehavior().AddTransactionBehavior()`.
+
+## Upgrading from 0.5.0-preview.9
+
+- `AddKotoValidation` registers validators only; the behavior comes from `AddValidationBehavior()` alone. Validators
+  without it, and a validator of anything but a command or query, stop the start.
+- Plain rules answer `validation.<rule>.failed` (`validation.not-empty.failed`, `validation.predicate.failed`, …)
+  instead of `validation.rule.failed`; `details.rule` is unchanged.
+- A validator without constructor parameters is a singleton: no state in fields.
+
+Guide with before/after code: [From 0.5.0-preview.9 to preview.10](https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md#from-050-preview9-to-preview10).
+
 ## Upgrading from 0.4
 
-0.5 adds `AddValidationBehavior()` to position the behavior explicitly, removes `MustBeEntity`, `NotEmptyWithKotoError` and `LengthWithKotoError`, runs validators sequentially, and reports plain rules as `validation.rule.failed` (`details.rule`) instead of the FluentValidation error code. The step-by-step guide for the whole suite, with before/after code, is
+0.5 adds `AddValidationBehavior()` to position the behavior explicitly, removes `MustBeEntity`, `NotEmptyWithKotoError` and `LengthWithKotoError`, runs validators sequentially, and reports plain rules as `validation.<rule>.failed` (`details.rule`; `validation.rule.failed` until preview.9) instead of the FluentValidation error code. The step-by-step guide for the whole suite, with before/after code, is
 [docs/migrations/0.4-to-0.5.md](https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md).

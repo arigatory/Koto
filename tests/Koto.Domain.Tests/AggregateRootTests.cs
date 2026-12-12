@@ -49,13 +49,11 @@ public class AggregateRootTests
     }
 
     [Fact]
-    public void DomainEvent_has_unique_id_and_utc_timestamp()
+    public void DomainEvent_has_an_id()
     {
         var order = new Order(Guid.NewGuid());
         order.Create();
 
-        var evt = order.DomainEvents[0];
-        evt.EventId.Should().NotBe(Guid.Empty);
-        evt.OccurredAt.Offset.Should().Be(TimeSpan.Zero);
+        order.DomainEvents[0].EventId.Should().NotBe(Guid.Empty);
     }
 }

@@ -129,12 +129,26 @@ HTTP Request
         → aggregate.DoSomething()                     // Result<T>, Error из каталога
           → AddDomainEvent(new SomethingHappenedDomainEvent())
         → IRepository.Add(aggregate)
-        → IUnitOfWork.CommitAsync()                   // TransactionBehavior; outbox в той же транзакции
+        → IUnitOfWork.CommitAsync()                   // TransactionBehavior: транзакция на весь хендлер
+          → ChangeTheOther : IDomainEventHandler<SomethingHappened>   // второй агрегат, в той же транзакции;
+                                                                      // отказ обработчика = отказ команды
+          → AnnounceIt : IDomainEventHandler<SomethingHappened>
+              → IIntegrationEventPublisher.PublishAsync(V1)           // в outbox, уходит с коммитом
+                                                       // конфликт версии → откат всего, повтор в том же scope
       ← AppResult<T>                                   // Errors: EnrichedError (ForField / Enrich)
-  ← Envelope<T> + HTTP-статус из KotoApiOptions        // { success, result, errors[], correlationId, timestamp }
+  ← 200 результат / 204; отказ — Envelope + статус по коду   // { success, result, errors[], correlationId, timestamp }
 
-Wolverine (async, from outbox):
-  → SomethingHappenedHandler
-    → IIntegrationEventPublisher.PublishAsync(new SomethingHappenedIntegrationEvent())
-      → Kafka → other microservices
+Outbox → Kafka → другие сервисы
+  → IntegrationEventConsumerBase<SomethingHappenedV1>.ToCommandAsync(e)   // внешний вызов — здесь, до команды;
+      → ICqrsDispatcher.SendAsync(command)                               // одна команда, отметка «обработано» в её транзакции
 ```
+
+Одна дорога (ADR-042): коммитит только единица работы Koto — `TransactionBehavior`; коммит из хендлера во время
+команды — исключение, команда, которая ничего не пишет, — запрос. Хендлер Wolverine и консьюмер отправляют команду и
+хранилище не трогают; команда не отправляет команду (`NestedCommandException`, `KOTO006`). У интеграционного события
+есть консьюмер в сервисе или топик, иначе старт падает.
+
+Внешний вызов, исход которого надо сохранить (холд денег), — сага: команда записывает намерение и публикует
+интеграционное событие; консьюмер зовёт внешнюю систему в `ToCommandAsync` с id намерения как ключом идемпотентности и
+возвращает команду исхода; срок намерения закрывает задача по расписанию. Шаги границы HTTP — `CheckAsync` /
+`AfterAsync` эндпоинта: один вызов без последствий для базы, не последовательность команд.

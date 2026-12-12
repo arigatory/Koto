@@ -65,18 +65,9 @@ public class PipelineBehaviorTests
     private sealed class FakeUow : IUnitOfWork
     {
         public List<string> Calls { get; } = [];
-        public bool HasActiveTransaction { get; private set; }
-        public Task BeginTransactionAsync(CancellationToken ct = default) { Calls.Add("begin"); HasActiveTransaction = true; return Task.CompletedTask; }
-        public Task CommitAsync(CancellationToken ct = default) { Calls.Add("commit"); HasActiveTransaction = false; return Task.CompletedTask; }
-        public Task RollbackAsync(CancellationToken ct = default) { Calls.Add("rollback"); HasActiveTransaction = false; return Task.CompletedTask; }
-    }
-
-    /// <summary>Outer command whose handler dispatches an inner command through the pipeline.</summary>
-    private sealed record OuterCmd : ICommand<int>;
-    private sealed class OuterCmdHandler(ICqrsDispatcher dispatcher) : ICommandHandler<OuterCmd, int>
-    {
-        public async Task<AppResult<int>> HandleAsync(OuterCmd cmd, CancellationToken ct = default) =>
-            await dispatcher.SendAsync<int>(new TheCmd(21), ct);
+        public Task BeginTransactionAsync(CancellationToken ct = default) { Calls.Add("begin"); return Task.CompletedTask; }
+        public Task CommitAsync(CancellationToken ct = default) { Calls.Add("commit"); return Task.CompletedTask; }
+        public Task RollbackAsync(CancellationToken ct = default) { Calls.Add("rollback"); return Task.CompletedTask; }
     }
 
     private sealed record TheQuery(int Value) : IQuery<int>;
@@ -129,26 +120,6 @@ public class PipelineBehaviorTests
     }
 
     [Fact]
-    public async Task Nested_command_dispatch_joins_the_ambient_transaction()
-    {
-        var uow = new FakeUow();
-        var dispatcher = Build(s =>
-        {
-            s.AddTransient<ICommandHandler<OuterCmd, int>, OuterCmdHandler>();
-            s.AddTransient<ICommandHandler<TheCmd, int>, TheCmdHandler>();
-            s.AddSingleton<IUnitOfWork>(uow);
-            s.AddTransient(typeof(IPipelineBehavior<,>), typeof(TransactionBehavior<,>));
-        });
-
-        var result = await dispatcher.SendAsync<int>(new OuterCmd());
-
-        result.IsSuccess.Should().BeTrue();
-        result.Value.Should().Be(42);
-        // Exactly one transaction — the inner command joined the outer one
-        uow.Calls.Should().Equal("begin", "commit");
-    }
-
-    [Fact]
     public async Task Open_generic_behavior_closes_over_concrete_command_type()
     {
         var tracker = new OrderTracker();
@@ -177,6 +148,21 @@ public class PipelineBehaviorTests
         var result = await dispatcher.SendAsync<int>(new TheCmd(5));
 
         result.Value.Should().Be(10);
+    }
+
+    // Owner decision C11: code that catches a command's exception learns whether the behavior already wrote it.
+    [Fact]
+    public async Task LoggingBehavior_tells_which_exception_it_wrote()
+    {
+        var behavior = new LoggingBehavior<TheCmd, AppResult<int>>(NullLogger<LoggingBehavior<TheCmd, AppResult<int>>>.Instance);
+        var thrown = new InvalidOperationException("commit failed");
+        var elsewhere = new InvalidOperationException("claim failed");
+
+        var act = () => behavior.HandleAsync(new TheCmd(1), () => throw thrown, CancellationToken.None);
+
+        (await act.Should().ThrowAsync<InvalidOperationException>()).Which.Should().BeSameAs(thrown);
+        LoggingBehavior.HasLogged(thrown).Should().BeTrue();
+        LoggingBehavior.HasLogged(elsewhere).Should().BeFalse();
     }
 
     [Fact]

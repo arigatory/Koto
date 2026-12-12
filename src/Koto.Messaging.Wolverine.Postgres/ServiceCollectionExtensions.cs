@@ -44,6 +44,7 @@ public static class ServiceCollectionExtensions
         services.Replace(ServiceDescriptor.Singleton<IProcessedMessageStore>(
             sp => sp.GetRequiredService<PostgresProcessedMessageStore>()));
 
+        services.AddHostedService<ProcessedMessageTableOnStart>();
         services.AddHostedService<ProcessedMessageCleanupService>();
 
         return services;

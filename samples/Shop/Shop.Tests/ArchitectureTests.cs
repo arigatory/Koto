@@ -1,5 +1,6 @@
 using Koto.Testing.Architecture;
 using Koto.Testing.Catalog;
+using Shop.Api.Endpoints;
 using Shop.Application.Orders;
 using Shop.Domain.Orders;
 
@@ -25,6 +26,25 @@ public class ArchitectureTests
     #region snippet:domain-map
     [Fact]
     public void The_domain_map_is_up_to_date() =>
-        DomainMap.ShouldBeUpToDate("../docs/domain-map.md", [typeof(Order).Assembly, typeof(PlaceOrderHandler).Assembly]);
+        DomainMap.ShouldBeUpToDate("../docs/domain-map.md",
+            [typeof(Order).Assembly, typeof(PlaceOrderHandler).Assembly, typeof(ApplyPromoCodeEndpoint).Assembly]);
+    #endregion
+
+    #region snippet:behaviour-checks
+    [Fact]
+    public void The_domain_takes_the_time_as_a_parameter() =>
+        Layers.DomainShouldNotReadTheClock(typeof(Order).Assembly);
+
+    [Fact]
+    public void Every_error_is_named_by_a_test() =>
+        ErrorCatalog.ShouldBeCovered(typeof(ArchitectureTests).Assembly, typeof(Order).Assembly, typeof(PlaceOrderHandler).Assembly);
+
+    [Fact]
+    public void Every_error_reaches_clients_in_its_fullest_form() =>
+        ErrorCatalog.EnrichmentShouldBeComplete(typeof(Order).Assembly, typeof(PlaceOrderHandler).Assembly);
+
+    [Fact]
+    public void No_result_looks_like_the_envelope() =>
+        ResultShapes.ShouldNotLookLikeTheEnvelope(typeof(PlaceOrderHandler).Assembly);
     #endregion
 }

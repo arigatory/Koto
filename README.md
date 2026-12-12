@@ -250,17 +250,18 @@ What the domain answered is the answer of the use case: `return order.Cancel(…
 ```csharp
 public async Task CancelOrderAsync(Guid orderId, CancelOrderRequest request, CancellationToken ct)
 {
+    if (request.Reason is null) throw new ValueIsRequiredException { Field = "reason" };
     var order = await orders.FindAsync(orderId, ct)
         ?? throw new OrderNotFoundException(orderId);
 
-    order.Cancel(request.Reason ?? "", clock.GetUtcNow());
+    order.Cancel(request.Reason, clock.GetUtcNow());
 }
 ```
 <!-- /snippet -->
 
 <!-- snippet:plain/envelope -->
 ```csharp
-/// <summary>One response shape for every endpoint, so clients have a single thing to parse.</summary>
+/// <summary>One shape for every refusal, so clients have a single thing to parse; a success is the result itself.</summary>
 public sealed record Envelope(
     bool Success,
     object? Result,
@@ -276,8 +277,9 @@ public sealed record EnvelopeError(string Code, string Message, string? Field, I
 
 public static class Reply
 {
-    public static IResult Ok(HttpContext http, object? result = null) =>
-        Results.Json(new Envelope(true, result, [], http.CorrelationId(), http.Now()));
+    public static IResult Ok(object result) => Results.Ok(result);
+
+    public static IResult NoContent() => Results.NoContent();
 
     public static Envelope Fail(HttpContext http, IEnumerable<EnvelopeError> errors) =>
         new(false, null, [.. errors], http.CorrelationId(), http.Now());
@@ -323,7 +325,7 @@ public sealed class ErrorHandlingMiddleware(RequestDelegate next, ILogger<ErrorH
     {
         CustomerNotFoundException or OrderNotFoundException => StatusCodes.Status404NotFound,
         OrderAlreadyCancelledException or EmailAlreadyRegisteredException => StatusCodes.Status409Conflict,
-        { Field: not null } => StatusCodes.Status400BadRequest,
+        _ when error.Code.StartsWith("general.") || error.Code.StartsWith("validation.") => StatusCodes.Status400BadRequest,
         _ => StatusCodes.Status422UnprocessableEntity,
     };
 
@@ -408,16 +410,22 @@ public sealed class CancelOrderEndpoint : CommandEndpoint<CancelOrderCommand>
 ```
 <!-- /snippet -->
 
-**Validation asks the domain.** The email rule lives once, in `Email.Create`; the validator calls it and binds
-the error to the request field. When a request is wrong in several places, every error comes back, not the
-first one.
+**A value is parsed once.** The email rule lives once, in `Email.Create`: the handler parses the field, binds a
+refusal to it (`ForField`) and works with the email from then on. A validator checks only what never reaches the
+domain, such as the paging of a query (a page left out is already refused by binding: the type requires it); when a request is wrong in
+several places, every error comes back, not the first one.
 
 <!-- snippet:koto/validator -->
 ```csharp
-public sealed class RegisterCustomerValidator : AbstractValidator<RegisterCustomerCommand>
+public sealed class FindOrdersValidator : AbstractValidator<FindOrdersQuery>
 {
-    public RegisterCustomerValidator() =>
-        RuleFor(command => command.Email).MustBeValueObject(Email.Create);
+    public const int MaxPageSize = 100;
+
+    public FindOrdersValidator()
+    {
+        RuleFor(query => query.Page).GreaterThanOrEqualTo(1);
+        RuleFor(query => query.PageSize).InclusiveBetween(1, MaxPageSize);
+    }
 }
 ```
 <!-- /snippet -->
@@ -470,7 +478,7 @@ Four projects, each with one job:
 builder.Services.AddKotoApi();
 builder.Services.AddFastEndpoints();
 builder.Services.AddKotoApplication(
-    behaviors => behaviors.AddLoggingBehavior().AddValidationBehavior(),
+    behaviors => behaviors.AddLoggingBehavior().AddValidationBehavior().AddTransactionBehavior(),
     typeof(PlaceOrderHandler).Assembly);
 builder.Services.AddKotoValidation(typeof(PlaceOrderHandler).Assembly);
 ```
@@ -519,7 +527,7 @@ instead of guessing from memory of other libraries.
 
 ```bash
 npx skills add arigatory/Koto --skill koto                      # add -g for all projects
-npx skills add arigatory/Koto@v0.5.0-preview.9 --skill koto     # pin the skill to the version you compile against
+npx skills add arigatory/Koto@v0.5.0-preview.10 --skill koto     # pin the skill to the version you compile against
 ```
 
 Or clone the repository and link the folder, so the skill follows the checkout:

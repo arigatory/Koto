@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using Koto.Application;
+using Koto.Testing.Inspection;
 
 namespace Koto.Testing.Architecture;
 
@@ -129,6 +130,146 @@ public static class Layers
             Bullets(violations) +
             "\nMove the dependency out of the domain model, or allow its assembly on purpose: " +
             "Layers.DomainNamespaceShouldBePure(assembly, \"" + domainNamespace + "\", \"AssemblyName\").");
+    }
+
+    /// <summary>
+    /// Asserts that the domain never asks for the time or makes up a value it should be given: no
+    /// <c>DateTime.Now</c> / <c>UtcNow</c> / <c>Today</c>, <c>DateTimeOffset.Now</c> / <c>UtcNow</c>,
+    /// <c>TimeProvider.System</c>, <c>Random</c>, and no <c>Guid.NewGuid()</c> outside the places where an identity is made:
+    /// a strongly-typed id (<c>OrderId.New()</c>) and the <c>EventId</c> of a domain event. The time comes in as a parameter, <c>DateTimeOffset now</c>,
+    /// so a rule can be tested at any moment and replayed with the same outcome.
+    /// <para>
+    /// Every method of <paramref name="domain"/> is read — lambdas, <c>async</c> methods and constructors included —
+    /// and so is the part of <c>Koto.Domain</c> it calls, such as the base class of its events.
+    /// </para>
+    /// </summary>
+    /// <param name="domain">The assembly that holds the domain model.</param>
+    /// <param name="alsoAllowed">Full names of types whose reads are accepted on purpose, e.g. <c>"MyDomain.SystemClock"</c>.</param>
+    /// <exception cref="InvalidOperationException">Something reads the clock; the message lists every place.</exception>
+    public static void DomainShouldNotReadTheClock(Assembly domain, params string[] alsoAllowed)
+    {
+        ArgumentNullException.ThrowIfNull(domain);
+        ArgumentNullException.ThrowIfNull(alsoAllowed);
+
+        var found = new SortedDictionary<string, string>(StringComparer.Ordinal);   // what was found → the type that does it
+        var kotoDomain = new Dictionary<MethodBase, string?>();
+        foreach (var type in AssemblyScanning.GetLoadableTypes(domain))
+        {
+            foreach (var method in MethodBodies.DeclaredBy(type))
+            {
+                var place = PlaceOf(method);
+                if (alsoAllowed.Contains(place.Type.FullName))
+                    continue;
+
+                foreach (var instruction in MethodBodies.Read(method))
+                {
+                    if (!instruction.Invokes || instruction.Member is not MethodBase target)
+                        continue;
+
+                    if (ClockRead(target, method) is { } read)
+                    {
+                        found[$"{place.Name} reads {read}"] = place.Type.FullName!;
+                    }
+                    else if (target.DeclaringType?.Assembly.GetName().Name == KotoDomain
+                             && !alsoAllowed.Contains(target.DeclaringType.FullName)
+                             && ClockReadInside(target, kotoDomain) is { } inside)
+                    {
+                        found[$"{place.Name} calls {target.DeclaringType.FullName}.{target.Name}, which reads {inside}"] = target.DeclaringType.FullName!;
+                    }
+                }
+            }
+        }
+
+        if (found.Count == 0)
+            return;
+
+        throw new InvalidOperationException(
+            $"Domain assembly '{NameOf(domain)}' must take the time and new values as parameters, but:\n" + Bullets(found.Keys) +
+            "\nPass the moment in (DateTimeOffset now) and let the handler read it from TimeProvider; make new ids in the id " +
+            "type (OrderId.New()). To keep a reader on purpose, name its type: " +
+            "Layers.DomainShouldNotReadTheClock(assembly, \"" + found.Values.First() + "\").");
+    }
+
+    // DateTime.UtcNow and friends; Guid.NewGuid() is fine where an identity is made: inside a strongly-typed id, and
+    // in the EventId of a domain event (DomainEvent creates it on first read).
+    private static string? ClockRead(MethodBase target, MethodBase caller)
+    {
+        var owner = target.DeclaringType;
+        if (owner == typeof(DateTime) && target.Name is "get_Now" or "get_UtcNow" or "get_Today")
+            return "DateTime." + target.Name[4..];
+        if (owner == typeof(DateTimeOffset) && target.Name is "get_Now" or "get_UtcNow")
+            return "DateTimeOffset." + target.Name[4..];
+        if (owner == typeof(TimeProvider) && target.Name == "get_System")
+            return "TimeProvider.System";
+        if (owner == typeof(Random) && (target.Name == "get_Shared" || target is ConstructorInfo))
+            return "Random";
+        if (owner == typeof(Guid) && target.Name is "NewGuid" or "CreateVersion7" && !MakesAnIdentity(caller))
+            return "Guid." + target.Name;
+        return null;
+    }
+
+    private static bool MakesAnIdentity(MethodBase method)
+    {
+        var type = method.DeclaringType;
+        while (type is { DeclaringType: { } owner } && type.IsDefined(typeof(CompilerGeneratedAttribute), inherit: false))
+            type = owner;
+        if (method.Name == "get_EventId" && type is not null && typeof(Koto.Domain.IDomainEvent).IsAssignableFrom(type))
+            return true;
+
+        for (var current = type; current is not null; current = current.BaseType)
+        {
+            if (current.IsGenericType && current.GetGenericTypeDefinition() == typeof(Koto.Domain.StronglyTypedId<>))
+                return true;
+        }
+
+        return false;
+    }
+
+    // A method of Koto.Domain the domain calls, followed inside Koto.Domain: does it read the clock?
+    private static string? ClockReadInside(MethodBase method, Dictionary<MethodBase, string?> known)
+    {
+        method = MethodBodies.Definition(method);
+        if (known.TryGetValue(method, out var answer))
+            return answer;
+
+        known[method] = null;
+        foreach (var instruction in MethodBodies.Read(MethodBodies.Body(method)))
+        {
+            if (!instruction.Invokes || instruction.Member is not MethodBase target)
+                continue;
+            answer = ClockRead(target, method)
+                     ?? (target.DeclaringType?.Assembly.GetName().Name == KotoDomain ? ClockReadInside(target, known) : null);
+            if (answer is not null)
+                break;
+        }
+
+        known[method] = answer;
+        return answer;
+    }
+
+    // Where a piece of code lives, as a reader names it: a lambda or an async method's state machine belongs to the
+    // method it was written in.
+    private static (Type Type, string Name) PlaceOf(MethodBase method)
+    {
+        var type = method.DeclaringType!;
+        var name = Written(method.Name) ?? method.Name;
+        while (type.DeclaringType is { } owner && type.IsDefined(typeof(CompilerGeneratedAttribute), inherit: false))
+        {
+            if (method.Name == "MoveNext" && Written(type.Name) is { } machine)
+                name = machine;
+            type = owner;
+        }
+
+        name = name is ".ctor" or ".cctor" ? "constructor" : name;
+        return (type, $"{type.FullName}.{name}");
+    }
+
+    // "<Later>b__2_0" → "Later"; "<>c" → null.
+    private static string? Written(string generated)
+    {
+        var open = generated.IndexOf('<', StringComparison.Ordinal);
+        var close = generated.IndexOf('>', StringComparison.Ordinal);
+        return open == 0 && close > 1 ? generated[1..close] : null;
     }
 
     /// <summary>

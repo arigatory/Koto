@@ -25,8 +25,7 @@ public class ObservabilitySetupTests
         {
             opts.ServiceName = "test-service";
             opts.OtlpEndpoint = "http://localhost:4317";
-opts.MinimumLevel = Serilog.Events.LogEventLevel.Debug;
-            opts.CorrelationIdProvider = () => "corr-test";
+            opts.MinimumLevel = Serilog.Events.LogEventLevel.Debug;
         });
 
         act.Should().NotThrow();

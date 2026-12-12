@@ -1,11 +1,8 @@
 # The domain is the specification
 
-In a Koto service nobody keeps a document that says what the business rules are. The domain project
-says it: its folders name the concepts, its types name the rules, its tests say them as sentences.
-Write domain code so that someone who knows the business — or an agent that reads only this project —
-can check it without reading anything else.
-
-The reference is `samples/Shop` in the Koto repo. Everything below is taken from it.
+The domain project says what the business rules are: folders name the concepts, types name the rules, tests say
+them as sentences. Someone who knows the business — or an agent that reads only this project — can check it without
+reading anything else. Everything below is taken from `samples/Shop`.
 
 ## Layout: one folder per aggregate
 
@@ -14,13 +11,12 @@ Shop.Domain/
   Customers/   Customer.cs  Email.cs  CustomerErrors.cs
   Orders/      Order.cs  OrderLine.cs  OrderErrors.cs  OrderEvents.cs
 Shop.Application/
-  Customers/   RegisterCustomer.cs  ICustomerRepository.cs
-  Orders/      PlaceOrder.cs  CancelOrder.cs  GetOrder.cs  IOrderRepository.cs  OrderNotFound.cs
+  Customers/   RegisterCustomer.cs  OpenOrders.cs  ICustomerRepository.cs
+  Orders/      PlaceOrder.cs  CancelOrder.cs  FindOrders.cs  AnnounceTheCancellation.cs  IOrderRepository.cs
 ```
 
-- Folders are named after the business (`Orders/`), never after the kind of class (`Entities/`, `ValueObjects/`, `Errors/`).
-- The errors of an aggregate live together in `<Aggregate>Errors.cs`: the file reads as the list of its rules. Same for `<Aggregate>Events.cs`.
-- A use case is one file: the command (or query), its validator if it has one, its handler.
+Folders are named after the business (`Orders/`), never after the kind of class (`Entities/`). `<Aggregate>Errors.cs`
+reads as the list of its rules. A use case is one file: the command or query, its validator, its handler.
 
 ## An aggregate
 
@@ -77,12 +73,15 @@ Write every aggregate to this recipe:
 |---|---|
 | A rule | One line: `if (<condition in business words>) return new <ErrorNamedAfterTheRule>(<its data>);` Rules first, then a blank line, then the change of state |
 | A condition that needs a name | A property or a private member that reads as a phrase: `IsCancelled`, `CancellableUntil` |
-| A number a rule uses | A public constant or `static readonly` field with a `<summary>` — never a literal inside the rule |
+| A number a rule uses | A public constant or `static readonly` field with a `<summary>` on the type that owns the rule (aggregate, entity, value object, fact) — never a literal inside the rule |
 | An operation that returns nothing | `public Result Cancel(...)`, ends with `return Result.Ok;` |
 | An operation that returns something | `public Result<T> …`, ends with `return value;` |
 | Creation | A private constructor and a static factory named by the business verb. `Result<Order> Place(...)`, `Result<Customer> Register(Email email)` when it can refuse; the aggregate itself when it cannot |
-| Time | A `DateTimeOffset now` parameter. The model never reads the clock |
-| What happened | `AddDomainEvent(new <PastTense>DomainEvent(...))` after the state changed |
+| Time | A `DateTimeOffset now` parameter |
+| What happened | `AddDomainEvent(new <PastTense>DomainEvent(...))` after the state changed: a fact in business words — ids, value objects, numbers. The base adds only `EventId`; a moment that matters is a property from `now` |
+| An event nobody in the service reacts to | `[NoHandler]` — inherited: for an event-sourced aggregate mark one base type of its events |
+| A part inside the aggregate | `sealed class Line : Entity<LineId>` with an `internal` constructor; changed only through the root |
+| A new identity | `OrderId.New()`, a method you write in the id type (`=> new(Guid.NewGuid())`) — `Guid.NewGuid()` lives only there |
 | State | `{ get; }` or `{ get; private set; }`. Nothing outside the aggregate changes it |
 | EF Core | If the context needs it, add `private Order() { }` and nothing else for the database |
 
@@ -106,10 +105,8 @@ public sealed record CancellationWindowClosed(DateTimeOffset ClosedAt)
 ```
 
 - One record per rule, named so that `return new <Name>(…)` reads as the reason: `OrderAlreadyCancelled`, not `InvalidState`.
-- Prefer a record of your own to the shared `Errors.General.*`: `OrderHasTooManyLines(MaxLines)` says more than `CollectionIsTooLarge(20, 21)`.
-- The properties are what the client needs to react: the limit, the time, the id. A typed id is sent as its value.
-- Code: `<context>.<entity>.<problem>`. End with `.not-found` for 404, include `.already-` for 409; anything else is 422 (400 when bound to a request field).
-- An error only a handler can detect (`OrderNotFound`, `EmailAlreadyRegistered`) is a record in the application project.
+- The properties are what the client needs to react, as primitives (`details` is JSON). Codes and statuses:
+  [error-model.md](error-model.md). An error only a handler can detect (`OrderNotFound`) lives in the application project.
 
 ## A value object
 
@@ -135,29 +132,145 @@ public sealed record Email
 }
 ```
 
-A `sealed record` with a private constructor and `Create`. Derive from `ValueObject` only when equality is
-not "all properties are equal". Name the property after what it holds (`Address`), not `Value`.
-What can be told from the value alone lives on it (`Domain`, `BelongsToStaff`), so the rule that uses it
-reads as a sentence: `if (email.BelongsToStaff) return new StaffCannotRegisterAsCustomers();`.
+A `ValueObject` base only when equality is not "all properties equal"; name the property after what it holds. What the
+value alone can tell lives on it: `if (email.BelongsToStaff) return new StaffCannotRegisterAsCustomers();`.
 
-**`Create` parses; it never says "required".** It maps every string to either an `Email` or the reason it is
-not one — an empty string is simply not an email (`EmailIsMalformed`). Do not write `EmailIsRequired`, and do
-not return `Errors.General.ValueIsRequired` from a factory: whether an email is needed depends on who needs
-it, not on what an email is. Take a non-nullable `string`.
+**`Create` parses; it never says "required".** Every string is an `Email` or the reason it is not one (`""` is
+`EmailIsMalformed`). No `EmailIsRequired`, no `Errors.General.ValueIsRequired` from a factory: whether an email is
+needed depends on who needs it. Take a non-nullable `string`.
 
 ## Where a rule lives
 
 | The rule is about | It lives in |
 |---|---|
 | One value (format, length, range) | The value object's `Create` |
-| Whether a value is required | Whoever needs it. An aggregate: a parameter that cannot be null (`Register(Email email)`). A request: its validator, in the open. `RuleFor(x => x.Email).MustBeValueObject(Email.Create)` — must be there (a missing one is `general.value.is-required`) and be an email. `RuleFor(x => x.Phone).MustBeValueObjectOrNull(Phone.Create)` — may be absent, but when it is there it must be a phone. A nullable type alone does not make a value optional: the name of the rule says it. In the handler: `var phone = command.Phone is null ? null : Phone.Create(command.Phone); if (phone is { IsFailure: true }) return phone.Errors;` |
+| Whether a value is required | Whoever needs it. An aggregate: a non-nullable parameter (`Register(Email email)`). A request: the type — `string Email` must be sent, `string? Phone` may be absent; the handler parses what it uses and binds the refusal to the field |
 | The state of one aggregate | A method of that aggregate |
+| The state of two aggregates | The one that changes — see [A rule over two aggregates](#a-rule-over-two-aggregates) |
 | Something only storage or another service can answer (uniqueness, existence) | The handler — as an error record of the application project |
-| The shape of a request (which field is wrong) | Nowhere by hand: `MustBeValueObject(Email.Create)` binds the domain's error to the field |
+| The shape of a request (which field is wrong) | `.ForField(nameof(command.X))` on the parse in the handler |
 
-A handler holds no `if` about business state, and a validator holds no business number. If a handler or
-a message consumer computes something the business would call a rule, move it into the aggregate and pass
-what it needs as parameters.
+A handler holds no `if` about business state, a validator no business number. Something the business would call a
+rule, computed in a handler or a consumer, moves into the aggregate.
+
+## A rule over two aggregates
+
+A command changes **one** aggregate. A rule that needs a second one is written one of four ways — no repository inside
+the aggregate, no two changed aggregates in one handler, no rule in the handler:
+
+| The rule | Write |
+|---|---|
+| Changes A, reads B ("a banned member cannot join") | B is a **read-only argument**: `meetup.Join(member, now)` → `if (member.IsBanned) return new BannedMemberCannotJoin(member.Id);`. Or pass only the fact: `meetup.Join(member.Id, member.IsBanned, now)` |
+| Changes A from a decision over A and B ("the price for this customer and order") | A **domain service**: a static class named by the business with a pure function → `Result<T>`; A takes the decision: `var price = Pricing.For(customer, order); if (price.IsFailure) return price.Errors; return order.Confirm(price.Value, now);` |
+| Changes A and B ("an order counts against the customer's limit") | A changes in its command and raises an event; B changes in an `IDomainEventHandler<TEvent>` (its shape: `DebitTheSender` below) |
+| Moves something from A to B ("send points") | A transfer aggregate, [below](#a-transfer-two-aggregates-that-change-together) |
+
+The event handler runs in the command's transaction, after A's changes are saved: its refusal refuses the command, and
+nothing is saved. Telling other services is the same kind of handler calling `IIntegrationEventPublisher`. A read
+aggregate is not locked: a rule that must hold while B changes at the same moment means the data belongs in one aggregate.
+
+**The price of changing two.** The command holds both rows until it commits; commands changing the same aggregates
+queue on them, lose races and deadlock. Ask first: can the invariant live in one aggregate? Can the second change come
+after the commit (an integration event)? If neither, lock both before reading them, as the transfer below does: the rows
+are locked in the order of their ids until the commit, so the commands wait in turn (figures: `samples/Bonus/README.md`).
+
+`LockAsync` runs once per command and takes one type. Two aggregates of two types (a reader and a book): lock the one
+more commands change at once, in every command that changes both; the other is guarded by its version, and a lost race
+repeats the command. A lock waits at most 2 s, then the attempt repeats. EF Core on PostgreSQL, Marten,
+`InMemoryRepository` (it really locks).
+
+When the second id is known only after reading the first aggregate: "Locking two aggregates" in the Koto.Application README.
+
+### A transfer: two aggregates that change together
+
+Points leave one account and arrive at another, in one commit. The operation is an aggregate of its own, `Transfer`; a
+command changes only it, and the handlers of its domain event change the two accounts in the same transaction
+(`samples/Bonus`).
+
+**The client chooses the id.** It generates a GUID once per intention ("send 30 points to Bob"), keeps it, and sends the
+same id with the same data on every retry: after a timeout, a lost answer, a restart. A new intention gets a new id.
+
+<!-- snippet:bonus/transfer -->
+```csharp
+public static Result<Transfer> Make(TransferId id, AccountId from, AccountId to, Points points, DateTimeOffset now)
+{
+    if (from == to) return new TransferToTheSameAccount(from);
+
+    var transfer = new Transfer(id, from, to, points.Count, madeAt: now);
+    transfer.AddDomainEvent(new TransferMadeDomainEvent(id, from, to, points, now));
+    return transfer;
+}
+
+/// <summary>The same request again is fine: it was already done. The same id for another request is refused.</summary>
+public Result AcceptRepeat(AccountId from, AccountId to, int points)
+{
+    if (From != from || To != to || Points != points) return new TransferAlreadyMadeDifferently(Id);
+
+    return Result.Ok;
+}
+```
+<!-- /snippet -->
+
+<!-- snippet:bonus/transfer-command -->
+```csharp
+public sealed record TransferPointsCommand(Guid TransferId, Guid From, Guid To, int Points) : ICommand;
+
+public sealed class TransferPointsHandler(IAccountRepository accounts, ITransferRepository transfers, TimeProvider clock)
+    : ICommandHandler<TransferPointsCommand>
+{
+    public async Task<AppResult> HandleAsync(TransferPointsCommand command, CancellationToken ct = default)
+    {
+        var (from, to) = (new AccountId(command.From), new AccountId(command.To));
+        await accounts.LockAsync([from, to], ct);   // first: a copy of this command waits here, then finds the transfer
+
+        var id = new TransferId(command.TransferId);
+        if (await transfers.GetByIdAsync(id, ct) is { } earlier) return earlier.AcceptRepeat(from, to, command.Points);
+
+        var points = Points.Create(command.Points);
+        if (points.IsFailure) return points.Errors.ForField(nameof(command.Points));
+
+        var made = Transfer.Make(id, from, to, points.Value, clock.GetUtcNow());
+        if (made.IsFailure) return made.Errors;
+
+        transfers.Add(made.Value);
+        return AppResult.Ok;
+    }
+}
+```
+<!-- /snippet -->
+
+<!-- snippet:bonus/transfer-handlers -->
+```csharp
+/// <summary>The sender gives the points: refused when frozen or short of points, and so is the transfer.</summary>
+public sealed class DebitTheSender(IAccountRepository accounts) : IDomainEventHandler<TransferMadeDomainEvent>
+{
+    public async Task<AppResult> HandleAsync(TransferMadeDomainEvent made, CancellationToken ct)
+    {
+        var sender = await accounts.GetByIdAsync(made.From, ct);
+        if (sender is null) return new AccountNotFound(made.From.Value);
+
+        return sender.Send(made.Points);
+    }
+}
+
+/// <summary>The recipient takes the points: refused when frozen, and so is the transfer.</summary>
+public sealed class CreditTheRecipient(IAccountRepository accounts) : IDomainEventHandler<TransferMadeDomainEvent>
+{
+    public async Task<AppResult> HandleAsync(TransferMadeDomainEvent made, CancellationToken ct)
+    {
+        var recipient = await accounts.GetByIdAsync(made.To, ct);
+        if (recipient is null) return new AccountNotFound(made.To.Value);
+
+        return recipient.Receive(made.Points);
+    }
+}
+```
+<!-- /snippet -->
+
+**What a repeat answers.** The same id with the same data: success, and nothing changes, even if an account has been
+frozen or emptied since; with other data: `bonus.transfer.already-made-differently` (409). A refused transfer is not
+stored, so sending it again judges it afresh. **The id is what makes it happen once** (the primary key); `LockAsync` first
+makes transfers over the same accounts wait in turn, so a second copy of the request reads the stored one.
 
 ## Tests: the rules as sentences
 
@@ -175,46 +288,53 @@ public void An_order_cannot_be_cancelled_once_the_window_has_closed()
 }
 ```
 
-- The test name is the rule in plain words, underscores for spaces. No `Method_State_Result` triples.
-- Build the aggregate through its own factory and methods; a small private helper names the starting point (`OrderPlacedAtNoon()`).
-- Assert the refusal by its type and its data (`BeFailureWith<T>().Which…`), what happened by the event
-  (`Should().HaveRaised<T>()`), and that a refusal changed nothing (`HaveRaisedNothing()` / `NotHaveRaised<T>()`).
-- `using Koto.Testing.Assertions;` gives `Should()` on results and aggregates; `using AwesomeAssertions;` gives it on
-  everything else (`order.IsCancelled.Should().BeTrue()`). `.Which` after `BeFailureWith<T>()` is the error record,
-  after `HaveRaised<T>()` the event.
-- An event-sourced aggregate starts from `Given.History<Account>(new AccountOpened(id), new CoinsDeposited(10))`
-  (`using Koto.Testing.Aggregates;`).
-- A clock for tests is three lines: `sealed class Clock(DateTimeOffset now) : TimeProvider { public override DateTimeOffset GetUtcNow() => now; }`.
+- The test name is the rule; build the aggregate through its own factory; the value is `.Should().BeSuccess().Which`.
+- Assert the refusal by type and data, what happened by the event, and that a refusal changed nothing
+  (`HaveRaisedNothing()`). An event-sourced aggregate starts from `Given.History<Account>(new AccountOpened(id))`.
+- A test clock that a story moves on:
 
-Four one-line tests every service has (`using Koto.Testing.Architecture;` and `using Koto.Testing.Catalog;`):
+<!-- snippet:koto/test-clock -->
+```csharp
+internal sealed class Clock(DateTimeOffset now) : TimeProvider
+{
+    private DateTimeOffset _now = now;
+
+    public void Advance(TimeSpan by) => _now += by;
+
+    public override DateTimeOffset GetUtcNow() => _now;
+}
+```
+<!-- /snippet -->
+
+Eight one-line tests every service has (`using Koto.Testing.Architecture;`, `using Koto.Testing.Catalog;`):
 
 ```csharp
-[Fact] public void The_domain_depends_on_nothing_but_Koto_Domain() =>
-    Layers.DomainShouldBePure(typeof(Order).Assembly);
-
-[Fact] public void The_use_cases_know_no_infrastructure() =>
-    Layers.ShouldNotReference(typeof(PlaceOrderHandler).Assembly, Layers.Infrastructure);
-
-[Fact] public void Every_error_has_a_valid_and_unique_code() =>
-    ErrorCatalog.ShouldBeValid(typeof(Order).Assembly, typeof(PlaceOrderHandler).Assembly);
-
-[Fact] public void The_domain_map_is_up_to_date() =>
-    DomainMap.ShouldBeUpToDate("../docs/domain-map.md", [typeof(Order).Assembly, typeof(PlaceOrderHandler).Assembly]);
+[Fact] public void The_domain_depends_on_nothing_but_Koto_Domain() => Layers.DomainShouldBePure(typeof(Order).Assembly);
+[Fact] public void The_use_cases_know_no_infrastructure() => Layers.ShouldNotReference(typeof(PlaceOrderHandler).Assembly, Layers.Infrastructure);
+[Fact] public void The_domain_takes_the_time_as_a_parameter() => Layers.DomainShouldNotReadTheClock(typeof(Order).Assembly);
+[Fact] public void Every_error_has_a_valid_and_unique_code() => ErrorCatalog.ShouldBeValid(typeof(Order).Assembly, typeof(PlaceOrderHandler).Assembly);
+[Fact] public void Every_error_is_named_by_a_test() => ErrorCatalog.ShouldBeCovered(typeof(ArchitectureTests).Assembly, typeof(Order).Assembly, typeof(PlaceOrderHandler).Assembly);
+[Fact] public void Every_error_reaches_clients_in_its_fullest_form() => ErrorCatalog.EnrichmentShouldBeComplete(typeof(Order).Assembly, typeof(PlaceOrderHandler).Assembly);
+[Fact] public void No_result_looks_like_the_envelope() => ResultShapes.ShouldNotLookLikeTheEnvelope(typeof(PlaceOrderHandler).Assembly);
+[Fact] public void The_domain_map_is_up_to_date() => DomainMap.ShouldBeUpToDate("../docs/domain-map.md", [typeof(Order).Assembly, typeof(PlaceOrderHandler).Assembly, typeof(ApplyPromoCodeEndpoint).Assembly]);
 ```
 
-The last one writes `docs/domain-map.md` from the code: aggregates, operations, the numbers of the rules,
-events, errors, commands and queries. The path is relative to the test file. When the file is missing or
-stale the test rewrites it and fails once — run the tests again and commit the file. Read it first when
-you come to an unfamiliar Koto service. Never edit it by hand.
+The map's path is relative to the test file's folder (from `tests/MyService.Tests/`: `"../../docs/domain-map.md"`).
+`ShouldBeCovered` counts an error named in a test that runs. The map test writes `docs/domain-map.md` from the code
+(operations, rules' numbers, errors with statuses, answers, event handlers) and fails once when it changed: run again and
+commit. Read it first in an unfamiliar service; never edit it.
 
-## Specifications next to the code
+Rules that interact — the order of two refusals, a story of commands — are a `Scenario` over the real pipeline
+(`using Koto.Testing.Scenarios;`, wiring in [dotnet-service.md](dotnet-service.md#tests)); `Fails<T>` looks among all
+the errors of the step:
 
-A team that plans with specs (OpenSpec, a PRD, a design doc) keeps doing so — for a change that is not
-built yet. Once it is built:
+```csharp
+var order = await shop.Succeeds(new PlaceOrderCommand(ann, [new("Green tea", 1)]));
+await shop.Succeeds(new CancelOrderCommand(order, "Changed my mind"));
+clock.Advance(Order.CancellationWindow + TimeSpan.FromMinutes(1));
 
-- the rules are in the domain and its tests; the spec of that change is archived, not maintained;
-- "what does the system do" is answered by the domain map and the tests, not by a document;
-- "why is it this way" is an ADR.
+await shop.Fails<OrderAlreadyCancelled>(new CancelOrderCommand(order, "Again, later"));   // not CancellationWindowClosed
+```
 
-When a spec and the code disagree, the code is right and the spec is stale. Do not copy rule numbers or
-method signatures into a document — link to the domain map.
+A spec describes a change not built yet; once built, the rules are the domain and its tests, "what" is the domain map,
+"why" an ADR.

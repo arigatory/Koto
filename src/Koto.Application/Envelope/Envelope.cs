@@ -3,11 +3,11 @@ using Koto.Domain;
 namespace Koto.Application;
 
 /// <summary>
-/// The one response shape for every transport (HTTP, SignalR, Kafka reply):
-/// <c>{ success, result, errors, correlationId, timestamp }</c>. <c>success</c> is the discriminator
-/// clients branch on. The HTTP layers send failures as <c>Envelope&lt;object?&gt;</c>, so <c>result</c> is
-/// <c>null</c> whatever the result type; no custom JSON converter is involved, which keeps the OpenAPI
-/// schema of <c>Envelope&lt;T&gt;</c> truthful.
+/// The shape of an answer: <c>{ success, result, errors, correlationId, timestamp }</c>. On HTTP it is the body of a
+/// refusal only — a success there is the result itself, the status tells them apart (ADR-041); the HTTP layers send
+/// refusals as <c>Envelope&lt;object?&gt;</c>, so <c>result</c> is <c>null</c> whatever the result type. On a typed
+/// transport without a status (a SignalR hub method, a Kafka reply) it is the whole answer, and <c>success</c> is the
+/// discriminator clients branch on.
 /// </summary>
 /// <typeparam name="T">The result type (<see cref="object"/> for void results and failures).</typeparam>
 /// <param name="Success"><c>true</c> when the operation succeeded.</param>
@@ -31,7 +31,7 @@ public static class Envelope
     public static Envelope<T> Ok<T>(T result, DateTimeOffset timestamp, string? correlationId = null) =>
         new(true, result, NoErrors, correlationId, timestamp);
 
-    /// <summary>A failed envelope; its result is <c>null</c>. Used for every failure on HTTP (void commands, binding errors, unhandled exceptions included).</summary>
+    /// <summary>A failed envelope; its result is <c>null</c>. Used for every refusal on HTTP (binding errors, unhandled exceptions and answers no endpoint wrote included).</summary>
     /// <exception cref="ArgumentException"><paramref name="errors"/> is empty.</exception>
     public static Envelope<object?> Fail(IReadOnlyList<EnrichedError> errors, DateTimeOffset timestamp, string? correlationId = null) =>
         new(false, null, ToWire(errors), correlationId, timestamp);
@@ -40,7 +40,7 @@ public static class Envelope
     /// Converts an application result into a typed envelope — for typed transports such as SignalR hub
     /// methods or Kafka replies. On failure <c>result</c> is <c>default</c>: <c>null</c> for reference types;
     /// a struct result (e.g. <see cref="Guid"/>) serializes as its default value there, so prefer reference
-    /// DTOs for typed-transport results. HTTP never uses this path for failures.
+    /// DTOs for typed-transport results. HTTP does not use it: a success there is the result itself.
     /// </summary>
     public static Envelope<T> ToEnvelope<T>(this AppResult<T> result, DateTimeOffset timestamp, string? correlationId = null)
     {

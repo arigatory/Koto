@@ -1,46 +1,35 @@
 using Koto.Application;
 using Koto.Messaging.Wolverine.Middleware;
 using Microsoft.Extensions.Logging;
+using Wolverine;
 
 namespace Koto.Messaging.Wolverine.Consuming;
 
 /// <summary>
-/// Base class for Kafka integration command consumers.
-/// Provides structured logging and DLQ routing via exception re-throw.
+/// Base class for integration command consumers: correlation from the incoming message and logging.
+/// An exception from <see cref="ExecuteAsync"/> goes to Wolverine's retry policy and the dead letter queue; Wolverine
+/// logs it. Wolverine finds a public class derived from this base whatever its name (<see cref="IWolverineHandler"/>).
 /// </summary>
 /// <typeparam name="TCommand">The integration command type to handle.</typeparam>
-public abstract class IntegrationCommandConsumerBase<TCommand>
+public abstract class IntegrationCommandConsumerBase<TCommand> : IWolverineHandler
     where TCommand : IIntegrationCommand
 {
+    private static readonly string _commandType = typeof(TCommand).Name;
+
     private readonly ILogger _logger;
 
     /// <summary>Initializes a new consumer with the required logger.</summary>
     protected IntegrationCommandConsumerBase(ILogger<IntegrationCommandConsumerBase<TCommand>> logger)
         => _logger = logger;
 
-    /// <summary>
-    /// Wolverine-discovered handler method.
-    /// Delegates to <see cref="ExecuteAsync"/>; unhandled exceptions are re-thrown for DLQ routing.
-    /// </summary>
-    public async Task HandleAsync(TCommand command, CancellationToken ct)
+    /// <summary>Wolverine-discovered handler method: delegates to <see cref="ExecuteAsync"/>.</summary>
+    public async Task HandleAsync(TCommand command, IMessageContext context, CancellationToken ct)
     {
-        var correlationId = CorrelationContext.CorrelationId.Value;
+        ArgumentNullException.ThrowIfNull(context);
+        WolverineCorrelation.Adopt(context.Envelope?.CorrelationId);
 
-        try
-        {
-            _logger.LogInformation(
-                "Handling command {CommandType} (CorrelationId: {CorrelationId})",
-                typeof(TCommand).Name, correlationId);
-
-            await ExecuteAsync(command, ct).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex,
-                "Failed to handle command {CommandType} (CorrelationId: {CorrelationId})",
-                typeof(TCommand).Name, correlationId);
-            throw;
-        }
+        ConsumerLog.HandlingCommand(_logger, _commandType);
+        await ExecuteAsync(command, ct).ConfigureAwait(false);
     }
 
     /// <summary>Implement domain-specific handling for <paramref name="command"/>.</summary>

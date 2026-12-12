@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+
 namespace Koto.Domain;
 
 /// <summary>
@@ -13,8 +15,23 @@ namespace Koto.Domain;
 /// <param name="Message">Human-readable description of this occurrence.</param>
 public abstract record Error(string Code, string Message)
 {
+    // Codes already checked: a catalog record always has the same code, so the format is checked once
+    // instead of on every failure. Bounded, so a code built at run time cannot grow it without limit.
+    private static readonly ConcurrentDictionary<string, bool> CheckedCodes = new(StringComparer.Ordinal);
+    private const int MaxCheckedCodes = 4096;
+
     /// <summary>Machine-readable code; validated by <see cref="ErrorCode.Validate"/> on construction.</summary>
-    public string Code { get; } = ErrorCode.Validate(Code);
+    public string Code { get; } = Checked(Code);
+
+    private static string Checked(string code)
+    {
+        if (code is not null && CheckedCodes.ContainsKey(code))
+            return code;
+        ErrorCode.Validate(code!);
+        if (CheckedCodes.Count < MaxCheckedCodes)
+            CheckedCodes.TryAdd(code!, true);
+        return code!;
+    }
 
     /// <summary>
     /// Human-readable message. May be replaced with a <c>with</c> expression (for example to prefix a row

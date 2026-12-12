@@ -29,7 +29,7 @@ public sealed class WolverineOptionsExtensionsTests
     public void PublishIntegrationEvents_routes_events_with_topic_constant()
     {
         var options = new WolverineOptions();
-        options.UseKotoKafka("localhost:9092", "tests");
+        options.UseKotoKafka("localhost:9092", "tests", partitions: 1);
 
         var act = () => options.PublishIntegrationEvents(typeof(GoodEvent).Assembly);
 
@@ -43,7 +43,7 @@ public sealed class WolverineOptionsExtensionsTests
     {
         var options = new WolverineOptions();
 
-        options.UseKotoKafka("localhost:9092", "tests");
+        options.UseKotoKafka("localhost:9092", "tests", partitions: 1);
 
         // Без политики Wolverine после первого исключения уводит сообщение в dead letter —
         // гонки топиков («предпосылка ещё не обработана») теряли бы события навсегда.
@@ -55,10 +55,20 @@ public sealed class WolverineOptionsExtensionsTests
     {
         var options = new WolverineOptions();
 
-        var act = () => options.UseKotoKafka("  ", "tests");
+        var act = () => options.UseKotoKafka("  ", "tests", partitions: 1);
 
         act.Should().Throw<ArgumentException>();
     }
 
     public sealed record BadEvent(Guid Id) : Koto.Application.IntegrationEvent;
+
+    [Fact]
+    public void UseKotoKafka_requires_at_least_one_partition()
+    {
+        var options = new WolverineOptions();
+
+        var act = () => options.UseKotoKafka("localhost:9092", "tests", partitions: 0);
+
+        act.Should().Throw<ArgumentOutOfRangeException>();
+    }
 }

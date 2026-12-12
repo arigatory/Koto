@@ -3,66 +3,64 @@ using Microsoft.Extensions.Logging;
 namespace Koto.Scheduling;
 
 /// <summary>
-/// Abstract base for batch jobs that process a large dataset in pages.
-/// Fetches items cursor-by-cursor via <see cref="FetchBatchAsync"/> and processes each
-/// via <see cref="ProcessItemAsync"/>. Item-level failures are logged and skipped by default.
+/// Base for scheduled jobs that work through a large dataset page by page: register it with
+/// <see cref="KotoSchedulingBuilder.AddJob{TJob}"/> like any <see cref="ScheduledJobBase"/>.
+/// Pages are read by keyset: <see cref="FetchBatchAsync"/> gets the last item of the previous page and
+/// returns the items after it, so processing that removes items from the selection ("send the unsent")
+/// skips nothing. A failure of one item is logged and the job goes on; cancellation stops the job.
 /// </summary>
 /// <typeparam name="TItem">The type of item being processed.</typeparam>
-public abstract class BatchJobBase<TItem> : IScheduledJob
+public abstract class BatchJobBase<TItem> : ScheduledJobBase
+    where TItem : class
 {
-    private readonly ILogger _logger;
-
     /// <summary>Number of items fetched per page. Override to change the batch size.</summary>
     protected virtual int BatchSize => 100;
 
-    /// <inheritdoc/>
-    public abstract string JobId { get; }
-
     /// <summary>Initializes the base with the required logger.</summary>
-    protected BatchJobBase(ILogger<BatchJobBase<TItem>> logger) => _logger = logger;
+    protected BatchJobBase(ILogger<ScheduledJobBase> logger) : base(logger) { }
 
     /// <inheritdoc/>
-    public async Task ExecuteAsync(CancellationToken ct)
+    public sealed override async Task ExecuteAsync(CancellationToken ct)
     {
-        int offset = 0;
-        int totalProcessed = 0;
-        int totalFailed = 0;
+        TItem? last = null;
+        var processed = 0;
+        var failed = 0;
 
         while (true)
         {
-            var batch = await FetchBatchAsync(offset, BatchSize, ct).ConfigureAwait(false);
+            var batch = await FetchBatchAsync(last, BatchSize, ct).ConfigureAwait(false);
             if (batch.Count == 0) break;
 
-            _logger.LogDebug("Job {JobId} processing batch offset={Offset} count={Count}",
-                JobId, offset, batch.Count);
+            Logger.LogDebug("Job {JobId} processing a batch of {Count}", JobId, batch.Count);
 
             foreach (var item in batch)
             {
+                ct.ThrowIfCancellationRequested();
                 try
                 {
                     await ProcessItemAsync(item, ct).ConfigureAwait(false);
-                    totalProcessed++;
+                    processed++;
                 }
-                catch (Exception ex)
+                catch (Exception ex) when (!(ex is OperationCanceledException && ct.IsCancellationRequested))
                 {
-                    totalFailed++;
-                    _logger.LogError(ex, "Job {JobId} failed to process item at offset {Offset}", JobId, offset);
+                    failed++;
+                    Logger.LogError(ex, "Job {JobId} failed to process {Item}", JobId, item);
                 }
             }
 
             if (batch.Count < BatchSize) break;
-            offset += batch.Count;
+            last = batch[^1];
         }
 
-        _logger.LogInformation("Job {JobId} finished: processed={Processed} failed={Failed}",
-            JobId, totalProcessed, totalFailed);
+        Logger.LogInformation("Job {JobId} finished: processed={Processed} failed={Failed}", JobId, processed, failed);
     }
 
     /// <summary>
-    /// Fetches the next page of items. Return an empty list to signal that processing is complete.
+    /// Fetches up to <paramref name="batchSize"/> items that come after <paramref name="after"/> in a stable
+    /// order (<c>null</c> for the first page), e.g. <c>WHERE id &gt; @after.Id ORDER BY id LIMIT @batchSize</c>.
+    /// Return an empty list when there is nothing left.
     /// </summary>
-    protected abstract Task<IReadOnlyList<TItem>> FetchBatchAsync(
-        int offset, int batchSize, CancellationToken ct);
+    protected abstract Task<IReadOnlyList<TItem>> FetchBatchAsync(TItem? after, int batchSize, CancellationToken ct);
 
     /// <summary>Processes a single item. Throw to mark it as failed (the batch continues).</summary>
     protected abstract Task ProcessItemAsync(TItem item, CancellationToken ct);

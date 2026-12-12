@@ -44,12 +44,27 @@ public sealed class KotoApplicationOptions
     /// <summary>Adds <see cref="LoggingBehavior{TRequest,TResponse}"/> (request name, elapsed time, outcome).</summary>
     public KotoApplicationOptions AddLoggingBehavior() => AddBehavior(typeof(LoggingBehavior<,>));
 
+    internal TransactionBehaviorOptions? TransactionOptions { get; private set; }
+
     /// <summary>
     /// Adds <see cref="TransactionBehavior{TRequest,TResponse}"/> (wraps commands in an
-    /// <see cref="IUnitOfWork"/> transaction; rolls back on failure results).
+    /// <see cref="IUnitOfWork"/> transaction; rolls back on failure results; repeats a command that lost a write
+    /// conflict in the same scope and answers <c>general.aggregate.conflict</c> when the attempts run out).
     /// Requires an <see cref="IUnitOfWork"/> registration: the host refuses to start without one.
     /// </summary>
-    public KotoApplicationOptions AddTransactionBehavior() => AddBehavior(typeof(TransactionBehavior<,>));
+    /// <param name="maxAttempts">How many times a command runs when it keeps losing write conflicts, the first run included
+    /// (default 5); <c>1</c> turns repeating off.</param>
+    /// <param name="slowTransaction">A transaction held longer is logged at <c>Warning</c>; default
+    /// <see cref="TransactionBehaviorOptions.SlowTransactionThreshold"/> (500 ms), <see cref="Timeout.InfiniteTimeSpan"/> turns it off.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxAttempts"/> is less than 1.</exception>
+    public KotoApplicationOptions AddTransactionBehavior(int maxAttempts = 5, TimeSpan? slowTransaction = null)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxAttempts, 1);
+        TransactionOptions = slowTransaction is { } threshold
+            ? new TransactionBehaviorOptions { MaxAttempts = maxAttempts, SlowTransactionThreshold = threshold }
+            : new TransactionBehaviorOptions { MaxAttempts = maxAttempts };
+        return AddBehavior(typeof(TransactionBehavior<,>));
+    }
 }
 
 /// <summary>DI registration helpers for <c>Koto.Application</c>.</summary>
@@ -70,7 +85,8 @@ public static class ServiceCollectionExtensions
         => services.AddKotoApplication(_ => { }, assemblies);
 
     /// <summary>
-    /// Registers <see cref="CqrsDispatcher"/>, scans <paramref name="assemblies"/> for handlers,
+    /// Registers <see cref="CqrsDispatcher"/>, scans <paramref name="assemblies"/> for command, query and domain event
+    /// handlers (<see cref="IDomainEventHandler{TEvent}"/>),
     /// registers the pipeline behaviors configured via <paramref name="configure"/> and, unless
     /// <see cref="KotoApplicationOptions.ValidateHandlers"/> is disabled, fails fast when a command or
     /// query in those assemblies has no handler, more than one, or a result wrapper as its result type.
@@ -80,7 +96,7 @@ public static class ServiceCollectionExtensions
     /// <param name="services">The service collection.</param>
     /// <param name="configure">Configures pipeline behaviors, e.g. <c>o =&gt; o.AddLoggingBehavior().AddTransactionBehavior()</c>.</param>
     /// <param name="assemblies">Assemblies to scan for handler implementations.</param>
-    /// <exception cref="InvalidOperationException">A scanned command or query has no handler, several, or a result wrapper as its result type.</exception>
+    /// <exception cref="InvalidOperationException">A scanned command or query has no handler, several, or a result wrapper as its result type, or a query handler takes IUnitOfWork.</exception>
     public static IServiceCollection AddKotoApplication(
         this IServiceCollection services,
         Action<KotoApplicationOptions> configure,
@@ -90,22 +106,36 @@ public static class ServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(assemblies);
 
         services.TryAddScoped<ICqrsDispatcher, CqrsDispatcher>();
+        services.TryAddScoped<DomainEventDispatcher>();
+        // Handlers take the time from a TimeProvider; a registered one (a fake clock in tests) wins.
+        services.TryAddSingleton(TimeProvider.System);
         RegisterAssemblies(services, assemblies);
 
         var options = new KotoApplicationOptions();
         configure(options);
-        // TryAddEnumerable: a behavior type is registered once however many times it is added
-        // (repeated AddKotoApplication calls, AddKotoValidation before or after this call).
+        // TryAddEnumerable: a behavior type is registered once however many times it is added.
         foreach (var behaviorType in options.BehaviorTypes)
             services.TryAddEnumerable(ServiceDescriptor.Transient(typeof(IPipelineBehavior<,>), behaviorType));
 
-        // A missing IUnitOfWork should stop the host at start, not the first command at run time.
-        if (options.BehaviorTypes.Contains(typeof(TransactionBehavior<,>)))
-            services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, TransactionBehaviorStartupCheck>());
+        if (options.TransactionOptions is { } transactionOptions)
+            services.Replace(ServiceDescriptor.Singleton(transactionOptions));
 
+        // Wiring mistakes stop the application before the first command: at host start, at
+        // ValidateKoto() or at the first dispatch, whichever comes first.
+        var settings = Singleton(services, () => new KotoApplicationSettings());
+        settings.Add(options, assemblies);
+        settings.Services ??= services;
+        services.TryAddSingleton<KotoStartupValidator>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, KotoStartupHostedService>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IKotoStartupCheck, TransactionWiringCheck>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IKotoStartupCheck, HandlerDependenciesCheck>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IKotoStartupCheck, DomainEventHandlersCheck>());
+
+        // Ordered by name: the handlers of one domain event run in this order (ADR-040).
         var scannedTypes = assemblies
             .SelectMany(AssemblyScanning.GetLoadableTypes)
-            .Where(t => !t.IsAbstract && !t.IsInterface)
+            .Where(t => !t.IsAbstract && !t.IsInterface && !t.IsGenericTypeDefinition)
+            .OrderBy(t => t.FullName, StringComparer.Ordinal)
             .ToArray();
 
         foreach (var type in scannedTypes)
@@ -122,7 +152,7 @@ public static class ServiceCollectionExtensions
                 throw new InvalidOperationException(
                     "Koto: commands and queries in the scanned assemblies are not wired correctly:\n - " +
                     string.Join("\n - ", problems) +
-                    "\nEvery command and query needs exactly one handler and a bare result type. " +
+                    "\nEvery command and query needs exactly one handler and a bare result type; a query handler does not write. " +
                     "Set KotoApplicationOptions.ValidateHandlers = false only if handlers are registered by hand.");
             }
         }
@@ -130,23 +160,24 @@ public static class ServiceCollectionExtensions
         return services;
     }
 
-    private static void RegisterAssemblies(IServiceCollection services, Assembly[] assemblies)
-    {
-        var registry = services
-            .FirstOrDefault(d => d.ServiceType == typeof(KotoApplicationAssemblies))
-            ?.ImplementationInstance as KotoApplicationAssemblies;
-        if (registry is null)
-        {
-            registry = new KotoApplicationAssemblies();
-            services.AddSingleton(registry);
-        }
+    private static void RegisterAssemblies(IServiceCollection services, Assembly[] assemblies) =>
+        Singleton(services, () => new KotoApplicationAssemblies()).Add(assemblies);
 
-        registry.Add(assemblies);
+    // A singleton instance shared by every AddKotoApplication call, so their settings accumulate.
+    private static T Singleton<T>(IServiceCollection services, Func<T> create)
+        where T : class
+    {
+        if (services.FirstOrDefault(d => d.ServiceType == typeof(T))?.ImplementationInstance is T existing)
+            return existing;
+        var created = create();
+        services.AddSingleton(created);
+        return created;
     }
 
-    private static bool IsHandlerInterface(Type t) =>
+    internal static bool IsHandlerInterface(Type t) =>
         t.IsGenericType && t.GetGenericTypeDefinition() is { } def &&
         (def == typeof(ICommandHandler<>) ||
          def == typeof(ICommandHandler<,>) ||
-         def == typeof(IQueryHandler<,>));
+         def == typeof(IQueryHandler<,>) ||
+         def == typeof(IDomainEventHandler<>));
 }

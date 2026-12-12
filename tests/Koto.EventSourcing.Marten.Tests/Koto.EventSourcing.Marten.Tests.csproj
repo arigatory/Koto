@@ -7,6 +7,8 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
 
+  <Import Project="..\Shared\DockerTests.props" />
+
   <ItemGroup>
     <PackageReference Include="AwesomeAssertions" Version="9.4.0" />
     <PackageReference Include="OpenTelemetry.Api" Version="1.15.3" />
@@ -24,9 +26,19 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- One Postgres container for the assembly, a database per test. -->
+    <Compile Include="..\Shared\TestPostgres.cs" Link="Shared\TestPostgres.cs" />
+    <Compile Include="..\Shared\TestWolverine.cs" Link="Shared\TestWolverine.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\Koto.EventSourcing.Marten\Koto.EventSourcing.Marten.csproj" />
     <!-- A service with an event-sourced aggregate usually runs the Wolverine outbox too: both must load in one process. -->
     <ProjectReference Include="..\..\src\Koto.Messaging.Wolverine.Postgres\Koto.Messaging.Wolverine.Postgres.csproj" />
+    <!-- An integration event the service forgot to route (owner decision 4 of round 4). -->
+    <ProjectReference Include="..\Fixtures\ForgottenContracts\ForgottenContracts.csproj" />
+    <!-- A vault service with Wolverine handlers on the one road and past it (the sensor at the point of the write). -->
+    <ProjectReference Include="..\Fixtures\Vaults\Vaults.csproj" />
   </ItemGroup>
 
 </Project>
