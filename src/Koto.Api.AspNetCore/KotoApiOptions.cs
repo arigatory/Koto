@@ -20,7 +20,9 @@ public enum EnrichmentGuardMode
 /// <summary>
 /// HTTP-layer options: the coarse error → status classifier and the enrichment guard mode.
 /// The status is a class for infrastructure (retries, auth flows, alerting), not a second error code:
-/// exact code → custom rules → the classes of <see cref="ErrorHttpStatus"/> (<c>*.not-found</c> 404, <c>*.already-*</c> /
+/// exact code → custom rules → <see cref="ErrorHttpStatus"/>: the library's own answers by their whole code
+/// (<c>general.method.not-allowed</c> 405, <c>general.media-type.unsupported</c> 415, <c>general.server.internal-error</c>
+/// 500, <c>general.server.unavailable</c> 503), then the classes (<c>*.not-found</c> 404, <c>*.already-*</c> /
 /// <c>*.conflict</c> 409, <c>*.unauthorized</c> 401, <c>*.forbidden</c> 403, <c>*.rate-limited</c> 429,
 /// <c>*.upstream-*</c> 503/504/502, <c>general.*</c> / <c>validation.*</c> 400; a field does not change the status)
 /// → <see cref="FallbackStatusCode"/> (422). For several errors the first one decides.
