@@ -1,0 +1,21 @@
+skills/koto/references/sagas-and-outcomes.md
+  s_854fdb1326b3e2::t_0e7130b536ce34 176-177
+src/Koto.Messaging.Wolverine/README.md
+  s_854fdb1326b3e2::t_d7bd8aa7040d7b 289-291
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "659692d0315135c0bcfc6b89bb0ca909cb27af37",
+  "prompts": {},
+  "sessions": {
+    "s_854fdb1326b3e2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "072f86cc-a135-4df3-98d3-c22dc3786ec3",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
