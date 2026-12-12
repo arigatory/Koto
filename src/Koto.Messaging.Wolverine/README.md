@@ -144,10 +144,13 @@ the intent's id as the idempotency key; the command records the outcome:
 protected override async ValueTask<ICommandBase> ToCommandAsync(HoldRequested requested, CancellationToken ct)
 {
     var hold = await wallet.HoldAsync(requested.ParticipationId, requested.Amount, ct);   // Idempotency-Key: the intent's id
-    return hold.IsSuccess
-        ? new ConfirmHold(requested.ParticipationId)
-        : new RefuseHold(requested.ParticipationId, hold.FirstError);
+    if (hold.IsSuccess) return new ConfirmHold(requested.ParticipationId);
+    if (IsRefusal(hold.Errors)) return new RefuseHold(requested.ParticipationId, hold.FirstError.Code);
+    throw new WalletUnknownException(requested.ParticipationId);   // a timeout, a 5xx: neither confirm nor refuse
 }
+
+// The wallet's own codes for "no". Anything else is unknown.
+private static bool IsRefusal(IReadOnlyList<Error> errors) => errors.Any(e => e.Code is "wallet.account.insufficient-funds");
 ```
 
 The claim is renewed while the call runs. A retry after a crash calls again, so the call must be idempotent. Nothing
@@ -155,13 +158,16 @@ in `ToCommandAsync` commits: a command sent from it instead of returned makes it
 a consumer commits once, with the mark "consumed". A client of `AddServiceHttpClient` can be a constructor parameter
 of the consumer: `UseKotoInProcessMessaging` lets Wolverine resolve it from the container, whichever is registered first.
 
-An intent waits at most its deadline. Close it twice: the consumer refuses when the deadline has passed, and a scheduled
-job (`BatchJobBase` of Koto.Scheduling) sends the same refusal for every intent older than the deadline — it closes the
-intents whose message died in the dead letter queue. A hold that comes after the refusal is recorded and released, like
-after a cancellation. Alert on the dead letter queue: a scheduled job reads `IMessageStore.DeadLetters` and logs an
-error per new message type. Every join of one meetup changes the meetup: 20 joins at once accept 36 of 100 with 5
-attempts and refuse the rest with `general.aggregate.conflict`; `LockAsync([meetupId])` as the first line of the join
-and of its confirmation makes it 100 of 100 — the joins wait for each other instead of repeating (measured, saga-probe).
+This consumer is only the fast path: its retries end in the dead letter queue after about two minutes, and an outage
+may be longer. What guarantees the outcome is a scheduled job (`BatchJobBase` of Koto.Scheduling) over the intents that
+still wait in the database: it makes the same call with the same key and sends the same commands, and it applies the
+deadline — the consumer does not. What the deadline does depends on what the other system gives the client: a hold is
+refused at once and released later; an effect the client already has is first cancelled there, and only the confirmed
+cancel returns your side; an effect that cannot be cancelled is asked about until it is known. The recipe for the three:
+[sagas and outcomes](https://github.com/arigatory/Koto/blob/main/skills/koto/references/sagas-and-outcomes.md). Every
+join of one meetup changes the meetup: 20 joins at once accept 36 of 100 with 5 attempts and refuse the rest with
+`general.aggregate.conflict`; `LockAsync([meetupId])` as the first line of the join and of its confirmation makes it 100
+of 100 — the joins wait for each other instead of repeating (measured, saga-probe).
 
 **Names.** Wolverine finds a public class derived from `IntegrationEventConsumerBase<T>` or
 `IntegrationCommandConsumerBase<T>` in the scanned assemblies whatever its name — `CreditOnTransfer` as well as

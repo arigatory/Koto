@@ -63,33 +63,202 @@ The steps around a command (`CheckAsync`, `AfterAsync`) are in [dotnet-service.m
 
 ## A call to another system whose result is stored: a saga
 
-A wallet hold, a booking at a partner: the call must not sit in the command, and its outcome must survive a crash (the
-saga probe of 2026-12: one hold per key under every `kill -9`):
+A wallet hold, points credited at a partner: the call must not sit in the command, and its outcome must survive a crash
+and an outage of any length. The rule that keeps money from doubling: **what the other side may already have given the
+client comes back here only after it confirmed the cancel.** At every moment *ours + theirs* is at most what there was.
 
-1. The command records the **intent** — the aggregate waits (`AwaitingHold`) — and its domain event handler publishes
-   `HoldRequested`; both commit together. The client gets `200 {"status":"awaiting-hold","participationId":…}` at once
-   and reads the outcome by that id.
-2. A consumer calls the system in `ToCommandAsync`, the intent's id as the idempotency key, and returns one command:
-   confirm or refuse. A client of `AddServiceHttpClient` is an ordinary constructor parameter. While the system is down,
-   throw: Koto's policy retries (about 2 min), then dead-letters.
-3. A confirmation is idempotent; a refusal releases whatever the key may hold; a cancellation meanwhile releases the
-   hold when the confirmation comes.
+### Choose the kind first
+
+| | 1. Hold | 2. Effect with a cancel by key | 3. Effect without a cancel |
+|---|---|---|---|
+| Choose when | the other side only sets aside; the client has nothing until you confirm | the client has it at once; the system cancels by key **and then refuses a later effect under that key** | the client has it at once; no such cancel |
+| Waiting states | AwaitingHold; `Refused` with a release pending | AwaitingPartner, Cancelling | AwaitingPartner |
+| The deadline | refuses at once; the release is pending | moves to Cancelling; returns nothing | alerts a person; changes nothing |
+| The job repeats | the hold; the release | the effect; the cancel | the effect (or its status query), for as long as it takes |
+
+A cancel that does not forbid a later effect is kind 3: the request still on its way would land after it. All kinds need
+a system that applies one key once and answers a repeat the same way, for as long as you repeat (some forget keys after
+a day: past that, ask by your reference or alert). Without a key, do not call it automatically.
+
+### The skeleton
+
+1. A command records the **intent** (the aggregate waits) with your own change (points debited); its domain event handler
+   publishes `…Requested`. One transaction. The request is answered at once; the client reads the outcome by the intent's
+   id (its `Guid`, from the client): `awaiting-partner`, `cancelling`, `credited`, `refused` with a reason.
+2. **The message is the fast path**: a consumer calls the system in `ToCommandAsync`, the intent's id as the idempotency
+   key (`WithIdempotencyKey` in the client, on every call), and returns one command. Unknown answer: throw — Koto's
+   retries, then dead letters. Nothing relies on them; keep the default policy.
+3. **The guarantee is a job over the states in the database** (`BatchJobBase<TItem>`): it takes every aggregate that
+   waits and makes the same step. A dead-lettered message costs nothing.
+4. **The job applies the deadline**, from the time the intent was recorded. The consumer does not look at it.
+5. **Every command of an outcome is idempotent by the state**: a repeat, or a late answer, changes nothing.
+
+### Kind 2 in code
 
 ```csharp
-protected override async ValueTask<ICommandBase> ToCommandAsync(HoldRequested requested, CancellationToken ct)
+public enum WithdrawalStatus { AwaitingPartner, Cancelling, Credited, Refused }
+
+public sealed class Withdrawal : AggregateRoot<WithdrawalId>
 {
-    var hold = await wallet.HoldAsync(requested.ParticipationId, requested.Coins, ct);   // Idempotency-Key: the intent's id
-    if (hold.IsSuccess) return new ConfirmHold(requested.MeetupId, requested.ParticipationId, hold.Value);
-    if (IsRefusal(hold.Errors) || clock.GetUtcNow() - requested.OccurredAt > Deadline)
-        return new RefuseHold(requested.MeetupId, requested.ParticipationId, hold.FirstError.Code);
-    throw new WalletUnavailableException(requested.ParticipationId);                     // retried
+    public static readonly TimeSpan PartnerDeadline = TimeSpan.FromMinutes(2);
+    // AccountId, Points, RequestedAt, Status, RefusalReason; Request(…, now) raises WithdrawalRequestedDomainEvent
+
+    public static bool DeadlineHasPassed(DateTimeOffset requestedAt, DateTimeOffset now) => now - requestedAt > PartnerDeadline;
+
+    public Result ConfirmCredit()      // late while Cancelling: only the answer to the cancel decides
+    {
+        if (Status == WithdrawalStatus.AwaitingPartner) Status = WithdrawalStatus.Credited;
+        return Result.Ok;
+    }
+
+    public Result StartCancelling()    // the deadline: nothing comes back yet
+    {
+        if (Status == WithdrawalStatus.AwaitingPartner) Status = WithdrawalStatus.Cancelling;
+        return Result.Ok;
+    }
+
+    public Result Refuse(string reason)    // the partner's own refusal: it credited nothing
+    {
+        if (Status is WithdrawalStatus.AwaitingPartner or WithdrawalStatus.Cancelling) ComeBack(reason);
+        return Result.Ok;
+    }
+
+    public Result ConfirmCancel()
+    {
+        if (Status == WithdrawalStatus.Cancelling) ComeBack("bonus.withdrawal.deadline-passed");
+        return Result.Ok;
+    }
+
+    public Result RejectCancel()       // too late, the client has spent them: it was a credit after all
+    {
+        if (Status == WithdrawalStatus.Cancelling) Status = WithdrawalStatus.Credited;
+        return Result.Ok;
+    }
+
+    private void ComeBack(string reason)
+    {
+        Status = WithdrawalStatus.Refused;
+        RefusalReason = reason;
+        AddDomainEvent(new WithdrawalRefusedDomainEvent(Id, AccountId, Points));   // its handler returns the points
+    }
 }
 ```
 
-- **A deadline**, closed twice: the consumer refuses once it has passed, and a scheduled job (`BatchJobBase<TItem>`)
-  sends the same refusal for every intent older than it — it closes those whose message died in the dead letter queue.
-  A hold that comes after the refusal is recorded and released, like after a cancellation. Another job reads
-  `IMessageStore.DeadLetters` and logs an `Error` per new message type for an alert.
+One command per method (confirm, start cancelling, refuse, confirm the cancel, reject the cancel); a handler loads and calls it. A command
+whose method returns points locks the account first: `await accounts.LockAsync([new AccountId(command.AccountId)], ct);`.
+
+**A refusal is the other system's own answer with its code**, which it keeps under the key and repeats. A timeout, a
+broken connection, 5xx, 429, an open circuit, an empty or unreadable body, a code you did not list: **unknown** —
+neither confirm nor refuse. So list the codes; never "any failure", never "any 4xx". A partner that answers in its own
+format: override `MapErrorResponse` to turn its refusals into errors of your catalog. A partner that is your own Koto
+service saves its refusal as an outcome (above): a rolled-back refusal may answer the next call differently.
+
+```csharp
+// One step per waiting state, for the message and the job alike. null: unknown.
+public static class PartnerSteps
+{
+    public static async Task<ICommand?> CreditStepAsync(this IPartnerProgramme partner, Guid withdrawalId, Guid accountId, int points, CancellationToken ct)
+    {
+        var credit = await partner.CreditAsync(withdrawalId, accountId, points, ct);   // Idempotency-Key: the withdrawal's id
+        if (credit.IsSuccess) return new ConfirmCreditCommand(withdrawalId);
+        return credit.Errors.Any(e => e.Code is "partner.account.closed" or "partner.account.limit-exceeded")
+            ? new RefuseWithdrawalCommand(withdrawalId, accountId, credit.FirstError.Code)
+            : null;
+    }
+
+    public static async Task<ICommand?> CancelStepAsync(this IPartnerProgramme partner, Guid withdrawalId, Guid accountId, CancellationToken ct)
+    {
+        var cancel = await partner.CancelAsync(withdrawalId, ct);
+        if (cancel.IsSuccess) return new ConfirmCancelCommand(withdrawalId, accountId);
+        return cancel.Errors.Any(e => e.Code is "partner.credit.already-spent") ? new RejectCancelCommand(withdrawalId) : null;
+    }
+}
+
+// The fast path, in a consumer of PartnerCreditRequested that takes IPartnerProgramme:
+protected override async ValueTask<ICommandBase> ToCommandAsync(PartnerCreditRequested requested, CancellationToken ct) =>
+    await partner.CreditStepAsync(requested.WithdrawalId, requested.AccountId, requested.Points, ct)
+        ?? throw new PartnerUnknownException(requested.WithdrawalId);   // your exception
+```
+
+```csharp
+// scheduling.AddJob<SettleWithdrawals>("0/15 * * * * ?") inside AddKotoScheduling
+public sealed class SettleWithdrawals(IServiceScopeFactory scopes, TimeProvider clock, ILogger<ScheduledJobBase> logger)
+    : BatchJobBase<WaitingWithdrawal>(logger)
+{
+    public override string JobId => "bonus.settle-withdrawals";
+
+    // A query: status is AwaitingPartner or Cancelling, id > after, ordered by id (a unique key, or items are skipped).
+    protected override async Task<IReadOnlyList<WaitingWithdrawal>> FetchBatchAsync(WaitingWithdrawal? after, int batchSize, CancellationToken ct)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var found = await scope.ServiceProvider.GetRequiredService<ICqrsDispatcher>()
+            .QueryAsync(new FindWaitingWithdrawalsQuery(after?.WithdrawalId, batchSize), ct);
+        return found.IsSuccess ? found.Value : [];
+    }
+
+    protected override async Task ProcessItemAsync(WaitingWithdrawal waiting, CancellationToken ct)
+    {
+        await using var scope = scopes.CreateAsyncScope();   // one scope per command
+        var partner = scope.ServiceProvider.GetRequiredService<IPartnerProgramme>();
+
+        var command = waiting.Status switch
+        {
+            WithdrawalStatus.Cancelling => await partner.CancelStepAsync(waiting.WithdrawalId, waiting.AccountId, ct),
+            _ when Withdrawal.DeadlineHasPassed(waiting.RequestedAt, clock.GetUtcNow()) => new StartCancellingCommand(waiting.WithdrawalId),
+            _ => await partner.CreditStepAsync(waiting.WithdrawalId, waiting.AccountId, waiting.Points, ct),
+        };
+
+        if (command is not null)   // unknown: the next run asks again
+            _ = await scope.ServiceProvider.GetRequiredService<ICqrsDispatcher>().SendAsync(command, ct);
+    }
+}
+```
+
+The job alone drives the cancel: it needs no message of its own. A cancellation the client asks for is the same
+transition as the deadline, StartCancelling.
+
+### What changes for the other kinds
+
+**Kind 1, a hold.** `Refused` can still owe a release (ReleasePending); the job takes AwaitingHold and every pending
+release. The deadline refuses at once — a hold nobody released is money waiting, never money twice.
+
+```csharp
+public Result ConfirmHold()
+{
+    if (Status == ParticipationStatus.AwaitingHold) Status = ParticipationStatus.Confirmed;
+    else if (Status == ParticipationStatus.Refused) ReleasePending = true;   // came after the refusal: release it
+    return Result.Ok;
+}
+
+public Result Expire()    // the deadline, or the client cancels before the hold is known
+{
+    if (Status != ParticipationStatus.AwaitingHold) return Result.Ok;
+    Status = ParticipationStatus.Refused;
+    ReleasePending = true;
+    AddDomainEvent(new ParticipationRefusedDomainEvent(Id));
+    return Result.Ok;
+}
+```
+
+The partner's own refusal moves to `Refused` with nothing to release; a confirmed release clears ReleasePending. The
+release acts on what the key holds when it arrives, not a replay of an earlier "released". Turning a hold into a payment
+later is a new intent of kind 3 (or 2).
+
+**Kind 3, no cancel.** No Cancelling, no refusal by time: you cannot know, and returning would give the money twice.
+The only ways out are success and the partner's own refusal. The job asks every time, and past the deadline also raises
+an alert (an `Error` line or a counter); the client still reads `awaiting-partner`.
+
+```csharp
+if (Withdrawal.DeadlineHasPassed(waiting.RequestedAt, clock.GetUtcNow()))
+    Logger.LogError("Withdrawal {WithdrawalId} has no answer from the partner", waiting.WithdrawalId);
+
+var command = await partner.CreditStepAsync(waiting.WithdrawalId, waiting.AccountId, waiting.Points, ct);
+```
+
+### Around it
+
+- **Test it** with a fake partner that applies and loses the answer, then stays down past the deadline; `kill -9` your
+  process meanwhile. At no moment may ours + theirs exceed what there was; at the end they are equal.
 - **Ids from the client** (`meetupId` in the body): a retry after a lost answer gets `409 general.aggregate.already-exists`,
   not a second meetup and deposit. An operation that creates nothing (a transfer) is an aggregate itself, its id from the client.
 - **Every join and confirmation changes the meetup**: 20 joins at once accepted 36 of 100 with 5 attempts (the rest 409);
