@@ -52,11 +52,12 @@ public sealed class KotoApplicationOptions
     /// conflict in the same scope and answers <c>general.aggregate.conflict</c> when the attempts run out).
     /// Requires an <see cref="IUnitOfWork"/> registration: the host refuses to start without one.
     /// </summary>
-    /// <param name="maxAttempts">How many times a command runs when it keeps losing write conflicts, the first run included; <c>1</c> turns repeating off.</param>
+    /// <param name="maxAttempts">How many times a command runs when it keeps losing write conflicts, the first run included
+    /// (default 5); <c>1</c> turns repeating off.</param>
     /// <param name="slowTransaction">A transaction held longer is logged at <c>Warning</c>; default
     /// <see cref="TransactionBehaviorOptions.SlowTransactionThreshold"/> (500 ms), <see cref="Timeout.InfiniteTimeSpan"/> turns it off.</param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxAttempts"/> is less than 1.</exception>
-    public KotoApplicationOptions AddTransactionBehavior(int maxAttempts = 3, TimeSpan? slowTransaction = null)
+    public KotoApplicationOptions AddTransactionBehavior(int maxAttempts = 5, TimeSpan? slowTransaction = null)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(maxAttempts, 1);
         TransactionOptions = slowTransaction is { } threshold

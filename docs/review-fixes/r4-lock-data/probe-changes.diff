@@ -1,0 +1,40 @@
+diff --git a/Users/ivan/source/koto/docs/koto-review-2026-12/review4/probes/probe4-transfer/Transfer.Application/Accounts/SendPoints.cs b/Transfer.Application/Accounts/SendPoints.cs
+index 875ab8b..5ae7fae 100644
+--- a/Users/ivan/source/koto/docs/koto-review-2026-12/review4/probes/probe4-transfer/Transfer.Application/Accounts/SendPoints.cs
++++ b/Transfer.Application/Accounts/SendPoints.cs
+@@ -12,6 +12,9 @@ public sealed class SendPointsHandler(IAccountRepository accounts, TimeProvider
+     public async Task<AppResult> HandleAsync(SendPointsCommand command, CancellationToken ct = default)
+     {
+         attempts.Count(command.TransferId);
++        // Probe switch: PROBE_LOCK=1 — LockAsync of Koto (2 s lock timeout); 2 — the same lock without a timeout.
++        if (Environment.GetEnvironmentVariable("PROBE_LOCK") is "1" or "2")
++            await accounts.LockAsync([new AccountId(command.From), new AccountId(command.To)], ct);
+ 
+         var sender = await accounts.GetByIdAsync(new AccountId(command.From), ct);
+         if (sender is null) return new AccountNotFound(command.From);
+diff --git a/Users/ivan/source/koto/docs/koto-review-2026-12/review4/probes/probe4-transfer/Transfer.Infrastructure/PointsDbContext.cs b/Transfer.Infrastructure/PointsDbContext.cs
+index 73f7b3e..8160f9c 100644
+--- a/Users/ivan/source/koto/docs/koto-review-2026-12/review4/probes/probe4-transfer/Transfer.Infrastructure/PointsDbContext.cs
++++ b/Transfer.Infrastructure/PointsDbContext.cs
+@@ -23,6 +23,20 @@ public class PointsDbContext(DbContextOptions<PointsDbContext> options) : KotoDb
+     }
+ }
+ 
+-public sealed class AccountRepository(RepositoryContext context) : Repository<Account, AccountId>(context), IAccountRepository;
++public sealed class AccountRepository(RepositoryContext context) : Repository<Account, AccountId>(context), IAccountRepository
++{
++    // Probe: PROBE_LOCK=2 locks the same rows the same way, but without SET LOCAL lock_timeout — variant (ii) alone.
++    Task Koto.Application.IRepository<Account, AccountId>.LockAsync(IEnumerable<AccountId> ids, CancellationToken ct)
++    {
++        if (Environment.GetEnvironmentVariable("PROBE_LOCK") != "2")
++            return LockAsync(ids, ct);
++        var values = ids.Distinct().Select(id => (object)id.Value).ToArray();
++        var parameters = string.Join(", ", values.Select((_, i) => "{" + i + "}"));
++#pragma warning disable EF1002
++        return context.Context.Database.ExecuteSqlRawAsync(
++            $"SELECT 1 FROM \"Accounts\" WHERE \"Id\" IN ({parameters}) ORDER BY \"Id\" FOR UPDATE", values, ct);
++#pragma warning restore EF1002
++    }
++}
+ 
+ public sealed class NoticeRepository(RepositoryContext context) : Repository<TransferNotice, TransferId>(context), INoticeRepository;

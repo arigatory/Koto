@@ -145,7 +145,8 @@ public sealed class TransactionConflictTests
     [Theory]
     [InlineData("40001")] // serialization_failure
     [InlineData("40P01")] // deadlock_detected
-    public async Task A_serialization_failure_or_a_deadlock_is_a_conflict_too(string sqlState)
+    [InlineData("55P03")] // lock_not_available: lock_timeout or NOWAIT
+    public async Task A_serialization_failure_a_deadlock_or_a_lock_timeout_is_a_conflict_too(string sqlState)
     {
         var (provider, _, script) = Build();
         script.Failures.Enqueue(new FakeDbException(sqlState));
@@ -300,6 +301,76 @@ public sealed class TransactionConflictTests
             .Which.Level.Should().Be(LogLevel.Debug);
         // One request, logged once by LoggingBehavior: the repeat stays inside the transaction behavior.
         sink.Entries.Count(e => e.Message.StartsWith("Handling Withdraw", StringComparison.Ordinal)).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task By_default_a_command_runs_five_times_before_it_gives_up()
+    {
+        var (provider, journal, script) = Build();
+        for (var i = 0; i < 5; i++)
+            script.Failures.Enqueue(new DBConcurrencyException("row changed"));
+
+        var result = await SendInNewScope(provider, new Withdraw(7));
+
+        result.FirstError.Should().BeOfType<EnrichedError>().Which.Inner.Should().BeOfType<AggregateConflict>()
+            .Which.Attempts.Should().Be(5);
+        journal.Calls.Count(c => c.StartsWith("handle", StringComparison.Ordinal)).Should().Be(5);
+    }
+
+    [Fact]
+    public async Task A_command_that_gave_up_says_so_and_points_to_LockAsync()
+    {
+        var sink = new LogSink();
+        var (provider, _, script) = Build(maxAttempts: 2, configure: s =>
+        {
+            s.AddSingleton(sink);
+            s.AddSingleton(typeof(ILogger<>), typeof(SinkLogger<>));
+        });
+        script.Failures.Enqueue(new DBConcurrencyException("row changed"));
+        script.Failures.Enqueue(new FakeDbException("40P01"));
+
+        _ = await SendInNewScope(provider, new Withdraw(7));
+
+        var gaveUp = sink.Entries.Should().ContainSingle(e => e.Message.Contains("gave up", StringComparison.Ordinal)).Subject;
+        gaveUp.Level.Should().Be(LogLevel.Warning);
+        gaveUp.Exception.Should().BeNull();
+        gaveUp.Message.Should().Contain("Withdraw lost the race 2 times (deadlock) and gave up")
+            .And.Contain("LockAsync");
+    }
+
+    [Fact]
+    public async Task A_command_that_gave_up_after_a_lock_timeout_points_to_whoever_holds_the_rows_not_to_LockAsync()
+    {
+        var sink = new LogSink();
+        var (provider, _, script) = Build(maxAttempts: 1, configure: s =>
+        {
+            s.AddSingleton(sink);
+            s.AddSingleton(typeof(ILogger<>), typeof(SinkLogger<>));
+        });
+        script.Failures.Enqueue(new FakeDbException("55P03"));
+
+        var result = await SendInNewScope(provider, new Withdraw(7));
+
+        result.FirstError.Code.Should().Be("general.aggregate.conflict");
+        var gaveUp = sink.Entries.Should().ContainSingle(e => e.Message.Contains("gave up", StringComparison.Ordinal)).Subject;
+        gaveUp.Message.Should().Contain("(lock timeout)").And.Contain("held them too long").And.NotContain("LockAsync(");
+    }
+
+    [Fact]
+    public async Task A_duplicate_that_gave_up_does_not_suggest_a_lock()
+    {
+        var sink = new LogSink();
+        var (provider, _, script) = Build(maxAttempts: 1, configure: s =>
+        {
+            s.AddSingleton(sink);
+            s.AddSingleton(typeof(ILogger<>), typeof(SinkLogger<>));
+        });
+        script.Failures.Enqueue(new FakeDbException("23505"));
+
+        _ = await SendInNewScope(provider, new Withdraw(7));
+
+        sink.Entries.Should().ContainSingle(e => e.Message.Contains("gave up", StringComparison.Ordinal))
+            .Which.Message.Should().NotContain("LockAsync");
     }
 
     [Fact]

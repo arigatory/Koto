@@ -16,6 +16,10 @@ namespace Koto.EventSourcing.Marten;
 public sealed class MartenAggregateTracker
 {
     private readonly List<Staged> _staged = [];
+    // The transaction of the unit of work: whether one is open, whether LockAsync already ran in it, what it read.
+    private readonly HashSet<(Type Type, Guid Stream)> _read = [];
+    private bool _inTransaction;
+    private bool _locked;
     private bool _guarding;
     private bool _queued;
     private bool _written;
@@ -42,6 +46,51 @@ public sealed class MartenAggregateTracker
 
     internal IEventSourcedAggregate? Find(Type type, Guid stream) =>
         _staged.Find(s => s.Type == type && s.Stream == stream)?.Aggregate;
+
+    internal void Began()
+    {
+        _inTransaction = true;
+        _locked = false;
+        _read.Clear();
+    }
+
+    internal void Read(Type type, Guid stream) => _read.Add((type, stream));
+
+    // The three mistakes LockAsync refuses (B4); true when there is something to lock.
+    internal bool Lock(Type type, IReadOnlyCollection<Guid> streams)
+    {
+        if (!_inTransaction)
+        {
+            throw new InvalidOperationException(
+                $"LockAsync of {type.Name} runs outside the transaction of a command: a lock lasts until the transaction " +
+                "ends, and without one it would end with the statement. Call it in the handler of a command " +
+                "(AddTransactionBehavior opens its transaction).");
+        }
+
+        if (_locked)
+        {
+            throw new InvalidOperationException(
+                $"LockAsync of {type.Name} is called a second time in this transaction. The order between two calls is " +
+                "not the order of the ids, so two commands could still wait for each other in a circle: put every id into " +
+                "one call at the start of the handler.");
+        }
+
+        foreach (var stream in streams)
+        {
+            if (_read.Contains((type, stream)) || Find(type, stream) is not null)
+            {
+                throw new InvalidOperationException(
+                    $"{type.Name} {stream} was already read in this unit of work, before LockAsync: its version was read " +
+                    "before the lock, so the lock would not protect it. Lock first, then read: await " +
+                    "repository.LockAsync([first, second], ct) at the start of the handler, then GetByIdAsync.");
+            }
+        }
+
+        if (streams.Count == 0)
+            return false;
+        _locked = true;
+        return true;
+    }
 
     // The events raised since the last call, for the domain event handlers.
     internal IReadOnlyList<IDomainEvent> TakeRaised()
@@ -85,6 +134,9 @@ public sealed class MartenAggregateTracker
     /// <summary>Drops the staging without clearing events (rollback: the events were not saved).</summary>
     internal void Reset()
     {
+        _inTransaction = false;
+        _locked = false;
+        _read.Clear();
         _staged.Clear();
         _queued = false;
         _written = false;
@@ -192,6 +244,7 @@ public sealed class MartenUnitOfWork : IUnitOfWork, IIntegrationEventOutbox
         // The session's reads and the SQL the handler runs on session.Connection go through this transaction.
         await _session.BeginTransactionAsync(ct).ConfigureAwait(false);
         _active = true;
+        _tracker.Began();
     }
 
     /// <inheritdoc/>

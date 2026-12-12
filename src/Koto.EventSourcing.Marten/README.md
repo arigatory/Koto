@@ -138,6 +138,12 @@ id), the commit throws `System.Data.DBConcurrencyException` and nothing is saved
 attempt back and runs the command again in the same scope, and after the last attempt answers
 `general.aggregate.conflict` (409).
 
+A command over two streams other commands append to at the same time (a payment from one till to another) locks them
+first: `await tills.LockAsync([command.From, command.To], ct)` at the start of the handler, before reading them. The
+repository runs `SET LOCAL lock_timeout = '2s'; SELECT id FROM mt_streams WHERE id = ANY(@ids) ORDER BY id FOR UPDATE` in
+the transaction of the command, so the commands wait in turn instead of conflicting. See "Locking two aggregates" in
+Koto.Application.
+
 The unit of work is a database transaction on the session, held while the handler runs: SQL the handler runs on
 `session.Connection` commits and rolls back with the command. A commit that fails — a domain event handler refuses or
 throws, a conflict, an integration event without a route — rolls the transaction back and forgets the attempt, as
@@ -200,6 +206,7 @@ aggregates are cleared only after the commit succeeds; `RollbackAsync` discards 
   `.ApplyAllDatabaseChangesOnStartup()` to `AddKotoMarten(…)` (it returns Marten's configuration now). In `Development`
   it is `AutoCreate.CreateOrUpdate` (was `All`, which may drop and recreate objects).
 - `EventSourcedAggregateRoot` has a `Version`: an aggregate that declared its own renames it.
+- `IEventSourcedRepository.LockAsync(ids)` locks streams in the order of their ids.
 - `IEventSourcedRepository.SaveAsync` is gone: `Append` and let the unit of work commit. The commit runs the domain
   event handlers of the aggregates' events (ADR-040); a Wolverine handler does not take `IDocumentSession` (ADR-042).
 

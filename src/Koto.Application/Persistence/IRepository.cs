@@ -28,4 +28,37 @@ public interface IRepository<TAgg, TId>
     /// Unit of Work commits.
     /// </summary>
     void Delete(TAgg aggregate);
+
+    /// <summary>
+    /// Locks the aggregates with these <paramref name="ids"/> until the command commits or rolls back, taking them in
+    /// the order of their ids. A command that changes aggregates other commands change at the same time — a transfer
+    /// from one account to another — locks them first: the commands then wait for each other in turn instead of
+    /// conflicting and repeating, and opposite transfers never deadlock. Call it once, at the start of the handler,
+    /// before reading any of them:
+    /// <code>
+    /// await accounts.LockAsync([command.From, command.To], ct);
+    /// var sender = await accounts.GetByIdAsync(command.From, ct);
+    /// </code>
+    /// A lock waits at most two seconds for another command to let go; then the attempt loses the race and
+    /// <c>TransactionBehavior</c> repeats the command. An id with no stored aggregate locks nothing.
+    /// </summary>
+    /// <param name="ids">The aggregates to lock; their order does not matter, duplicates are ignored.</param>
+    /// <param name="ct">Cancels the wait.</param>
+    /// <exception cref="InvalidOperationException">Called outside the transaction of a command; called a second time
+    /// in the same transaction (put every id into one call); or over an aggregate this unit of work has already read,
+    /// whose version was read before the lock, so the lock would not protect it.</exception>
+    /// <exception cref="NotSupportedException">The repository cannot lock: a hand-written one, or EF Core over a
+    /// database other than PostgreSQL.</exception>
+    Task LockAsync(IEnumerable<TId> ids, CancellationToken ct = default) =>
+        throw new NotSupportedException(LockingRepositories.NotImplemented(GetType()));
+}
+
+/// <summary>What a repository that does not lock says.</summary>
+internal static class LockingRepositories
+{
+    public static string NotImplemented(Type repository) =>
+        $"{repository.Name} does not implement LockAsync. Koto's repositories do: Repository<TAgg, TId> of " +
+        "Koto.Infrastructure.EFCore (PostgreSQL), MartenEventSourcedRepository and InMemoryRepository of Koto.Testing. " +
+        "Derive from one of them, or implement LockAsync: lock the rows of these aggregates in the order of their ids " +
+        "until the transaction of the command ends (SELECT … ORDER BY id FOR UPDATE on PostgreSQL).";
 }
