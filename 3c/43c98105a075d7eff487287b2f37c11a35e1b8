@@ -1,0 +1,56 @@
+adr/ADR-035-command-transaction-and-repeat-in-scope.md
+  s_7aec302a0f678f::t_355afe4ad3a278 155-165,167-168
+  s_7aec302a0f678f::t_41da87b70c00e7 166
+docs/migrations/0.4-to-0.5.md
+  s_7aec302a0f678f::t_41da87b70c00e7 67
+  s_7aec302a0f678f::t_355afe4ad3a278 64-66,68,70-79
+  s_7aec302a0f678f::t_390e34964a0122 7,9-10
+tests/Koto.Infrastructure.EFCore.Tests/Consistency/LockTests.cs
+  s_7aec302a0f678f::t_c53a315ca22d0d 203-204,208-209,214,218,224,228-321
+src/Koto.Infrastructure.EFCore/LostRaceLogging.cs
+  s_7aec302a0f678f::t_60702bc0957d66 110,127
+tests/Koto.EventSourcing.Marten.Tests/LockTests.cs
+  s_7aec302a0f678f::t_c53a315ca22d0d 20,124,129,153-154,158-160,164,168,173-174,178-280
+src/Koto.Testing/Fakes/InMemoryUnitOfWork.cs
+  s_7aec302a0f678f::t_60702bc0957d66 192,195,198-199,202-203
+src/Koto.Application/README.md
+  s_7aec302a0f678f::t_355afe4ad3a278 368-369
+src/Koto.EventSourcing.Marten/README.md
+  s_7aec302a0f678f::t_355afe4ad3a278 154-156
+src/Koto.Testing/README.md
+  s_7aec302a0f678f::t_355afe4ad3a278 250,333-334
+  s_7aec302a0f678f::t_b9aab75e9af13f 335
+PLAN.md
+  s_7aec302a0f678f::t_41da87b70c00e7 17
+  s_7aec302a0f678f::t_355afe4ad3a278 18-20
+  s_7aec302a0f678f::t_390e34964a0122 10-16
+src/Koto.Infrastructure.EFCore/Repository.cs
+  s_7aec302a0f678f::t_60702bc0957d66 1-2,90,95
+tests/Koto.Testing.Tests/InMemoryLockTests.cs
+  s_7aec302a0f678f::t_c53a315ca22d0d 15,205-234
+  s_7aec302a0f678f::t_77b20d658e7dce 235-236
+src/Koto.Infrastructure.EFCore/README.md
+  s_7aec302a0f678f::t_355afe4ad3a278 96-98
+src/Koto.Infrastructure.EFCore/RowLock.cs
+  s_7aec302a0f678f::t_60702bc0957d66 19,24,26-36,39-41,43-44
+src/Koto.EventSourcing.Marten/StreamLock.cs
+  s_7aec302a0f678f::t_60702bc0957d66 25-36
+src/Koto.EventSourcing.Marten/MartenEventSourcedRepository.cs
+  s_7aec302a0f678f::t_60702bc0957d66 1,95,100
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3c43c98105a075d7eff487287b2f37c11a35e1b8",
+  "prompts": {},
+  "sessions": {
+    "s_7aec302a0f678f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "39bc28fb-acc4-4f4c-8cd8-d4e21b09f8e2",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
