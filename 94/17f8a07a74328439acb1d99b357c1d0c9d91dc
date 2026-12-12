@@ -1,0 +1,29 @@
+docs/review-fixes/r5-docs.md
+  s_854fdb1326b3e2::t_497f968c835734 20-21,28
+skills/koto/SKILL.md
+  s_854fdb1326b3e2::t_b8bc2932bcc7c7 99,126
+adr/ADR-042-one-road.md
+  s_854fdb1326b3e2::t_b8bc2932bcc7c7 187-190
+src/Koto.Application/README.md
+  s_854fdb1326b3e2::t_b8bc2932bcc7c7 315
+src/Koto.Messaging.Wolverine/README.md
+  s_854fdb1326b3e2::t_b8bc2932bcc7c7 100-102
+skills/koto/references/dotnet-service.md
+  s_854fdb1326b3e2::t_b8bc2932bcc7c7 120
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9417f8a07a74328439acb1d99b357c1d0c9d91dc",
+  "prompts": {},
+  "sessions": {
+    "s_854fdb1326b3e2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "072f86cc-a135-4df3-98d3-c22dc3786ec3",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
