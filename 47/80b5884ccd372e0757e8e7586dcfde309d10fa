@@ -1,0 +1,21 @@
+tests/Koto.Testing.Tests/InMemoryLockTests.cs
+  s_de4726c7bbe058::t_e98ae4511e926d 1-285
+src/Koto.Testing/Fakes/InMemoryUnitOfWork.cs
+  s_de4726c7bbe058::t_8eb30c8706afad 19-20,23-36,88-92,98,100-103,131-203,221-222,233-236,305,424-435
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4780b5884ccd372e0757e8e7586dcfde309d10fa",
+  "prompts": {},
+  "sessions": {
+    "s_de4726c7bbe058": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b81ef2a6-3fc7-447f-945f-70f0200b6096",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
