@@ -1,0 +1,64 @@
+tests/Fixtures/Parcels/Parcels.cs
+  s_33e1a94bdfcc5d::t_bb1970e4d9c43b 190-219
+tests/Koto.Messaging.Wolverine.Postgres.Tests/Discovery/MessageRoutesTests.cs
+  s_33e1a94bdfcc5d::t_0cfcbf98ac44ac 1-83
+src/Koto.Messaging.Wolverine/Consuming/ConsumerFailureLog.cs
+  s_33e1a94bdfcc5d::t_7a0559dced7895 1-32
+tests/Fixtures/MessagingMistakes/MessagingMistakes.csproj
+  s_33e1a94bdfcc5d::t_5077f0650faa4f 1-13
+tests/Koto.Messaging.Wolverine.Postgres.Tests/ParallelCopiesTests.cs
+  s_33e1a94bdfcc5d::t_0700dbd142b9cb 17-19
+src/Koto.Messaging.Wolverine/InProcessMessagingExtensions.cs
+  s_33e1a94bdfcc5d::t_bba3889d77b5b1 40-41
+  s_33e1a94bdfcc5d::t_e4370cd8d8f0e3 70-71
+src/Koto.Messaging.Wolverine/WolverineOptionsExtensions.cs
+  s_33e1a94bdfcc5d::t_178936d0a9f7a4 43-44
+tests/Koto.Messaging.Wolverine.Postgres.Tests/Discovery/ConsumerNamesTests.cs
+  s_33e1a94bdfcc5d::t_bb1970e4d9c43b 32
+  s_33e1a94bdfcc5d::t_5a152164e5bc96 1-31,33-60
+tests/Koto.Messaging.Wolverine.Tests/IntegrationEventConsumerBaseTests.cs
+  s_33e1a94bdfcc5d::t_bf686325c37c53 144-145,158,166-167,277-278,280,288-290
+src/Koto.Messaging.Wolverine/KotoPoliciesLast.cs
+  s_33e1a94bdfcc5d::t_7a0559dced7895 20-21
+tests/Fixtures/MessagingMistakes/Mistakes.cs
+  s_33e1a94bdfcc5d::t_5077f0650faa4f 1-20
+tests/Koto.Messaging.Wolverine.Postgres.Tests/Koto.Messaging.Wolverine.Postgres.Tests.csproj
+  s_33e1a94bdfcc5d::t_0cfcbf98ac44ac 35-36
+Koto.slnx
+  s_33e1a94bdfcc5d::t_5077f0650faa4f 31
+src/Koto.Messaging.Wolverine/Consuming/ConsumerLog.cs
+  s_33e1a94bdfcc5d::t_7a0559dced7895 8-10,52-58
+  s_33e1a94bdfcc5d::t_e1c018f6b6b55d 59
+src/Koto.Messaging.Wolverine/Consuming/IntegrationCommandConsumerBase.cs
+  s_33e1a94bdfcc5d::t_178936d0a9f7a4 11,14
+src/Koto.Messaging.Wolverine/Consuming/IntegrationEventConsumerBase.cs
+  s_33e1a94bdfcc5d::t_7a0559dced7895 39-41,104-123,152-155,162,246-247
+  s_33e1a94bdfcc5d::t_178936d0a9f7a4 44-46,50
+  s_33e1a94bdfcc5d::t_61713d0b7da577 248
+src/Koto.Messaging.Wolverine/Consuming/MessageRoutesCheck.cs
+  s_33e1a94bdfcc5d::t_e7d3f532b86869 1-9,13-16,20-27,29-46,59,70-106
+  s_33e1a94bdfcc5d::t_e8a6e2698a7687 67-68
+  s_33e1a94bdfcc5d::t_bba3889d77b5b1 10-12,17-19,28,47-58,60-66,69
+tests/Koto.Messaging.Wolverine.Postgres.Tests/Discovery/NotYetLogTests.cs
+  s_33e1a94bdfcc5d::t_bb1970e4d9c43b 59
+  s_33e1a94bdfcc5d::t_e48277423df13b 1-3,5-58,60-95
+  s_33e1a94bdfcc5d::t_d08967434ca53a 4
+src/Koto.Messaging.Wolverine/README.md
+  s_33e1a94bdfcc5d::t_66b8d7a28878bb 63-69,138-141,184-188
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1da8b286f85ea8102b2635cb166057925d5d6c63",
+  "prompts": {},
+  "sessions": {
+    "s_33e1a94bdfcc5d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a5385c14-cfa5-4433-a8ff-647a3514c5ea",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
