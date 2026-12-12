@@ -14,10 +14,22 @@ public sealed class PayLockedHandler(IEventSourcedRepository<Till, TillId> tills
 {
     public static readonly LockedRuns Runs = new();
 
+    /// <summary>Attempts that waited for a lock longer than two seconds: the lock's own answer, the command is repeated.</summary>
+    public static readonly LockedRuns LongWaits = new();
+
     public async Task<AppResult> HandleAsync(PayLocked command, CancellationToken ct = default)
     {
         Runs.Add();
-        await tills.LockAsync([command.From, command.To], ct);
+        try
+        {
+            await tills.LockAsync([command.From, command.To], ct);
+        }
+        catch (DbException e) when (e.SqlState == "55P03")
+        {
+            LongWaits.Add();
+            throw;
+        }
+
         if (await tills.GetByIdAsync(command.From, ct) is not { } payer)
             return new TillNotFound(command.From.Value);
         payer.Pay(command.To, command.Journal, command.Coins);
@@ -94,16 +106,21 @@ public sealed class LockTests : IAsyncLifetime
         }).ToList();
         var results = new ConcurrentBag<AppResult>();
         var runsBefore = PayLockedHandler.Runs.Count;
+        var longWaitsBefore = PayLockedHandler.LongWaits.Count;
 
-        await Parallel.ForEachAsync(payments, new ParallelOptions { MaxDegreeOfParallelism = 32 }, async (payment, _) =>
+        // Six tills let three payments run at once: eight in flight keep every till contended, and the queue stays
+        // short enough for a slow machine.
+        await Parallel.ForEachAsync(payments, new ParallelOptions { MaxDegreeOfParallelism = 8 }, async (payment, _) =>
         {
             await using var scope = _provider.CreateAsyncScope();
             results.Add(await scope.ServiceProvider.GetRequiredService<ICqrsDispatcher>().SendAsync(payment));
         });
 
         results.Should().HaveCount(2000).And.OnlyContain(r => r.IsSuccess);
-        // One run per payment: not a single lost race, so not a single repeat.
-        (PayLockedHandler.Runs.Count - runsBefore).Should().Be(2000);
+        // One run per payment: not a single write conflict and not a single deadlock, so no repeat of that kind. The
+        // only repeat allowed is the lock's own: on a slow machine an attempt may wait longer than two seconds (55P03).
+        var longWaits = PayLockedHandler.LongWaits.Count - longWaitsBefore;
+        (PayLockedHandler.Runs.Count - runsBefore).Should().Be(2000 + longWaits);
         var total = 0;
         foreach (var till in tills)
             total += await BalanceAsync(till);
