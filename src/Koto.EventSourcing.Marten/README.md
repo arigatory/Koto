@@ -143,6 +143,9 @@ first: `await tills.LockAsync([command.From, command.To], ct)` at the start of t
 repository runs `SET LOCAL lock_timeout = '2s'; SELECT id FROM mt_streams WHERE id = ANY(@ids) ORDER BY id FOR UPDATE` in
 the transaction of the command, so the commands wait in turn instead of conflicting. See "Locking two aggregates" in
 Koto.Application.
+The two-second `lock_timeout` holds only inside `LockAsync` (to the end of that command's transaction); Koto sets none for
+other commands. A timeout in the connection string would hold for everything that uses the string, Marten's
+schema migrations and Wolverine's tables included, and has not been measured.
 
 The unit of work is a database transaction on the session, held while the handler runs: SQL the handler runs on
 `session.Connection` commits and rolls back with the command. A commit that fails — a domain event handler refuses or

@@ -39,7 +39,7 @@ public static class HostApplicationBuilderExtensions
     /// Every <c>HttpClient</c> from <c>IHttpClientFactory</c> is watched for calls made while a command holds its
     /// transaction (from its handler or its domain event handlers): each counts in <c>koto.transaction.http_calls</c>
     /// and in the slow transaction warning (event 1102), and a <c>Warning</c> (event 1110) names the command, the method
-    /// and the address without the query, once a minute for a command and an address.
+    /// and the address without the query, once a minute for a command, a method and a host.
     /// </para>
     /// </remarks>
     public static IHostApplicationBuilder AddKotoObservability(
@@ -63,6 +63,7 @@ public static class HostApplicationBuilderExtensions
         if (services.Any(s => s.ServiceType == typeof(OutgoingCallSensor)))
             return;
 
+        services.WatchOutgoingCalls();
         services.AddSingleton(sp => new OutgoingCallSensor(
             sp.GetRequiredService<ILogger<OutgoingCallSensor>>(),
             sp.GetService<TimeProvider>() ?? TimeProvider.System));

@@ -66,17 +66,24 @@ public sealed class TransactionBehavior<TRequest, TResponse> : IPipelineBehavior
     private readonly int _maxAttempts;
     private readonly TimeSpan _slowTransaction;
     private readonly ILogger _logger;
+    private readonly bool _outgoingCallsWatched;
 
     /// <summary>Initializes the behavior.</summary>
     /// <param name="uow">The unit of work of the current scope.</param>
     /// <param name="options">Number of attempts and the slow transaction threshold; <c>AddTransactionBehavior(…)</c> registers them.</param>
     /// <param name="logger">Logs a lost race at <c>Debug</c> and a slow transaction at <c>Warning</c>; optional.</param>
+    /// <param name="outgoingCallsWatched">
+    /// Present when the service counts its calls to other systems (<see cref="CommandTransaction.WatchOutgoingCalls"/>);
+    /// without it the slow transaction warning does not claim the attempt made none.
+    /// </param>
     public TransactionBehavior(
         IUnitOfWork uow,
         TransactionBehaviorOptions? options = null,
-        ILogger<TransactionBehavior<TRequest, TResponse>>? logger = null)
+        ILogger<TransactionBehavior<TRequest, TResponse>>? logger = null,
+        OutgoingCallsWatched? outgoingCallsWatched = null)
     {
         _uow = uow;
+        _outgoingCallsWatched = outgoingCallsWatched is not null;
         options ??= TransactionBehaviorOptions.Default;
         _maxAttempts = options.MaxAttempts;
         _slowTransaction = options.SlowTransactionThreshold;
@@ -173,8 +180,10 @@ public sealed class TransactionBehavior<TRequest, TResponse> : IPipelineBehavior
             TransactionBehaviorLog.WaitedForARow(_logger, Name, elapsed, threshold, race);
         else if (outgoingCalls > 0)
             TransactionBehaviorLog.Slow(_logger, Name, elapsed, threshold, outgoingCalls);
-        else
+        else if (_outgoingCallsWatched)
             TransactionBehaviorLog.SlowWithoutCalls(_logger, Name, elapsed, threshold, null);
+        else
+            TransactionBehaviorLog.SlowCallsNotCounted(_logger, Name, elapsed, threshold, null);
     }
 
     // The command answers 409: say what it lost and what helps. Two aggregates that other commands change at the same
@@ -331,19 +340,28 @@ internal static partial class TransactionBehaviorLog
         Message = "{Request} lost a write conflict on attempt {Attempt} of {MaxAttempts} ({Conflict}); repeating it")]
     public static partial void Repeating(ILogger logger, string request, int attempt, int maxAttempts, string conflict);
 
-    // The owner's decision B7 (round 4): the sensor of outgoing calls (CommandTransaction) tells which of the two it was.
+    // The owner's decisions B7 (round 4) and 10 (round 5): the sensor of outgoing calls (CommandTransaction) tells which
+    // it was. It sees only HttpClient from IHttpClientFactory, and the text says no more than that.
     [LoggerMessage(EventId = 1102, Level = LogLevel.Warning,
-        Message = "{Request} held its transaction for {ElapsedMs} ms, longer than {ThresholdMs} ms; outgoing calls inside it: " +
-                  "{OutgoingCalls}. Its database connection was busy all that time: a call to another system belongs before " +
-                  "or after the command, or the command is an INonTransactionalCommand")]
+        Message = "{Request} held its transaction for {ElapsedMs} ms, longer than {ThresholdMs} ms; HTTP calls through " +
+                  "IHttpClientFactory inside it: {OutgoingCalls}. Its database connection was busy all that time: a call to " +
+                  "another system belongs before or after the command")]
     public static partial void Slow(ILogger logger, string request, long elapsedMs, long thresholdMs, int outgoingCalls);
 
     // The same event as Slow: one id for "a transaction was slow", whatever the cause. LoggerMessage.Define, because the
     // generator allows an id once per class.
     public static readonly Action<ILogger, string, long, long, Exception?> SlowWithoutCalls =
         LoggerMessage.Define<string, long, long>(LogLevel.Warning, new EventId(1102, nameof(Slow)),
-            "{Request} held its transaction for {ElapsedMs} ms, longer than {ThresholdMs} ms, and made no outgoing calls: " +
-            "the command waited for rows or ran long queries");
+            "{Request} held its transaction for {ElapsedMs} ms, longer than {ThresholdMs} ms, and made no HTTP calls through " +
+            "IHttpClientFactory: the command waited for rows or ran long queries");
+
+    // Nothing in the service counts the calls (no CommandTransaction.WatchOutgoingCalls): the cause is not known.
+    public static readonly Action<ILogger, string, long, long, Exception?> SlowCallsNotCounted =
+        LoggerMessage.Define<string, long, long>(LogLevel.Warning, new EventId(1102, nameof(Slow)),
+            "{Request} held its transaction for {ElapsedMs} ms, longer than {ThresholdMs} ms: its database connection was " +
+            "busy all that time. HTTP calls are not counted in this service (AddKotoObservability counts those through " +
+            "IHttpClientFactory), so the cause is not known: a call to another system inside the command, a wait for rows " +
+            "or a long query");
 
     // A slow attempt that ended in a lost race: the time went into waiting for a row another command held.
     [LoggerMessage(EventId = 1103, Level = LogLevel.Warning,

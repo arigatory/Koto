@@ -104,9 +104,11 @@ public sealed class TransactionDurationTests
         }
     }
 
-    private static async Task SendAsync(ICommandBase command, Warnings warnings, TimeSpan? slowTransaction)
+    private static async Task SendAsync(ICommandBase command, Warnings warnings, TimeSpan? slowTransaction, bool watched = true)
     {
         var services = new ServiceCollection();
+        if (watched)
+            services.WatchOutgoingCalls();
         services.AddSingleton(warnings);
         services.AddSingleton(typeof(ILogger<>), typeof(WarningLogger<>));
         services.AddScoped<IUnitOfWork, Uow>();
@@ -161,8 +163,9 @@ public sealed class TransactionDurationTests
     }
 
     /// <summary>
-    /// The owner's decision B7 (round 4): the warning says what the attempt did. It called other systems: their number.
-    /// It did not: the time went into waiting for rows or into long queries.
+    /// The owner's decisions B7 (round 4) and 10 (round 5): the warning says what the attempt did. It made HTTP calls
+    /// through IHttpClientFactory: their number. It made none: the time went into waiting for rows or into long queries.
+    /// Nothing in the service counts the calls: the warning says so instead of guessing.
     /// </summary>
     [Fact]
     public async Task A_slow_transaction_with_outgoing_calls_says_how_many()
@@ -173,8 +176,8 @@ public sealed class TransactionDurationTests
 
         var warning = warnings.Entries.Should().ContainSingle().Subject;
         warning.Id.Id.Should().Be(1102);
-        warning.Message.Should().Contain(nameof(Wait)).And.Contain("outgoing calls inside it: 2")
-            .And.Contain("belongs before or after the command");
+        warning.Message.Should().Contain(nameof(Wait)).And.Contain("HTTP calls through IHttpClientFactory inside it: 2")
+            .And.Contain("belongs before or after the command").And.NotContain("INonTransactionalCommand");
     }
 
     [Fact]
@@ -187,7 +190,7 @@ public sealed class TransactionDurationTests
         var warning = warnings.Entries.Should().ContainSingle().Subject;
         warning.Id.Id.Should().Be(1102);
         warning.Message.Should().Contain(nameof(Wait))
-            .And.Contain("made no outgoing calls: the command waited for rows or ran long queries")
+            .And.Contain("made no HTTP calls through IHttpClientFactory: the command waited for rows or ran long queries")
             .And.NotContain("belongs before or after the command");
     }
 
@@ -198,7 +201,20 @@ public sealed class TransactionDurationTests
 
         await SendAsync(new CallLoseThenWait(60), warnings, slowTransaction: TimeSpan.FromMilliseconds(30));
 
-        warnings.Entries.Should().ContainSingle().Which.Message.Should().Contain("outgoing calls inside it: 1");
+        warnings.Entries.Should().ContainSingle().Which.Message.Should().Contain("HTTP calls through IHttpClientFactory inside it: 1");
+    }
+
+    [Fact]
+    public async Task A_slow_transaction_in_a_service_that_does_not_count_its_calls_says_they_are_not_counted()
+    {
+        var warnings = new Warnings();
+
+        await SendAsync(new Wait(60), warnings, slowTransaction: TimeSpan.FromMilliseconds(10), watched: false);
+
+        var warning = warnings.Entries.Should().ContainSingle().Subject;
+        warning.Id.Id.Should().Be(1102);
+        warning.Message.Should().Contain(nameof(Wait)).And.Contain("HTTP calls are not counted in this service")
+            .And.Contain("AddKotoObservability").And.NotContain("waited for rows");
     }
 
     [Fact]

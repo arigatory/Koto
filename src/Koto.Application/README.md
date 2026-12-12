@@ -217,9 +217,10 @@ Every attempt records how long it held its transaction in `koto.transaction.dura
 `committed` / `rolled-back`); one held longer than `AddTransactionBehavior(slowTransaction: …)` (default 500 ms,
 `Timeout.InfiniteTimeSpan` turns it off) is logged at `Warning` (`TransactionBehavior[1102]`): its connection was taken
 from the pool all that time. The warning says what the attempt did: with Koto.Observability every `HttpClient` from
-`IHttpClientFactory` is watched (`CommandTransaction.CountOutgoingCall()`), so it gives the number of outgoing calls
-made inside the transaction (make them before or after the command, or make the command `INonTransactionalCommand`),
-or says there were none: the command waited for rows or ran long queries. An attempt that lost a race for a row (a deadlock, a serialization failure, a lock
+`IHttpClientFactory` is watched (`CommandTransaction.CountOutgoingCall()`, `services.WatchOutgoingCalls()`), so it gives
+the number of HTTP calls made inside the transaction (make them before or after the command), or says there were none:
+the command waited for rows or ran long queries. Calls of other kinds (SMTP, gRPC) are not seen. Without Koto.Observability
+the warning says the calls are not counted. An attempt that lost a race for a row (a deadlock, a serialization failure, a lock
 timeout, a row changed by another command) spent its time waiting for that row, and its warning says so instead
 (`TransactionBehavior[1103]`, "it waited for a row lock"): commands that change the same aggregates at the same time
 wait for each other, and a deadlock costs PostgreSQL's `deadlock_timeout` (1 s). A short computation without network or side effects between the read and the write
