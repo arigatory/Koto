@@ -1,0 +1,19 @@
+docs/review-fixes/r4-marten-tx.md
+  s_8a9d58730c9fd3::t_15baddd8a8f4e5 1-194
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b914c9a85dd0d866823ae37bd4566875d0ec648c",
+  "prompts": {},
+  "sessions": {
+    "s_8a9d58730c9fd3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4df80c96-e568-4c3e-aaea-3efb6c28c79d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
