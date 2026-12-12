@@ -36,17 +36,25 @@ def changed_files(since: str | None) -> set[str]:
     return files
 
 
+def references(msbuild: Path) -> set[Path]:
+    """What a project file, or a file it imports, names: projects, compiled and copied files, the imports."""
+    refs = set()
+    text = msbuild.read_text().replace("$(MSBuildThisFileDirectory)", "")
+    for element, value in re.findall(r'<(ProjectReference|Compile|None|Import)\s+(?:Include|Project)="([^"$]+)"', text):
+        path = (msbuild.parent / value.replace("\\", "/")).resolve()
+        refs.add(path)
+        if element == "Import" and path.is_file():
+            refs |= references(path)
+    return refs
+
+
 def projects() -> dict[Path, set[Path]]:
     """Every project of the repository with the projects and the linked files it compiles."""
     result: dict[Path, set[Path]] = {}
     for csproj in ROOT.glob("**/*.csproj"):
         if any(part in {"bin", "obj", ".claude"} for part in csproj.relative_to(ROOT).parts):
             continue
-        text = csproj.read_text()
-        refs = set()
-        for include in re.findall(r'<(?:ProjectReference|Compile)\s+Include="([^"]+)"', text):
-            refs.add((csproj.parent / include.replace("\\", "/")).resolve())
-        result[csproj.resolve()] = refs
+        result[csproj.resolve()] = references(csproj)
     return result
 
 

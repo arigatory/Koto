@@ -1,70 +1,51 @@
-// A fake partner loyalty programme: credits points once per Idempotency-Key, cancels what a key holds.
-// Sometimes answers 503 without doing anything, sometimes does the work and answers 503 (the answer is lost).
-using Npgsql;
+// A fake partner loyalty programme in its own process: the worker is killed with -9, the partner keeps its memory.
+//   POST /credits, /credits/cancel, /holds, /holds/release   the contract, by the Idempotency-Key header
+//   POST /members, POST /faults, GET /state                  for the scenario: enrol a member, break the partner, read it
+using Bonus.Partner;
 
-var conn = Environment.GetEnvironmentVariable("PARTNER_DB") ?? "Host=localhost;Port=55611;Database=partner;Username=postgres;Password=pg";
-var failBefore = double.Parse(Environment.GetEnvironmentVariable("PARTNER_FAIL_BEFORE") ?? "0.15", System.Globalization.CultureInfo.InvariantCulture);
-var failAfter = double.Parse(Environment.GetEnvironmentVariable("PARTNER_FAIL_AFTER") ?? "0.05", System.Globalization.CultureInfo.InvariantCulture);
+var builder = WebApplication.CreateBuilder(args);
+builder.Logging.SetMinimumLevel(LogLevel.Warning);
+builder.Services.AddSingleton<Programme>();
+var app = builder.Build();
+var partner = app.Services.GetRequiredService<Programme>();
 
-await using (var admin = new NpgsqlConnection(new NpgsqlConnectionStringBuilder(conn) { Database = "postgres" }.ConnectionString))
+// Down: the connection is dropped before anything is done, as if the process were gone. The scenario's endpoints stay up.
+app.Use(async (context, next) =>
 {
-    await admin.OpenAsync();
-    var exists = await new NpgsqlCommand("SELECT 1 FROM pg_database WHERE datname = 'partner'", admin).ExecuteScalarAsync();
-    if (exists is null) await new NpgsqlCommand("CREATE DATABASE partner", admin).ExecuteNonQueryAsync();
-}
-var data = NpgsqlDataSource.Create(conn);
-await using (var c = data.CreateCommand("""
-    CREATE TABLE IF NOT EXISTS credits (
-        key text PRIMARY KEY, account uuid, points int NOT NULL DEFAULT 0,
-        status text NOT NULL, requests int NOT NULL DEFAULT 1, reversed_points int NOT NULL DEFAULT 0,
-        created_at timestamptz NOT NULL DEFAULT now());
-    CREATE TABLE IF NOT EXISTS requests (id bigserial PRIMARY KEY, key text, kind text, answer int, at timestamptz DEFAULT now());
-    """)) await c.ExecuteNonQueryAsync();
-
-var app = WebApplication.CreateBuilder(args).Build();
-
-async Task Log(string? key, string kind, int answer)
-{
-    await using var c = data.CreateCommand("INSERT INTO requests(key, kind, answer) VALUES ($1, $2, $3)");
-    c.Parameters.AddWithValue((object?)key ?? DBNull.Value); c.Parameters.AddWithValue(kind); c.Parameters.AddWithValue(answer);
-    await c.ExecuteNonQueryAsync();
-}
-
-app.MapPost("/credits", async (HttpRequest http, CreditRequest body) =>
-{
-    var key = http.Headers["Idempotency-Key"].ToString();
-    if (string.IsNullOrEmpty(key)) { await Log(null, "credit", 400); return Results.BadRequest(); }
-    if (Random.Shared.NextDouble() < failBefore) { await Log(key, "credit", 503); return Results.StatusCode(503); }
-
-    await using var c = data.CreateCommand("""
-        INSERT INTO credits(key, account, points, status) VALUES ($1, $2, $3, 'credited')
-        ON CONFLICT (key) DO UPDATE SET requests = credits.requests + 1
-        RETURNING status
-        """);
-    c.Parameters.AddWithValue(key); c.Parameters.AddWithValue(body.AccountId); c.Parameters.AddWithValue(body.Points);
-    var status = (string)(await c.ExecuteScalarAsync())!;
-    if (status == "cancelled") { await Log(key, "credit", 409); return Results.Conflict(new { reason = "cancelled" }); }
-    if (Random.Shared.NextDouble() < failAfter) { await Log(key, "credit-lost-answer", 503); return Results.StatusCode(503); }
-    await Log(key, "credit", 200);
-    return Results.Ok(new { creditId = Guid.NewGuid() });
+    var path = context.Request.Path;
+    if (partner.Down && (path.StartsWithSegments("/credits") || path.StartsWithSegments("/holds")))
+        context.Abort();
+    else
+        await next();
 });
 
-app.MapPost("/credits/cancel", async (HttpRequest http) =>
+app.MapPost("/credits", (HttpRequest http, CreditRequest body) => Keyed(http, key => partner.Credit(key, body.Member, body.Points, body.Reward)));
+app.MapPost("/credits/cancel", (HttpRequest http) => Keyed(http, partner.CancelCredit));
+app.MapPost("/holds", (HttpRequest http, HoldRequest body) => Keyed(http, key => partner.Hold(key, body.Member, body.Points)));
+app.MapPost("/holds/release", (HttpRequest http) => Keyed(http, partner.ReleaseHold));
+
+app.MapPost("/members", (Member member) => partner.Enroll(member.Id, member.Points));
+app.MapPost("/faults", (Faults faults) =>
 {
-    var key = http.Headers["Idempotency-Key"].ToString();
-    if (Random.Shared.NextDouble() < failBefore) { await Log(key, "cancel", 503); return Results.StatusCode(503); }
-    await using var c = data.CreateCommand("""
-        INSERT INTO credits(key, status) VALUES ($1, 'cancelled')
-        ON CONFLICT (key) DO UPDATE SET
-            reversed_points = CASE WHEN credits.status = 'credited' THEN credits.points ELSE credits.reversed_points END,
-            status = 'cancelled', requests = credits.requests + 1
-        """);
-    c.Parameters.AddWithValue(key);
-    await c.ExecuteNonQueryAsync();
-    await Log(key, "cancel", 204);
-    return Results.NoContent();
+    partner.FailBefore = faults.FailBefore;
+    partner.LoseAnswer = faults.LoseAnswer;
+    partner.Down = faults.Down;
+    partner.MembersSpendAtOnce = faults.MembersSpendAtOnce;
 });
+app.MapGet("/state", partner.Read);
 
 app.Run();
 
-record CreditRequest(Guid AccountId, int Points);
+static IResult Keyed(HttpRequest http, Func<string, Answer> call)
+{
+    var key = http.Headers["Idempotency-Key"].ToString();
+    if (string.IsNullOrEmpty(key)) return Results.BadRequest();   // a call without a key is never applied
+
+    var answer = call(key);
+    return answer.Body is null ? Results.StatusCode(answer.Status) : Results.Json(answer.Body, statusCode: answer.Status);
+}
+
+sealed record CreditRequest(Guid Member, int Points, string Reward);
+sealed record HoldRequest(Guid Member, int Points);
+sealed record Member(Guid Id, int Points);
+sealed record Faults(double FailBefore = 0, double LoseAnswer = 0, bool Down = false, bool MembersSpendAtOnce = false);

@@ -120,3 +120,22 @@ aggregates» — строка `| Moves something from A to B ("send points") | A
 
 ## Не сделано и почему
 Длинные прогоны `kill -9` и одновременных запросов — по заданию их запускает оркестратор.
+
+## Доп. задание: 23505 в журнале EF Core
+`LostRaceLogging.IsLostRace` считает `23505` проигранной гонкой: `TransactionBehavior` такую попытку повторяет, а EF Core
+писал её двумя строками `Error` со стеком. Тест `LostRaceLoggingTests.A_taken_key_is_logged_by_EF_Core_at_Debug_without_the_exception`
+(пять попыток): до правки 10 строк `Error`, после — ни одной; ответ `general.aggregate.already-exists` и Warning 1104 —
+прежние; строки 20102 и 10000 видны на `Debug` без исключения. `Koto.Infrastructure.EFCore.Tests`: 68 зелёных.
+
+Следствие: нарушение уникального ключа вне команды (сид, фоновая запись) тоже уходит из строк EF Core в `Debug`;
+исключение по-прежнему доходит до вызывающего.
+
+README `Koto.Infrastructure.EFCore` (поток Е), абзац «A lost race is not an error in the log either» — заменить перечень:
+> …lowers EF Core's own lines about a statement that lost a race for a row or for a key (`Database.Command[20102]`
+> "Failed executing DbCommand", `Update[10000]`) to `Debug` without the exception: a row changed by another command, a
+> serialization failure (`40001`), a deadlock (`40P01`), a lock timeout (`55P03`) and a unique violation (`23505`, a
+> client's repeat of a creation). Outside a command the exception still reaches the caller. Every other database error
+> keeps EF Core's `Error` with its stack trace.
+
+Руководство миграции, «EF Core's lines about lost races» — в скобках «on a deadlock, serialization failure, lock timeout,
+unique violation or optimistic conflict».

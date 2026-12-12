@@ -3,7 +3,12 @@ using AwesomeAssertions;
 using FastEndpoints;
 using Koto.Api.FastEndpoints.Endpoints;
 using Koto.Api.FastEndpoints.Extensions;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using App = Koto.Application;
 
 namespace Koto.Api.FastEndpoints.Tests;
@@ -14,6 +19,24 @@ namespace Koto.Api.FastEndpoints.Tests;
 /// </summary>
 public class MappedEndpointTests
 {
+    // Factory.Create takes services from the resolver FastEndpoints keeps in a static field: the one of the last host
+    // mapped in the process, disposed by now if another test started it. So these tests keep a host of their own alive.
+    private static Task<IHost> LiveHostAsync() =>
+        new HostBuilder()
+            .ConfigureWebHost(web => web
+                .UseTestServer()
+                .ConfigureServices(services =>
+                {
+                    services.AddRouting();
+                    services.AddFastEndpoints(o => o.Assemblies = [typeof(MappedEndpointTests).Assembly]);
+                })
+                .Configure(app =>
+                {
+                    app.UseRouting();
+                    app.UseEndpoints(endpoints => endpoints.MapKotoFastEndpoints());
+                }))
+            .StartAsync();
+
     private static ClaimsPrincipal PrincipalWith(Guid userId) =>
         new(new ClaimsIdentity(new[] { new Claim(ClaimTypes.NameIdentifier, userId.ToString()) }, "test"));
 
@@ -31,8 +54,9 @@ public class MappedEndpointTests
     }
 
     [Fact]
-    public void MappedCommandEndpoint_builds_command_with_server_derived_user_id()
+    public async Task MappedCommandEndpoint_builds_command_with_server_derived_user_id()
     {
+        using var host = await LiveHostAsync();
         var userId = Guid.NewGuid();
         var submissionId = Guid.NewGuid();
         var ctx = new DefaultHttpContext { User = PrincipalWith(userId) };
@@ -58,8 +82,9 @@ public class MappedEndpointTests
     }
 
     [Fact]
-    public void MappedCommandEndpoint_void_builds_command_with_server_derived_actor()
+    public async Task MappedCommandEndpoint_void_builds_command_with_server_derived_actor()
     {
+        using var host = await LiveHostAsync();
         var userId = Guid.NewGuid();
         var thingId = Guid.NewGuid();
         var ctx = new DefaultHttpContext { User = PrincipalWith(userId) };
@@ -84,8 +109,9 @@ public class MappedEndpointTests
     }
 
     [Fact]
-    public void MappedQueryEndpoint_builds_query_with_server_derived_user_id()
+    public async Task MappedQueryEndpoint_builds_query_with_server_derived_user_id()
     {
+        using var host = await LiveHostAsync();
         var userId = Guid.NewGuid();
         var ctx = new DefaultHttpContext { User = PrincipalWith(userId) };
         var ep = Factory.Create<MyRatingEndpoint>(ctx);
