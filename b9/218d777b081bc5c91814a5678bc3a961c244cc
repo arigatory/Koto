@@ -1,0 +1,24 @@
+src/Koto.EventSourcing.Marten/MartenUnitOfWork.cs
+  s_8a9d58730c9fd3::t_bd87c51dd70ed8 19,21,23,25-31,64,82,86-88,90-110,112-118
+  s_8a9d58730c9fd3::t_d19a648731703b 20,32-38,89,111,263,266-270
+tests/Koto.EventSourcing.Marten.Tests/MartenUnitOfWorkTests.cs
+  s_8a9d58730c9fd3::t_69e885c183ede1 172-196
+src/Koto.EventSourcing.Marten/MartenEventSourcedRepository.cs
+  s_8a9d58730c9fd3::t_bd87c51dd70ed8 13-14,61
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b9218d777b081bc5c91814a5678bc3a961c244cc",
+  "prompts": {},
+  "sessions": {
+    "s_8a9d58730c9fd3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4df80c96-e568-4c3e-aaea-3efb6c28c79d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
