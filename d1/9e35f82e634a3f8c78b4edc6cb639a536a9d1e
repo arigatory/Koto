@@ -1,0 +1,54 @@
+samples/Shop/Shop.Tests/Shop.Tests.csproj
+  s_46a87581d06ae5::t_7a7d8c4362528b 11,23,25
+samples/Shop/docs/domain-map.md
+  s_46a87581d06ae5::t_7a7d8c4362528b 85-86,101,105
+samples/Shop/Shop.Tests/PromoCodeEndpointTests.cs
+  s_46a87581d06ae5::t_7a7d8c4362528b 1-118
+src/Koto.Testing/README.md
+  s_46a87581d06ae5::t_7a7d8c4362528b 132-133,194-195
+docs/review-fixes/r4-endpoint-form.md
+  s_46a87581d06ae5::t_7a7d8c4362528b 200-293
+src/Koto.Testing.Integration/README.md
+  s_46a87581d06ae5::t_7a7d8c4362528b 58-72
+tests/Koto.Testing.Integration.Tests/Koto.Testing.Integration.Tests.csproj
+  s_46a87581d06ae5::t_7a7d8c4362528b 26
+tests/Koto.Testing.Integration.Tests/RefusalAssertionsTests.cs
+  s_46a87581d06ae5::t_7a7d8c4362528b 1-77
+src/Koto.Testing.Integration/RefusalAssertions.cs
+  s_46a87581d06ae5::t_7a7d8c4362528b 1-74
+samples/Shop/Shop.Tests/ArchitectureTests.cs
+  s_46a87581d06ae5::t_7a7d8c4362528b 3,29-30
+src/Koto.Testing.Integration/Koto.Testing.Integration.csproj
+  s_46a87581d06ae5::t_7a7d8c4362528b 6,26
+src/Koto.Testing/Catalog/ErrorCatalog.cs
+  s_46a87581d06ae5::t_7a7d8c4362528b 84-85,118,179-185,219
+src/Koto.Analyzers/OutcomeAnswerAnalyzer.cs
+  s_46a87581d06ae5::t_7a7d8c4362528b 16-18,47,165,207,250-252
+src/Koto.Testing/Koto.Testing.csproj
+  s_46a87581d06ae5::t_7a7d8c4362528b 18
+src/Koto.Domain/README.md
+  s_46a87581d06ae5::t_7a7d8c4362528b 213
+tests/Koto.Analyzers.Tests/OutcomeAnswerTests.cs
+  s_46a87581d06ae5::t_7a7d8c4362528b 95-107,121-123,146,193
+  s_46a87581d06ae5::t_2aceba755fa7fd 88-94
+src/Koto.Api.FastEndpoints/README.md
+  s_46a87581d06ae5::t_7a7d8c4362528b 208
+samples/Shop/Shop.Domain/Orders/PromoCodes.cs
+  s_46a87581d06ae5::t_7a7d8c4362528b 19-28
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d19e35f82e634a3f8c78b4edc6cb639a536a9d1e",
+  "prompts": {},
+  "sessions": {
+    "s_46a87581d06ae5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3c657f20-bdf6-4c70-af6b-2a89ab58b204",
+        "model": "unknown"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
