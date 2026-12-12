@@ -66,6 +66,9 @@ public sealed class Ledger : AggregateRoot<AccountId>
 /// <summary>One line of the statement.</summary>
 public sealed class Receipt : Entity<Guid>
 {
+    /// <summary>From this many points a receipt is large.</summary>
+    public const int LargeFrom = 100;
+
     internal Receipt(Guid id, int points) : base(id) => Points = points;
 
     public int Points { get; }
@@ -80,6 +83,9 @@ public sealed class Receipt : Entity<Guid>
 /// <summary>What the bank knows about the sender today: a fact from outside the account.</summary>
 public sealed record TransferLimit(int PerDay, int SentToday)
 {
+    /// <summary>How many transfers a day allows when the bank says nothing else.</summary>
+    public const int UsualPerDay = 10;
+
     /// <summary>The sender has sent as many transfers today as a day allows.</summary>
     public bool IsReached => SentToday >= PerDay;
 }

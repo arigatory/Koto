@@ -70,9 +70,23 @@ public sealed class UncheckedValueAnalyzer : DiagnosticAnalyzer
         description: Description,
         helpLinkUri: HelpLink);
 
+    // An EF Core value converter or a query: an expression tree has no room for a statement that checks the result.
+    private static readonly DiagnosticDescriptor UncheckedInExpressionTree = new(
+        UncheckedValueId,
+        Title,
+        messageFormat: "'{0}.Value' is read inside an expression tree (an EF Core value converter, a query), where no " +
+                       "statement fits and a refusal would throw from inside the library. Restore the value in a method that " +
+                       "checks the result, and call it: '{1} => Restore({1})' with 'var result = {2}; return result.IsSuccess ? " +
+                       "result.Value : throw new InvalidOperationException(…);'.",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        description: Description,
+        helpLinkUri: HelpLink);
+
     /// <inheritdoc/>
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } =
-        ImmutableArray.Create(UncheckedValue, UncheckedExpression);
+        ImmutableArray.Create(UncheckedValue, UncheckedExpression, UncheckedInExpressionTree);
 
     /// <inheritdoc/>
     public override void Initialize(AnalysisContext context)
@@ -118,6 +132,19 @@ public sealed class UncheckedValueAnalyzer : DiagnosticAnalyzer
         var answersResult = AnswersResult(context.ContainingSymbol, results);
         var shown = value.Syntax is MemberAccessExpressionSyntax access ? access.Expression
             : Checker.Receiver(value.Instance)?.Syntax ?? value.Instance.Syntax;
+        if (ExpressionTree(value) is { } tree)
+        {
+            var unwrapped = shown is ParenthesizedExpressionSyntax inner ? inner.Expression : shown;
+            var parameter = tree switch
+            {
+                SimpleLambdaExpressionSyntax simple => simple.Parameter.Identifier.Text,
+                ParenthesizedLambdaExpressionSyntax { ParameterList.Parameters.Count: 1 } one => one.ParameterList.Parameters[0].Identifier.Text,
+                _ => "value",
+            };
+            context.ReportDiagnostic(Diagnostic.Create(UncheckedInExpressionTree, value.Syntax.GetLocation(), shown.ToString(), parameter, unwrapped.ToString()));
+            return;
+        }
+
         if (Checker.Checkable(value.Instance).IsDefaultOrEmpty)
         {
             var expression = shown is ParenthesizedExpressionSyntax parenthesized ? parenthesized.Expression : shown;
@@ -131,6 +158,21 @@ public sealed class UncheckedValueAnalyzer : DiagnosticAnalyzer
             ? $"'if ({name}.IsFailure) return {name}.Errors;'"
             : $"'if ({name}.IsFailure) …' (handle the refusal and leave), or read it in 'if ({name}.IsSuccess)'";
         context.ReportDiagnostic(Diagnostic.Create(UncheckedValue, value.Syntax.GetLocation(), name, hint));
+    }
+
+    // The lambda the read sits in when that lambda is an expression tree (Expression<Func<…>>), otherwise null.
+    private static LambdaExpressionSyntax? ExpressionTree(IOperation value)
+    {
+        var model = value.SemanticModel;
+        if (model is null) return null;
+        foreach (var lambda in value.Syntax.AncestorsAndSelf().OfType<LambdaExpressionSyntax>())
+        {
+            if (model.GetTypeInfo(lambda).ConvertedType is INamedTypeSymbol { MetadataName: "Expression`1" } type
+                && type.ContainingNamespace?.ToDisplayString() == "System.Linq.Expressions")
+                return lambda;
+        }
+
+        return null;
     }
 
     private static IOperation Root(IOperation operation)

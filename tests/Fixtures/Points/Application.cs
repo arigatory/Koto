@@ -19,7 +19,7 @@ public sealed class SendPointsHandler(IAccounts accounts) : ICommandHandler<Send
     {
         var sender = await accounts.GetByIdAsync(new AccountId(command.From), ct);
         if (sender is null) return new AccountNotFound(command.From);
-        return sender.Send(new AccountId(command.To), command.Points, new TransferLimit(PerDay: 10, SentToday: 0));
+        return sender.Send(new AccountId(command.To), command.Points, new TransferLimit(TransferLimit.UsualPerDay, SentToday: 0));
     }
 }
 
@@ -62,4 +62,11 @@ public sealed class TopUpOnReceipt(IAccounts accounts) : IDomainEventHandler<Rec
         if (account is null) return Result.Ok;
         return account.Receive(1);
     }
+}
+
+// A handler of the base type: Koto calls the handlers of an event's own type only, so this one never runs (review4-core
+// Н4-1), and the map must not show it at any event.
+public sealed class AuditEveryEvent : IDomainEventHandler<DomainEvent>
+{
+    public Task<AppResult> HandleAsync(DomainEvent domainEvent, CancellationToken ct) => Task.FromResult(AppResult.Ok);
 }

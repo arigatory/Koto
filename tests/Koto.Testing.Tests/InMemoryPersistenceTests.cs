@@ -10,13 +10,18 @@ namespace Koto.Testing.Tests;
 /// <summary>
 /// Storage in memory that behaves like a database (probe-a п.4, reprobe-a Н1): every unit of work works on its own copy
 /// of an aggregate, writes land on commit, a commit releases the aggregates' domain events, a rollback discards the
-/// changes and the events, and a commit over a change another unit of work committed first is a conflict.
+/// changes and the events, and a commit over a change another unit of work committed first is a conflict. Integration
+/// events leave with the commit, as through an outbox, and a rollback drops them (probe4-transfer Н4).
 /// </summary>
 public class InMemoryPersistenceTests
 {
     private sealed record CardIssued(Guid CardId) : DomainEvent;
 
     private sealed record CardLinked(Guid From, Guid To) : DomainEvent;
+
+    private sealed record CardLinkedV1(Guid From, Guid To) : IntegrationEvent;
+
+    private sealed record CardSharedV1(Guid CardId, string Holder) : IntegrationEvent;
 
     private sealed record CardIsBlocked(Guid CardId) : Error("cards.card.blocked", "The card is blocked.");
 
@@ -57,6 +62,16 @@ public class InMemoryPersistenceTests
             if (other.Blocked)
                 return new CardIsBlocked(other.Id);
             other.Share($"linked:{linked.From}");
+            return AppResult.Ok;
+        }
+    }
+
+    /// <summary>Other services hear about a link; it runs before the handler that may refuse the link.</summary>
+    private sealed class AnnounceTheLink(IIntegrationEventPublisher publisher) : IDomainEventHandler<CardLinked>
+    {
+        public async Task<AppResult> HandleAsync(CardLinked linked, CancellationToken ct)
+        {
+            await publisher.PublishAsync(new CardLinkedV1(linked.From, linked.To) { OccurredAt = DateTimeOffset.UnixEpoch }, ct);
             return AppResult.Ok;
         }
     }
@@ -281,12 +296,13 @@ public class InMemoryPersistenceTests
 
     private sealed record ShareCardCommand(Guid CardId, string Holder) : ICommand;
 
-    private sealed class ShareCardHandler(ICards cards) : ICommandHandler<ShareCardCommand>
+    private sealed class ShareCardHandler(ICards cards, IIntegrationEventPublisher publisher) : ICommandHandler<ShareCardCommand>
     {
         public async Task<AppResult> HandleAsync(ShareCardCommand command, CancellationToken ct = default)
         {
             var card = await cards.GetByIdAsync(command.CardId, ct);
             card!.Share(command.Holder);
+            await publisher.PublishAsync(new CardSharedV1(command.CardId, command.Holder) { OccurredAt = DateTimeOffset.UnixEpoch }, ct);
             await Task.Yield();
             return AppResult.Ok;
         }
@@ -319,6 +335,8 @@ public class InMemoryPersistenceTests
         using var reading = provider.CreateScope();
         var stored = await reading.ServiceProvider.GetRequiredService<ICards>().GetByIdAsync(card.Id);
         stored!.Holders.Should().BeEquivalentTo(holders);
+        provider.GetRequiredService<InMemoryStore>().Published.Cast<CardSharedV1>().Select(shared => shared.Holder)
+            .Should().BeEquivalentTo(holders, "an attempt that lost the conflict published nothing");
     }
 
     private static Task<InMemoryStore> StoreWith(Card card, out Guid id)
@@ -342,6 +360,7 @@ public class InMemoryPersistenceTests
         var services = new ServiceCollection();
         services.AddKotoInMemoryPersistence();
         services.AddScoped<ICards, InMemoryCards>();
+        services.AddScoped<IDomainEventHandler<CardLinked>, AnnounceTheLink>();
         services.AddScoped<IDomainEventHandler<CardLinked>, ShareWithTheLinkedCard>();
         var provider = services.BuildServiceProvider();
         var (from, to) = (Card.Issue(), Card.Issue());
@@ -379,6 +398,7 @@ public class InMemoryPersistenceTests
 
         (await ReadAsync(provider, from)).Holders.Should().Equal($"link:{to}");
         (await ReadAsync(provider, to)).Holders.Should().Equal($"linked:{from}");
+        provider.GetRequiredService<InMemoryStore>().Published.Should().Equal(new CardLinkedV1(from, to) { OccurredAt = DateTimeOffset.UnixEpoch });
     }
 
     [Fact]
@@ -393,5 +413,37 @@ public class InMemoryPersistenceTests
             .Which.Errors.Select(e => e.Code).Should().Equal("cards.card.blocked");
         (await ReadAsync(provider, from)).Holders.Should().BeEmpty();
         (await ReadAsync(provider, to)).Holders.Should().BeEmpty();
+        provider.GetRequiredService<InMemoryStore>().Published.Should().BeEmpty(
+            "the announcement was published before the refusal, and the rollback dropped it with the link");
+    }
+
+    [Fact]
+    public async Task An_integration_event_waits_for_the_commit_and_a_rollback_drops_it()
+    {
+        var unitOfWork = new InMemoryUnitOfWork();
+        IIntegrationEventPublisher publisher = unitOfWork;
+
+        await publisher.PublishAsync(new CardSharedV1(Guid.NewGuid(), "dropped") { OccurredAt = DateTimeOffset.UnixEpoch });
+        unitOfWork.Store.Published.Should().BeEmpty("nothing leaves before the commit");
+        await unitOfWork.RollbackAsync();
+        await unitOfWork.CommitAsync();
+        unitOfWork.Store.Published.Should().BeEmpty("the rollback dropped the event");
+
+        var sent = new CardSharedV1(Guid.NewGuid(), "sent") { OccurredAt = DateTimeOffset.UnixEpoch };
+        await publisher.PublishAsync(sent);
+        await unitOfWork.CommitAsync();
+        await unitOfWork.CommitAsync();
+        unitOfWork.Store.Published.Should().Equal(sent);
+    }
+
+    [Fact]
+    public void The_in_memory_persistence_publishes_through_its_unit_of_work()
+    {
+        var services = new ServiceCollection().AddKotoInMemoryPersistence();
+        using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+
+        scope.ServiceProvider.GetRequiredService<IIntegrationEventPublisher>()
+            .Should().BeSameAs(scope.ServiceProvider.GetRequiredService<InMemoryUnitOfWork>());
     }
 }

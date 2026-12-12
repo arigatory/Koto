@@ -220,13 +220,16 @@ public static class DomainMap
         }
     }
 
-    // A type with its summary, then its conditions (`HasUnpaidFines` → `bool`) and its operations.
+    // A type with its summary, then its numbers (`LoanPeriod` = 14 days), its conditions (`HasUnpaidFines` → `bool`)
+    // and its operations. A number a rule uses belongs on the map wherever it lives (probe4-a Н1).
     private static void WriteRules(StringBuilder map, Type type, string line, Summaries docs, Behavior behavior)
     {
         map.Append(line);
         if (docs.Of(type) is { } summary)
             map.Append(" — ").Append(summary);
         map.Append('\n');
+        foreach (var number in RuleNumbers(type, docs))
+            map.Append("  - ").Append(number).Append('\n');
         foreach (var condition in Behavior.Conditions(type))
         {
             map.Append($"  - `{condition.Name}` → `bool`");

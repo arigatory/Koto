@@ -8,16 +8,34 @@ namespace Koto.Testing.Fakes;
 /// <summary>
 /// Aggregates kept in memory, shared by every <see cref="InMemoryUnitOfWork"/> created over it — the "database" of a
 /// prototype, a console or a test. Register it once (singleton): <c>services.AddKotoInMemoryPersistence()</c>.
-/// It keeps a committed copy of each aggregate and its version; nobody outside the store holds that copy.
+/// It keeps a committed copy of each aggregate and its version; nobody outside the store holds that copy. The
+/// integration events the commits sent are in <see cref="Published"/>.
 /// </summary>
 public sealed class InMemoryStore
 {
     private readonly Dictionary<(Type Type, object Id), Row> _rows = [];
+    private readonly List<IIntegrationEvent> _published = [];
 
     internal object Gate { get; } = new();
 
     // Call under Gate.
     internal Dictionary<(Type Type, object Id), Row> Rows => _rows;
+
+    /// <summary>
+    /// The integration events that left with a commit, in order — what a broker would have received. An event of a
+    /// command that was refused, rolled back or repeated after a conflict is not here, as an outbox drops it.
+    /// </summary>
+    public IReadOnlyList<IIntegrationEvent> Published
+    {
+        get
+        {
+            lock (Gate)
+                return [.. _published];
+        }
+    }
+
+    // Call under Gate.
+    internal List<IIntegrationEvent> Sent => _published;
 
     internal Row? Read((Type Type, object Id) key)
     {
@@ -46,6 +64,9 @@ public sealed class InMemoryStore
 /// <item><description>a commit over an aggregate another unit of work committed first since it was read throws
 /// <see cref="System.Data.DBConcurrencyException"/> — the same exception as EF Core's and Marten's units of work, so
 /// <c>TransactionBehavior</c> repeats the command — and writes nothing;</description></item>
+/// <item><description>it is the transactional outbox of its integration events (<see cref="IIntegrationEventPublisher"/>,
+/// <see cref="IIntegrationEventOutbox"/>): an event published in the unit of work leaves with its commit, into
+/// <see cref="InMemoryStore.Published"/>, and a rollback drops it;</description></item>
 /// <item><description>a rollback discards the changes, the copies and the events: the next read starts over. A failed
 /// commit (a conflict, a refusal of a domain event handler) does the same.</description></item>
 /// </list>
@@ -53,11 +74,12 @@ public sealed class InMemoryStore
 /// by field (it needs no constructor, setters or serializer contract); a change is what makes the copy differ from
 /// what was read, as a database writes only the rows that changed.
 /// </summary>
-public sealed class InMemoryUnitOfWork : IUnitOfWork
+public sealed class InMemoryUnitOfWork : IUnitOfWork, IIntegrationEventOutbox, IIntegrationEventPublisher
 {
     // What this unit of work has read or added, by key: its own instance, and what it was when read.
     private readonly Dictionary<(Type Type, object Id), Tracked> _tracked = [];
     private readonly DomainEventDispatcher? _domainEvents;
+    private readonly List<IIntegrationEvent> _outbox = [];
     private IReadOnlyList<IDomainEvent> _committedEvents = [];
 
     /// <summary>A unit of work over a store of its own — for a test that needs nothing else; no domain event handlers run.</summary>
@@ -136,7 +158,23 @@ public sealed class InMemoryUnitOfWork : IUnitOfWork
             }
 
             _committedEvents = events;
+            Store.Sent.AddRange(_outbox);
+            _outbox.Clear();
         }
+    }
+
+    /// <summary>Holds <paramref name="integrationEvent"/> until the next commit; a rollback drops it.</summary>
+    public void Enqueue(IIntegrationEvent integrationEvent)
+    {
+        ArgumentNullException.ThrowIfNull(integrationEvent);
+        _outbox.Add(integrationEvent);
+    }
+
+    /// <summary>Holds <paramref name="integrationEvent"/> until the next commit, like <see cref="Enqueue"/>.</summary>
+    public Task PublishAsync(IIntegrationEvent integrationEvent, CancellationToken ct = default)
+    {
+        Enqueue(integrationEvent);
+        return Task.CompletedTask;
     }
 
     // The events raised since the last call, taken off the aggregates; all of them are also added to released.
@@ -160,6 +198,7 @@ public sealed class InMemoryUnitOfWork : IUnitOfWork
         foreach (var tracked in _tracked.Values)
             tracked.Aggregate.ClearDomainEvents();
         _tracked.Clear();
+        _outbox.Clear();
         _committedEvents = [];
         return Task.CompletedTask;
     }
@@ -286,7 +325,8 @@ public static class InMemoryPersistenceServiceCollectionExtensions
 {
     /// <summary>
     /// Registers an <see cref="InMemoryStore"/> (singleton) and an <see cref="InMemoryUnitOfWork"/> per scope, also as
-    /// <see cref="IUnitOfWork"/>. Register repositories derived from <see cref="InMemoryRepository{TAgg,TId}"/> as scoped,
+    /// <see cref="IUnitOfWork"/> and <see cref="IIntegrationEventPublisher"/>: an integration event leaves with the
+    /// commit into <see cref="InMemoryStore.Published"/>, and a refused command publishes nothing. Register repositories derived from <see cref="InMemoryRepository{TAgg,TId}"/> as scoped,
     /// and wrap commands in a transaction: <c>AddKotoApplication(o =&gt; o.AddTransactionBehavior(), …)</c>.
     /// </summary>
     public static IServiceCollection AddKotoInMemoryPersistence(this IServiceCollection services)
@@ -297,6 +337,7 @@ public static class InMemoryPersistenceServiceCollectionExtensions
         services.TryAddScoped(sp => new InMemoryUnitOfWork(
             sp.GetRequiredService<InMemoryStore>(), sp.GetRequiredService<DomainEventDispatcher>()));
         services.TryAddScoped<IUnitOfWork>(sp => sp.GetRequiredService<InMemoryUnitOfWork>());
+        services.TryAddScoped<IIntegrationEventPublisher>(sp => sp.GetRequiredService<InMemoryUnitOfWork>());
         return services;
     }
 }

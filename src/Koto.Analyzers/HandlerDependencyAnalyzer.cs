@@ -14,7 +14,9 @@ namespace Koto.Analyzers;
 /// <c>ServiceHttpClient</c>: the call is repeated with the command and holds a pool connection while it waits.</description></item>
 /// <item><description><b>KOTO008</b> (warning) — a transactional one takes a second connection: <c>DbDataSource</c>,
 /// <c>DbConnection</c>, <c>IDbConnection</c>, <c>IDocumentStore</c>, <c>IDbContextFactory&lt;T&gt;</c> or a second
-/// <c>DbContext</c> type.</description></item>
+/// <c>DbContext</c> type. The command's own context is a <c>KotoDbContext</c> or the one its repository takes; next to
+/// Koto's storage (<c>IRepository</c>, <c>IEventSourcedRepository</c>, <c>IUnitOfWork</c>) whose context is not in this
+/// project, any other <c>DbContext</c> — a read model's — is a second one.</description></item>
 /// </list>
 /// Dependencies are followed through the constructors of the types of this project, an interface through its
 /// implementations here. The types are known by name, so the analyzer needs no reference to EF Core, Marten or
@@ -83,7 +85,7 @@ public sealed class HandlerDependencyAnalyzer : DiagnosticAnalyzer
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } =
         ImmutableArray.Create(NestedCommand, CallInTransaction, SecondConnection);
 
-    private enum Kind { Dispatcher, Http, Connection, Context }
+    private enum Kind { Dispatcher, Http, Connection, Context, Storage }
 
     /// <inheritdoc/>
     public override void Initialize(AnalysisContext context)
@@ -118,7 +120,8 @@ public sealed class HandlerDependencyAnalyzer : DiagnosticAnalyzer
         var handler = (INamedTypeSymbol)context.Symbol;
         if (handler.TypeKind != TypeKind.Class || Handles(handler) is not { } transactional) return;
 
-        INamedTypeSymbol? ownContext = null;
+        var contexts = new List<(Location Location, INamedTypeSymbol Context, IReadOnlyList<ITypeSymbol> Path)>();
+        var storage = false;
         foreach (var parameter in handler.InstanceConstructors.SelectMany(constructor => constructor.Parameters))
         {
             // A record's copy constructor has no syntax of its own.
@@ -127,7 +130,7 @@ public sealed class HandlerDependencyAnalyzer : DiagnosticAnalyzer
 
             foreach (var (kind, path) in Reach(parameter.Type, implementations.Value))
             {
-                var through = string.Join("' → '", path.Select(type => type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)));
+                var through = Through(path);
                 switch (kind)
                 {
                     case Kind.Dispatcher:
@@ -141,15 +144,28 @@ public sealed class HandlerDependencyAnalyzer : DiagnosticAnalyzer
                         context.ReportDiagnostic(Diagnostic.Create(SecondConnection, location, handler.Name, through));
                         break;
                     case Kind.Context when transactional:
-                        var reached = (INamedTypeSymbol)path[path.Count - 1];
-                        ownContext ??= reached;
-                        if (!SymbolEqualityComparer.Default.Equals(ownContext, reached))
-                            context.ReportDiagnostic(Diagnostic.Create(SecondConnection, location, handler.Name, through));
+                        contexts.Add((location, (INamedTypeSymbol)path[path.Count - 1], path));
+                        break;
+                    case Kind.Storage:
+                        storage = true;
                         break;
                 }
             }
         }
+
+        // The command's own context: a KotoDbContext, or the one its repository takes. Next to Koto's storage whose
+        // context is out of sight, none of the others is; without either, the first one reached is.
+        var own = contexts.FirstOrDefault(c => Derives(c.Context, "Koto.Infrastructure.EFCore", "KotoDbContext") || c.Path.Any(IsStorage)).Context
+                  ?? (storage ? null : contexts.FirstOrDefault().Context);
+        foreach (var (location, reached, path) in contexts)
+        {
+            if (!SymbolEqualityComparer.Default.Equals(own, reached))
+                context.ReportDiagnostic(Diagnostic.Create(SecondConnection, location, handler.Name, Through(path)));
+        }
     }
+
+    private static string Through(IReadOnlyList<ITypeSymbol> path) =>
+        string.Join("' → '", path.Select(type => type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)));
 
     // Whether the type handles a command or a domain event, and whether that runs in a transaction; null for any other type.
     private static bool? Handles(INamedTypeSymbol type)
@@ -183,10 +199,19 @@ public sealed class HandlerDependencyAnalyzer : DiagnosticAnalyzer
                 return;
             }
 
-            if (current is not INamedTypeSymbol named || !named.Locations.Any(l => l.IsInSource)) return;
-            var next = named.TypeKind == TypeKind.Interface
-                ? implementations[named.OriginalDefinition].Select(implementation => (ITypeSymbol)implementation)
-                : named.InstanceConstructors.SelectMany(constructor => constructor.Parameters).Select(parameter => parameter.Type);
+            var named = current as INamedTypeSymbol;
+            var inSource = named is not null && named.Locations.Any(l => l.IsInSource);
+            List<ITypeSymbol> next = named is null || !inSource ? []
+                : named.TypeKind == TypeKind.Interface
+                    ? implementations[named.OriginalDefinition].Select(implementation => (ITypeSymbol)implementation).ToList()
+                    : named.InstanceConstructors.SelectMany(constructor => constructor.Parameters).Select(parameter => parameter.Type).ToList();
+            // Koto's storage whose context is not in this project: a package's repository, or a port implemented elsewhere.
+            if (IsStorage(current) && next.Count == 0)
+            {
+                found.Add((Kind.Storage, [.. path]));
+                return;
+            }
+
             foreach (var dependency in next)
                 Walk(dependency, [.. path, dependency]);
         }
@@ -206,6 +231,14 @@ public sealed class HandlerDependencyAnalyzer : DiagnosticAnalyzer
             return Kind.Context;
         return null;
     }
+
+    // Koto's storage of a command: a repository, an event-sourced repository or the unit of work, or a type built on one.
+    private static bool IsStorage(ITypeSymbol type) =>
+        IsStorageContract(type) || type.AllInterfaces.Any(IsStorageContract);
+
+    private static bool IsStorageContract(ITypeSymbol type) =>
+        Is(type, "Koto.Application", "IRepository`2") || Is(type, "Koto.Application", "IEventSourcedRepository`2")
+        || Is(type, "Koto.Application", "IUnitOfWork");
 
     private static bool IsDispatcher(ITypeSymbol? type) =>
         type is not null && (Is(type, "Koto.Application", "ICqrsDispatcher") || type.AllInterfaces.Any(i => Is(i, "Koto.Application", "ICqrsDispatcher")));

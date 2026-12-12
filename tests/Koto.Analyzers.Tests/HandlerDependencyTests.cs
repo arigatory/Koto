@@ -38,6 +38,11 @@ public class HandlerDependencyTests
             public interface IDbContextFactory<TContext> where TContext : DbContext { }
         }
 
+        namespace Koto.Infrastructure.EFCore
+        {
+            public abstract class KotoDbContext : Microsoft.EntityFrameworkCore.DbContext { }
+        }
+
         namespace Marten
         {
             public interface IDocumentStore { }
@@ -235,6 +240,75 @@ public class HandlerDependencyTests
             "other until they fail. Read inside the command through the command's own connection and transaction: " +
             "a repository, the command's DbContext or IDocumentSession.");
         found[4].Message.Should().Contain("through 'Reports' → 'ReportsContext'");
+    }
+
+    [Fact]
+    public async Task A_context_next_to_the_command_s_repository_is_a_second_connection()
+    {
+        // review4-runtime 4: the repository of the package has no source here, and the read model's context was taken
+        // for the command's own. A context that is not a KotoDbContext next to Koto's storage is a second connection.
+        var found = await Analyze("""
+            public sealed class Item(Guid id) : AggregateRoot<Guid>(id);
+            public interface IItems : IRepository<Item, Guid>;
+            public sealed class WriteContext : Koto.Infrastructure.EFCore.KotoDbContext { }
+            public sealed class Reports(ReportsContext db);
+
+            public sealed class RepositoryPlusReadModel(IRepository<Item, Guid> items, ReportsContext reads) : ICommandHandler<Ship>
+            {
+                public Task<AppResult> HandleAsync(Ship command, CancellationToken ct = default) => Task.FromResult(AppResult.Ok);
+            }
+
+            public sealed class PortPlusReadModel(IItems items, Reports reports) : IDomainEventHandler<Placed>
+            {
+                public Task<AppResult> HandleAsync(Placed placed, CancellationToken ct) => Task.FromResult(AppResult.Ok);
+            }
+
+            public sealed class UnitOfWorkPlusReadModel(IUnitOfWork unitOfWork, ReportsContext reads) : ICommandHandler<Place, Guid>
+            {
+                public Task<AppResult<Guid>> HandleAsync(Place command, CancellationToken ct = default) => Task.FromResult<AppResult<Guid>>(command.OrderId);
+            }
+
+            // review4-core Н4-9 (F7): the command's own context is the KotoDbContext, whatever the order of the parameters.
+            public sealed class ReadModelFirst(Reports reports, WriteContext db) : ICommandHandler<Ship>
+            {
+                public Task<AppResult> HandleAsync(Ship command, CancellationToken ct = default) => Task.FromResult(AppResult.Ok);
+            }
+            """);
+
+        found.Select(f => (f.Id, f.Code)).Should().Equal(
+            ("KOTO008", "ReportsContext reads"),
+            ("KOTO008", "Reports reports"),
+            ("KOTO008", "ReportsContext reads"),
+            ("KOTO008", "Reports reports"));
+        found[1].Message.Should().Contain("through 'Reports' → 'ReportsContext'");
+    }
+
+    [Fact]
+    public async Task The_command_s_own_context_next_to_its_repository_is_no_second_connection()
+    {
+        var found = await Analyze("""
+            public sealed class Item(Guid id) : AggregateRoot<Guid>(id);
+            public sealed class WriteContext : Koto.Infrastructure.EFCore.KotoDbContext { }
+            public interface IItems : IRepository<Item, Guid>;
+            public sealed class Items(ShopContext db) : IItems
+            {
+                public void Add(Item item) { }
+                public void Delete(Item item) { }
+                public Task<Item?> GetByIdAsync(Guid id, CancellationToken ct = default) => Task.FromResult<Item?>(null);
+            }
+
+            public sealed class WithKotoContext(IRepository<Item, Guid> items, IUnitOfWork unitOfWork, WriteContext db) : ICommandHandler<Ship>
+            {
+                public Task<AppResult> HandleAsync(Ship command, CancellationToken ct = default) => Task.FromResult(AppResult.Ok);
+            }
+
+            public sealed class WithTheRepositoryContext(IItems items, ShopContext db) : ICommandHandler<Place, Guid>
+            {
+                public Task<AppResult<Guid>> HandleAsync(Place command, CancellationToken ct = default) => Task.FromResult<AppResult<Guid>>(command.OrderId);
+            }
+            """);
+
+        found.Should().BeEmpty();
     }
 
     [Fact]
