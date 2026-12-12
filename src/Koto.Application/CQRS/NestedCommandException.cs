@@ -71,6 +71,10 @@ internal static class RunningCommand
         var flow = Live ?? (Current.Value = new Flow(Starter.Handler));
         var outer = flow.Running;
         flow.Running = handler;
+        // The handler runs inside the commit, but it is not the commit: the mark of a consumer's message is for the
+        // participants that write in the transaction after the handlers.
+        if (flow.Commit == CommitState.Running)
+            flow.Commit = CommitState.Handling;
         return outer;
     }
 
@@ -79,6 +83,8 @@ internal static class RunningCommand
         if (Live is not { } flow)
             return;
         flow.Running = outer;
+        if (flow.Commit == CommitState.Handling)
+            flow.Commit = CommitState.Running;
         if (outer is null && flow.StartedBy == Starter.Handler)
             flow.Over = true;
     }
@@ -103,11 +109,13 @@ internal static class RunningCommand
         // Without a flow the behavior runs without the dispatcher (a test): the attempt starts one.
         var flow = Live ?? (Current.Value = new Flow(Starter.Attempt));
         flow.OutgoingCalls = 0;
-        flow.CommitAllowed = false;
-        flow.Committing = false;
+        flow.Commit = CommitState.None;
         flow.Transaction = command;
         return flow;
     }
+
+    /// <summary>The behavior that holds the transaction is about to commit it: the one commit of the attempt.</summary>
+    public static void AllowTheCommit(Flow flow) => flow.Commit = CommitState.Allowed;
 
     /// <summary>The attempt committed. In a step of a consumer's message that was the commit of the message.</summary>
     public static void Committed(Flow flow)
@@ -120,8 +128,7 @@ internal static class RunningCommand
     public static void EndAttempt(Flow flow)
     {
         flow.Transaction = null;
-        flow.CommitAllowed = false;
-        flow.Committing = false;
+        flow.Commit = CommitState.None;
         if (flow.StartedBy == Starter.Attempt)
             flow.Over = true;
     }
@@ -144,14 +151,27 @@ internal static class RunningCommand
     /// </summary>
     public static Flow EnterConsumer(string consumer, Type? command, object? mark)
     {
+        var outer = Live;
+        if (outer is { StartedBy: Starter.Consumer, Step: { } running })
+        {
+            // A step of its own would replace the rules of the message it runs in: a command sent in it would commit
+            // while the consumer computes its command, or apart from the message's mark.
+            throw new InvalidOperationException(
+                $"Koto: {consumer} started a step of a message while {running.Consumer} " +
+                (running.Command is null ? "computed its command (ToCommandAsync)" : $"was sending its command {running.Command.Name}") +
+                ". A step of a consumer's message does not run inside another one: a consumer's message is one command " +
+                "and one commit, and a command sent in a step of its own would commit apart from that message and its " +
+                "mark \"consumed\". Return the command from ToCommandAsync instead of handling a message there; what " +
+                "must follow is the next message: an integration event of the command, whose consumer sends the next " +
+                "command.");
+        }
+
         // A consumer invoked inside a command (IMessageBus.InvokeAsync from a handler) still runs inside it: the
         // command it sends is a nested one, and the transaction of the outer command stays the one it sees.
-        var outer = Live;
-        var inside = outer is { StartedBy: Starter.Consumer } ? outer.Step?.Inside : outer;
         var flow = new Flow(Starter.Consumer)
         {
             Running = outer?.Running,
-            Step = new ConsumerStep(consumer, command, mark, inside),
+            Step = new ConsumerStep(consumer, command, mark, inside: outer),
         };
         Current.Value = flow;
         return flow;
@@ -159,10 +179,11 @@ internal static class RunningCommand
 
     /// <summary>
     /// The mark of the consumer's message, for the commit that carries it: non-null only while a unit of work commits
-    /// an attempt of the consumer's command in this flow, after <see cref="EnsureTheCommandCommits"/> let it. The
-    /// handler, a commit of anything else and a task that outlived the command or the step get null.
+    /// an attempt of the consumer's command in this flow, after <see cref="EnsureTheCommandCommits"/> let it, and
+    /// outside its domain event handlers. The command's handler, a domain event handler of the commit, a commit of
+    /// anything else and a task that outlived the command or the step get null.
     /// </summary>
-    public static object? MarkOfTheMessage => Live is { Committing: true, Step: { } step } ? step.Mark : null;
+    public static object? MarkOfTheMessage => Live is { Commit: CommitState.Running, Step: { } step } ? step.Mark : null;
 
     /// <summary>
     /// Throws when a unit of work commits in this flow and the commit is not the one of a command's transaction, made
@@ -187,12 +208,12 @@ internal static class RunningCommand
 
         if (flow.Transaction is { } command)
         {
-            if (flow.CommitAllowed)
+            if (flow.Commit == CommitState.Allowed)
             {
-                flow.CommitAllowed = false;
+                flow.Commit = CommitState.None;
                 if (step is not null)
                     EnsureTheMessageCommits(step, command);
-                flow.Committing = true;
+                flow.Commit = CommitState.Running;
                 return;
             }
 
@@ -262,6 +283,22 @@ internal static class RunningCommand
         Consumer,
     }
 
+    /// <summary>The one commit of an attempt, from the behavior that allows it to the end of the attempt.</summary>
+    internal enum CommitState : byte
+    {
+        /// <summary>No commit is expected: any commit of a unit of work in the flow throws.</summary>
+        None,
+
+        /// <summary>The behavior that holds the transaction is about to commit it.</summary>
+        Allowed,
+
+        /// <summary>The sensor let the commit through: the unit of work saves and its participants write.</summary>
+        Running,
+
+        /// <summary>A domain event handler of that commit runs.</summary>
+        Handling,
+    }
+
     /// <summary>The state of one flow; see <see cref="RunningCommand"/>.</summary>
     internal sealed class Flow(Starter startedBy)
     {
@@ -277,11 +314,8 @@ internal static class RunningCommand
         /// <summary>The calls to other systems made in the attempt.</summary>
         public int OutgoingCalls;
 
-        /// <summary>Set by the behavior right before its commit: the one commit of the attempt.</summary>
-        public bool CommitAllowed;
-
-        /// <summary>The one commit of the attempt runs: the sensor let it.</summary>
-        public bool Committing;
+        /// <summary>Where the one commit of the attempt is.</summary>
+        public CommitState Commit;
 
         /// <summary>Set when the starter is done; read by tasks that outlived it, on other threads.</summary>
         public volatile bool Over;

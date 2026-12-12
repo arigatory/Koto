@@ -27,19 +27,37 @@ public sealed class CommandFlowTests
 
         /// <summary>The transaction a consumer invoked inside a command sees.</summary>
         public Type? TransactionSeenByAConsumerInside { get; set; }
+
+        /// <summary>The commit raises a domain event, as an aggregate the command changed would.</summary>
+        public bool TheCommitRaisesAnEvent { get; set; }
+
+        /// <summary>What a domain event handler of the commit got as the mark.</summary>
+        public object? MarkSeenByADomainEventHandler { get; set; } = "not asked";
     }
 
     /// <summary>A unit of work the way the README shows one: the commit asks the sensor first.</summary>
-    private sealed class JournalUnitOfWork(Journal journal) : IUnitOfWork
+    private sealed class JournalUnitOfWork(Journal journal, DomainEventDispatcher events) : IUnitOfWork
     {
         public Task BeginTransactionAsync(CancellationToken ct = default) => Task.CompletedTask;
 
-        public Task CommitAsync(CancellationToken ct = default)
+        public async Task CommitAsync(CancellationToken ct = default)
         {
             CommandTransaction.EnsureTheCommandCommits();
+            if (journal.TheCommitRaisesAnEvent)
+            {
+                IReadOnlyList<IDomainEvent> raised = [new Charged()];
+                await events.DispatchAsync(
+                    _ =>
+                    {
+                        var round = raised;
+                        raised = [];
+                        return Task.FromResult(round);
+                    },
+                    ct);
+            }
+
             journal.MarksAtCommit.Enqueue(CommandTransaction.MarkOfTheMessage); // what a commit participant would get
             Interlocked.Increment(ref journal.Commits);
-            return Task.CompletedTask;
         }
 
         public Task RollbackAsync(CancellationToken ct = default) => Task.CompletedTask;
@@ -137,6 +155,17 @@ public sealed class CommandFlowTests
         }
     }
 
+    private sealed record Charged : DomainEvent;
+
+    private sealed class OnCharged(Journal journal) : IDomainEventHandler<Charged>
+    {
+        public Task<AppResult> HandleAsync(Charged charged, CancellationToken ct)
+        {
+            journal.MarkSeenByADomainEventHandler = CommandTransaction.MarkOfTheMessage;
+            return Task.FromResult(AppResult.Ok);
+        }
+    }
+
     private sealed record Rang : DomainEvent;
 
     /// <summary>Stays in the handler until the test lets it go.</summary>
@@ -182,6 +211,7 @@ public sealed class CommandFlowTests
         services.AddScoped<ICommandHandler<Charge>, ChargeHandler>();
         services.AddScoped<ICommandHandler<Refund>, RefundHandler>();
         services.AddScoped<IDomainEventHandler<Rang>, OnRang>();
+        services.AddScoped<IDomainEventHandler<Charged>, OnCharged>();
         services.AddKotoApplication(o =>
         {
             if (auditFirst)
@@ -579,5 +609,81 @@ public sealed class CommandFlowTests
         (await SendAsync(provider, new Charge())).IsSuccess.Should().BeTrue();
 
         journal.Commits.Should().Be(2);
+    }
+
+    // ── A step of a message does not run inside another one (recheck of round 5, П-1) ──
+
+    // ToCommandAsync wraps a command of its own into a step of its own. The inner step would replace the rule of the
+    // outer one, "nothing commits while the consumer computes its command".
+    [Fact]
+    public async Task A_step_inside_the_computing_step_is_refused_and_its_command_does_not_run()
+    {
+        var journal = new Journal();
+        await using var provider = Service(journal);
+
+        var compute = () => AsAConsumer("Billing.ChargeOnOrder", commandSent: false, () =>
+            CommandTransaction.OnlyTheCommandCommits("Billing.RefundOnOrder", typeof(Refund), mark: null, () => SendAsync(provider, new Refund())));
+
+        (await compute.Should().ThrowAsync<InvalidOperationException>())
+            .WithMessage("*Billing.RefundOnOrder started a step of a message while Billing.ChargeOnOrder computed its command*")
+            .WithMessage("*does not run inside another one*");
+        journal.Commits.Should().Be(0);
+        journal.Handled.Should().Be(0);
+    }
+
+    // A wrapper of the dispatcher that met "One command per message" and wrapped its second command into a step of its
+    // own: that command would commit without the mark, apart from the work of the message.
+    [Fact]
+    public async Task A_step_inside_the_sending_step_is_refused_and_its_command_does_not_run()
+    {
+        var journal = new Journal();
+        await using var provider = Service(journal);
+
+        var send = () => AsAConsumer(
+            "Billing.ChargeOnOrder",
+            commandSent: true,
+            async () =>
+            {
+                _ = await CommandTransaction.OnlyTheCommandCommits(
+                    "Billing.RefundOnOrder", typeof(Refund), mark: null, () => SendAsync(provider, new Refund()));
+                return await SendAsync(provider, new Charge());
+            },
+            mark: new object());
+
+        (await send.Should().ThrowAsync<InvalidOperationException>())
+            .WithMessage("*Billing.RefundOnOrder started a step of a message while Billing.ChargeOnOrder was sending its command Charge*");
+        journal.Commits.Should().Be(0);
+        journal.Handled.Should().Be(0);
+    }
+
+    // A consumer invoked inside the command of the step (IMessageBus.InvokeAsync from its handler) runs inside that
+    // command, not inside the step: it computes its command as before and sees the command's transaction.
+    [Fact]
+    public async Task A_consumer_invoked_inside_the_command_of_a_step_is_not_a_step_inside_a_step()
+    {
+        var journal = new Journal();
+        await using var provider = Service(journal);
+
+        var result = await AsAConsumer("Billing.ChargeOnOrder", commandSent: true, () => SendAsync(provider, new Charge("a consumer inside")));
+
+        result.IsSuccess.Should().BeTrue();
+        journal.TransactionSeenByAConsumerInside.Should().Be(typeof(Charge));
+        journal.Commits.Should().Be(1);
+    }
+
+    // ── The mark is for the participants of the commit, not for its domain event handlers (recheck, П-2) ──
+
+    [Fact]
+    public async Task A_domain_event_handler_of_the_commit_gets_no_mark_and_the_participant_after_it_does()
+    {
+        var journal = new Journal { TheCommitRaisesAnEvent = true };
+        await using var provider = Service(journal);
+        var mark = new object();
+
+        var result = await AsAConsumer("Billing.ChargeOnOrder", commandSent: true, () => SendAsync(provider, new Charge()), mark);
+
+        result.IsSuccess.Should().BeTrue();
+        journal.MarkSeenByADomainEventHandler.Should().BeNull("a handler runs in the commit, but it is not the one that writes the mark");
+        journal.MarksAtCommit.Should().Equal(mark);
     }
 }

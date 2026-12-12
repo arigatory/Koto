@@ -149,7 +149,7 @@ public sealed class TransactionBehavior<TRequest, TResponse> : IPipelineBehavior
                 return response;
             }
 
-            flow.CommitAllowed = true;
+            RunningCommand.AllowTheCommit(flow);
             await _uow.CommitAsync(ct).ConfigureAwait(false);
             RunningCommand.Committed(flow);
             outcome = TransactionTelemetry.Committed;

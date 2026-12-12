@@ -37,6 +37,10 @@ public static class CommandTransaction
     /// the message. The rule holds for the step and what it awaits, and ends with it: the caller's flow is never
     /// marked, and a task the step started without awaiting it is free once the step is over.
     /// </summary>
+    /// <exception cref="InvalidOperationException">
+    /// The flow is a step of a consumer's message already: a step does not run inside another one. A consumer invoked
+    /// inside a command (also the command of a step) runs inside that command and is not refused.
+    /// </exception>
     /// <param name="consumer">The consumer, as the exception names it.</param>
     /// <param name="command">
     /// <c>null</c> while the consumer computes its command: nothing commits yet. The type of the command while the
@@ -67,9 +71,10 @@ public static class CommandTransaction
     /// <summary>
     /// For an <see cref="ICommitParticipant"/> of a consumer of messages: the <c>mark</c> the consumer gave to
     /// <see cref="OnlyTheCommandCommits"/>, while a unit of work commits an attempt of the consumer's command in this
-    /// flow (after <see cref="EnsureTheCommandCommits"/> let that commit through), and <c>null</c> everywhere else: in
-    /// the handler, in a commit of anything else, in a task that outlived the command or the message. So the mark
-    /// goes into the transaction of the message's command and into no other.
+    /// flow (after <see cref="EnsureTheCommandCommits"/> let that commit through, and outside the domain event handlers
+    /// that commit runs), and <c>null</c> everywhere else: in the command's handler, in a domain event handler, in a
+    /// commit of anything else, in a task that outlived the command or the message. So the mark goes into the
+    /// transaction of the message's command and into no other.
     /// </summary>
     public static object? MarkOfTheMessage => RunningCommand.MarkOfTheMessage;
 
