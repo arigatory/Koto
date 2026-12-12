@@ -15,6 +15,7 @@ internal static class TestPostgres
 
     private static async Task<PostgreSqlContainer> StartAsync()
     {
+        TestDocker.Required("Postgres");
         var container = new PostgreSqlBuilder("postgres:17-alpine")
             // Many databases, many pools, parallel test classes: the default 100 connections were per container before.
             // fsync and synchronous_commit only decide whether a crash of the Postgres server loses the last commits;

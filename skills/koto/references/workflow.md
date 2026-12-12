@@ -32,6 +32,7 @@ Any decision someone might later ask "why?" about gets an ADR (pattern: `adr/ADR
 - A rule an agent or a user could get wrong is better checked by a mechanism (analyzer, start-up check, one-line test) than written down; when one is added, shorten the skill to "what the build/start says".
 - A change to the happy path goes into `samples/Shop` first: README and skill snippets are copied from it by `python3 scripts/sync-snippets.py` (CI runs it with `--check`).
 - Warnings are errors; `ConfigureAwait(false)` in libraries (CA2007 = error).
+- While working run the fast tests of the touched packages, before a commit the full suite: tests that need Docker carry `[Trait("Category", "Integration")]` and the loop runs `dotnet test --filter "Category!=Integration"` (in the Koto repo `scripts/test-fast.sh`, then `scripts/test-all.sh`); CI runs everything.
 
 ## 5. Definition of done
 

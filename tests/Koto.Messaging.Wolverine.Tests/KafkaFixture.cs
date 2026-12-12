@@ -1,3 +1,4 @@
+using Koto.Tests.Shared;
 using Testcontainers.Kafka;
 
 namespace Koto.Messaging.Wolverine.Tests;
@@ -13,7 +14,11 @@ public sealed class KafkaFixture : IAsyncLifetime
 
     public string BootstrapAddress => _kafka.GetBootstrapAddress();
 
-    public Task InitializeAsync() => _kafka.StartAsync();
+    public Task InitializeAsync()
+    {
+        TestDocker.Required("Kafka");
+        return _kafka.StartAsync();
+    }
 
     public Task DisposeAsync() => _kafka.DisposeAsync().AsTask();
 }

@@ -38,6 +38,14 @@ Open-source набор NuGet-пакетов для DDD, CQRS, Event Sourcing и 
 - Скилл для агентов-потребителей: `skills/koto/` (источник правды, публикуется с репо; `~/.claude/skills/koto` у автора — симлинк на него).
   Меняется вместе с публичным API и README: конвенции, чеклист миграции, `koto-version` во frontmatter.
 
+## Тесты: быстрый цикл и полный набор
+- Во время работы — быстрые тесты затронутых пакетов: `scripts/test-fast.sh` (проекты, которые задевают незакоммиченные
+  правки; `scripts/test-fast.sh main` — плюс коммиты ветки, `--all` — все быстрые, ~10 с). Это всё, кроме тестов с
+  `[Trait("Category", "Integration")]` (Docker: Postgres, Kafka).
+- Перед коммитом — полный набор: `scripts/test-all.sh` (= `dotnet test Koto.slnx`, как в CI, ~35 с).
+- Новый тестовый класс с контейнером — с трейтом `Integration`, иначе быстрый прогон падает с подсказкой (`tests/Shared/TestDocker.cs`).
+  Postgres — `TestPostgres.CreateDatabaseAsync()`: один контейнер на сборку, своя база на тест; контейнер на класс не заводить.
+
 ## Стек (все MIT/Apache 2.0)
 - Messaging: **Wolverine** + WolverineFx.Kafka
 - Event Sourcing: **Marten** (PostgreSQL)

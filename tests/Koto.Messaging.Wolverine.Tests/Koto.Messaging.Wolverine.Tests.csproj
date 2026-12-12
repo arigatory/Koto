@@ -27,6 +27,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Docker tests carry the trait Integration. -->
+    <Compile Include="..\Shared\TestDocker.cs" Link="Shared\TestDocker.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\Koto.Messaging.Wolverine\Koto.Messaging.Wolverine.csproj" />
     <ProjectReference Include="..\..\src\Koto.Infrastructure.Http\Koto.Infrastructure.Http.csproj" />
     <ProjectReference Include="..\Fixtures\ParcelContracts\ParcelContracts.csproj" />
