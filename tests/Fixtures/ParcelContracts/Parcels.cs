@@ -17,3 +17,6 @@ public sealed record ParcelLost : IntegrationEvent
 {
     public const string Topic = "tests.parcel-lost";
 }
+
+/// <summary>A query declared in a contracts project that <c>AddKotoApplication</c> does not scan.</summary>
+public sealed record ParcelWeightQuery : IQuery<int>;

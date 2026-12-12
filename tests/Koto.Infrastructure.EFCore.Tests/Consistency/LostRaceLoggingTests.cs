@@ -10,6 +10,7 @@ namespace Koto.Infrastructure.EFCore.Tests.Consistency;
 /// <summary>
 /// probe4-transfer Н3, the owner's decision 6: a statement that lost a race for a row (a deadlock, a serialization
 /// failure, a lock timeout) is an ordinary event under load that <c>TransactionBehavior</c> repeats or answers with 409.
+/// So is a lost race for a key (a unique violation, <c>23505</c>): a client's repeat of a creation (fifth review).
 /// EF Core logs it at <c>Debug</c> without a stack trace, as the README promises; any other database error stays an error.
 /// </summary>
 [Trait("Category", "Integration")] // Docker
@@ -79,6 +80,47 @@ public sealed class LostRaceLoggingTests(PostgresFixture postgres) : IClassFixtu
         efCore.Should().NotContain(e => e.Level >= LogLevel.Error);
         efCore.Should().Contain(e => e.Id.Id == 20102 && e.Level == LogLevel.Debug && e.Exception == null,
             "the failed command is still visible at Debug");
+    }
+
+    private sealed record OpenTheAccount(AccountId Id) : ICommand;
+
+    private sealed class OpenTheAccountHandler(IRepository<Account, AccountId> accounts) : ICommandHandler<OpenTheAccount>
+    {
+        public Task<AppResult> HandleAsync(OpenTheAccount command, CancellationToken ct = default)
+        {
+            accounts.Add(new Account(command.Id, 10));
+            return Task.FromResult(AppResult.Ok);
+        }
+    }
+
+    [Fact]
+    public async Task A_taken_key_is_logged_by_EF_Core_at_Debug_without_the_exception()
+    {
+        var id = AccountId.New();
+        await using (var setup = NewDb())
+        {
+            setup.Accounts.Add(new Account(id, 10));
+            await setup.SaveChangesAsync();
+        }
+
+        var capture = new Capture();
+        var services = new ServiceCollection();
+        services.AddLogging(b => b.AddProvider(capture).SetMinimumLevel(LogLevel.Debug));
+        services.AddKotoEFCoreWithoutOutbox<BankDb>(o => o.UseNpgsql(postgres.ConnectionString));
+        services.AddKotoApplication(o => { o.AddTransactionBehavior(); o.ValidateHandlers = false; });
+        services.AddTransient<ICommandHandler<OpenTheAccount>, OpenTheAccountHandler>();
+        await using var service = services.BuildServiceProvider(validateScopes: true);
+        await using var scope = service.CreateAsyncScope();
+
+        var result = await scope.ServiceProvider.GetRequiredService<ICqrsDispatcher>().SendAsync(new OpenTheAccount(id));
+
+        result.FirstError.Code.Should().Be("general.aggregate.already-exists");
+        capture.Entries.Should().Contain(e => e.Id.Id == 1104 && e.Level == LogLevel.Warning);
+        capture.Entries.Should().NotContain(e => e.Level >= LogLevel.Error);
+        var efCore = FromEfCore(capture).ToList();
+        efCore.Should().Contain(e => e.Id.Id == 20102 && e.Level == LogLevel.Debug && e.Exception == null,
+            "the failed insert is still visible at Debug");
+        efCore.Should().Contain(e => e.Id.Id == 10000 && e.Level == LogLevel.Debug && e.Exception == null);
     }
 
     private sealed record WithdrawWhenTold(AccountId Id, int Amount) : ICommand;

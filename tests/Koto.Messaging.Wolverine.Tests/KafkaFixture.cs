@@ -10,15 +10,15 @@ namespace Koto.Messaging.Wolverine.Tests;
 /// </summary>
 public sealed class KafkaFixture : IAsyncLifetime
 {
-    private readonly KafkaContainer _kafka = new KafkaBuilder("confluentinc/cp-kafka:7.6.1").Build();
+    private KafkaContainer? _kafka;
 
-    public string BootstrapAddress => _kafka.GetBootstrapAddress();
+    public string BootstrapAddress => _kafka!.GetBootstrapAddress();
 
-    public Task InitializeAsync()
+    public async Task InitializeAsync()
     {
         TestDocker.Required("Kafka");
-        return _kafka.StartAsync();
+        _kafka = await ContainerStart.RunAsync("Kafka", () => new KafkaBuilder("confluentinc/cp-kafka:7.6.1").Build());
     }
 
-    public Task DisposeAsync() => _kafka.DisposeAsync().AsTask();
+    public Task DisposeAsync() => _kafka?.DisposeAsync().AsTask() ?? Task.CompletedTask;
 }
