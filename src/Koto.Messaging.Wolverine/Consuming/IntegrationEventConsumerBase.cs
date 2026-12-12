@@ -58,8 +58,8 @@ namespace Koto.Messaging.Wolverine.Consuming;
 /// (<c>general.aggregate.conflict</c>), or a refusal <see cref="IsTooEarly"/> recognises, did not answer: the event is
 /// retried like after an exception, and each such attempt is logged at <c>Warning</c> without a stack trace. An
 /// exception releases the claim, is logged once at <c>Error</c> (by <c>LoggingBehavior</c> when it came out of a
-/// pipeline that has one, by the consumer otherwise) and goes to Wolverine's retry policy and, after the last attempt,
-/// to the dead letter queue.
+/// pipeline that has one, by the consumer otherwise) and goes to Wolverine's retry policy, which decides what follows:
+/// by default the event is retried and, after the last attempt, moved to the dead letter queue.
 /// </para>
 /// <para>
 /// The key includes the consumer's full type name: renaming or moving the class starts its deduplication over. Any name
@@ -197,7 +197,7 @@ public abstract class IntegrationEventConsumerBase<TEvent> : IWolverineHandler
         {
             await ReleaseAsync(eventId, holder).ConfigureAwait(false);
             ConsumerTelemetry.Consumed(_consumer, _eventType, "exception");
-            throw; // Wolverine retries it, then moves the message to the dead letter queue
+            throw; // the retry policy decides: by default Wolverine retries it, then moves it to the dead letter queue
         }
 
         if (result.IsFailure)

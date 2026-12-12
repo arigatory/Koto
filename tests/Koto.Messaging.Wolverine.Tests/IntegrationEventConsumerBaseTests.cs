@@ -354,6 +354,30 @@ public class IntegrationEventConsumerBaseTests
         logger.Entries.Should().Contain(e => e.Message.Contains("LoggingBehavior", StringComparison.Ordinal));
     }
 
+    // What follows a failed attempt is the retry policy's word, and a service may have a rule of its own for an
+    // exception type (OnException<PartnerDidNotAnswerException>().Discard()): the consumer's line promises nothing,
+    // it names the default. Both lines: the consumer's own Error (2014) and the Debug one next to LoggingBehavior (2015).
+    [Theory]
+    [InlineData(false, LogLevel.Error)]
+    [InlineData(true, LogLevel.Debug)]
+    public async Task A_failed_attempt_says_the_retry_policy_decides_what_follows_and_names_the_default(
+        bool throughLoggingBehavior, LogLevel level)
+    {
+        var logger = new RecordingLogger<IntegrationEventConsumerBase<UserRegistered>>();
+        var dispatcher = new FakeDispatcher { Throw = !throughLoggingBehavior, ThrowThroughLoggingBehavior = throughLoggingBehavior };
+        var consumer = new ConsumerWithLog(dispatcher, Store(), logger);
+        var @event = new UserRegistered("ann") { OccurredAt = DateTimeOffset.UnixEpoch };
+
+        var act = () => consumer.HandleAsync(@event, EnvelopeFor(@event), CancellationToken.None);
+
+        await act.Should().ThrowAsync<InvalidOperationException>();
+        var line = logger.Entries.Should().ContainSingle(e => e.Message.Contains("failed on", StringComparison.Ordinal)).Which;
+        line.Level.Should().Be(level);
+        line.Message.Should()
+            .EndWith("the retry policy decides what follows: by default the event is retried, then moved to the dead letter queue")
+            .And.NotContain("will be");
+    }
+
     private sealed class ConsumerWithLog(
         FakeDispatcher dispatcher, IProcessedMessageStore store, ILogger<IntegrationEventConsumerBase<UserRegistered>> logger)
         : IntegrationEventConsumerBase<UserRegistered>(dispatcher, store, logger)

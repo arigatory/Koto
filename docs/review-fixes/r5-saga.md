@@ -101,8 +101,10 @@ samples/Bonus/load/w6.sh [выводов=100] [простой, с=240]   # ми�
 одинаковым счётчиком запросов, то есть три числа относятся к одному моменту (иначе чтение «у нас» и «у партнёра» в
 разные моменты давало бы ложное превышение). Код выхода ненулевой, если: снимок выше исходной суммы; конец не равен
 исходной; ключ расходится (у нас `Credited` — у партнёра не `credited`/`held`, у нас `Refused` — у партнёра
-`credited`/`held`, ключ партнёра нам неизвестен); кто-то остался ждать (то есть без replay DLQ не сошлось). Мёртвые
-письма считаются и печатаются, replay не делается никогда.
+`credited`/`held`, ключ партнёра нам неизвестен); кто-то остался ждать (то есть без replay DLQ не сошлось); осталось
+хотя бы одно мёртвое письмо. `DEAD_LETTERS=any` снимает последнее требование — для прогона на политике повторов по
+умолчанию (строка правила в `Program.cs` снята): там сообщения шагов умирают за время простоя. Replay не делается
+никогда.
 
 ## Метки сниппетов (для потока Е)
 
@@ -126,6 +128,7 @@ samples/Bonus/load/w6.sh [выводов=100] [простой, с=240]   # ми�
 | `saga-kinds-of-credit` | 11 | отличие видов 2 и 3: три ветки задачи | там же |
 | `saga-kind-hold` | 9 | вид 1: три ветки задачи | `Bonus.Worker/Jobs/SettleTopUps.cs` |
 | `saga-wiring` | 5 | подключение задач | `Bonus.Worker/Program.cs` |
+| `saga-discard` | 4 | правило сервиса: сообщение шага, на который партнёр не ответил, не повторяется и не хранится | там же |
 
 Имена совпадают с черновиком рецепта (`ConfirmCreditCommand`, `StartCancellingCommand`, `RefuseWithdrawalCommand`,
 `ConfirmCancelCommand`, `RejectCancelCommand`, `PartnerSteps.CreditStepAsync` / `CancelStepAsync`, `SettleWithdrawals`,
@@ -169,6 +172,9 @@ samples/Bonus/load/w6.sh [выводов=100] [простой, с=240]   # ми�
    сообщение за время простоя, хотя ничего не сломано и человеку делать нечего. Рекомендую: `ToCommandAsync` может
    вернуть «команды нет» (например, `null`): сообщение считается обработанным без отметки и без повторов. Тогда рецепт
    — «консьюмер делает шаг один раз, остальное задача», а DLQ и `Error` снова значат «нужен человек».
+   По решению оркестратора № 20 пример берёт уже принятую дорогу — правило сервиса по типу исключения
+   (`OnException<PartnerDidNotAnswerException>().Discard()`): мёртвых писем от простоя нет, повторов нет, остаётся
+   одна строка `Error` 2014 на сообщение. С ответом «команды нет» не было бы и её; предложение владельцу в силе.
 2. **`RemoteError` не несёт HTTP-статус** (ревью, В3): рецепт не может отличить отказ партнёра (4xx с кодом) от сбоя с
    тем же кодом в теле 5xx. В примере обход — клиент не читает тело у ≥500 и 429. Рекомендую: статус в `RemoteError`
    либо `ReadResultAsync`, который на ≥500 и 429 конверт не читает. Уходит владельцу предложением.
@@ -205,8 +211,8 @@ For the saga recipe (facts in the sample's final names):
 >   the operation up.
 > - **One step, two callers.** A step is a call to the partner under the operation's key plus the command that records
 >   the answer; it returns `null` when the answer is unknown. The consumer makes it once the intent is committed
->   (`?? throw`, default retries); the job makes it for everything that waits in the database, and only the job applies
->   the deadline. A cancellation and a release have no message at all.
+>   (`?? throw new PartnerDidNotAnswerException(…)`); the job makes it for everything that waits in the database, and
+>   only the job applies the deadline. A cancellation and a release have no message at all.
 > - **`IsRefusal`.** A refusal is a 4xx whose every code the partner's contract lists for that call. A timeout, a broken
 >   connection, 5xx and 429 whatever their body (the client does not read it: `saga-partner-client`), an open circuit,
 >   an empty or unreadable body, a bare 404 or 409, a code the list does not have — unknown: the call may have been
@@ -234,9 +240,12 @@ For the saga recipe (facts in the sample's final names):
 > - **Nothing waits in silence.** Once a run the job writes one `Error` line with the number of operations that have
 >   waited past the deadline, in any waiting state.
 > - **Every outcome command is idempotent by the aggregate's state**: the consumer and the job may send the same one.
-> - **Dead letters of the saga's steps are not replayed.** During an outage the step messages run out of retries and
->   land in the dead letter queue; the job makes the same step for everything that still waits, so there is nothing to
->   replay.
+> - **An outage of the partner leaves no dead letters.** The message is the fast path, the job makes the step, so a
+>   message whose step the partner did not answer is neither retried nor kept — a service-wide rule for the consumer's
+>   exception (`saga-discard`): `opts.Policies.OnException<PartnerDidNotAnswerException>().Discard();`. One `Error`
+>   line (2014) a message instead of one an attempt; the dead letter queue stays a sign of a real failure, because every
+>   other exception keeps Koto's retries. Only consumers of a step that a job makes too may throw this exception.
+>   Without the rule the saga is as correct: the step messages die during the outage and need no replay.
 
 Migration guide: nothing.
 
@@ -321,3 +330,53 @@ FastEndpoints правит второй тестовый хост, когда п
 Postgres); `scripts/test-fast.sh --all` — 17 проектов зелёные; `sync-snippets.py --check` и `check-skill-names.py`
 чистые; дымовой `KILL=0 LOSING=8 SETTLE=60 TOP_UPS=110 load/w6.sh 120 10` — `OK`, 230 операций, максимум 40 000 из
 40 000, конец 40 000.
+
+## Шум после простоя (решение оркестратора № 20)
+
+Находка новичков: после простоя партнёра все сообщения шагов саги лежат в мёртвых письмах, журнал забит строками `Error`
+повторов. Влита `fix/review-2026-12` (`e8e8c2a`, поток Б; моя ветка уже была в ней — слияние перемоткой).
+
+- **Правило** — `Bonus.Worker/Program.cs`, сниппет `saga-discard`:
+  `opts.Policies.OnException<PartnerDidNotAnswerException>().Discard();` с комментарием-правилом. Дорога из README
+  `Koto.Messaging.Wolverine`: правило сервиса по типу исключения выигрывает у общей политики Koto. Публичный API не
+  менялся, флагов в приложении нет.
+- **Кто бросает исключение** (проверено по коду): только `CreditAtThePartner` и `HoldAtThePartner`, в `?? throw` после
+  шага, вернувшего `null`. Оба шага покрыты задачами: вывод в `AwaitingPartner` и пополнение в `AwaitingHold` входят в
+  общий фильтр ожидающих (`WaitingInPostgresTests`). Отмена и снятие удержания сообщений не имеют вовсе.
+- **Транспортные сбои приходят в шаг результатом, а не исключением**: `PartnerClient.SendAsync` выполняется внутри
+  задачи, которую ждёт `ReadResultAsync`, и библиотека превращает `HttpRequestException`, `TimeoutRejectedException`,
+  `BrokenCircuitException` и таймаут `HttpClient` в `general.remote.*`; нечитаемый 2xx клиент ловит сам. Каждый случай —
+  строка `IsRefusalTests.Is_unknown_so_no_step_confirms_or_refuses` (обработчик HTTP бросает само исключение), шаг
+  возвращает `null`. Приводить что-либо к исключению в `PartnerSteps` не пришлось. Любое другое исключение консьюмера
+  (настоящий сбой) по-прежнему идёт в повторы Koto и в мёртвые письма.
+- **Датчик**: `load/saga-check.py` требует 0 мёртвых писем; `DEAD_LETTERS=any` снимает требование — для прогона на
+  политике по умолчанию (строка правила снята). Проверено: без правила тот же прогон падает с
+  `FAIL: 60 dead letters: the outage of the partner must leave none`.
+- **Тест на настоящем хосте Wolverine в `Bonus.Tests` не добавлял**: правило — строка `Program.cs` (top-level), хост в
+  тесте повторил бы эту строку, а не проверил её; сам приоритет правила сервиса над политикой Koto уже закреплён в
+  библиотеке (`OwnRetryPolicyTests`). Строку в `Program.cs` держит датчик `load/` (W5, W6, дымовой прогон).
+- **Модель доставки в тестах не ослаблена**: сообщение, консьюмер которого не получил ответа, в тестах остаётся и может
+  прийти позже — это более тяжёлый случай (позднее сообщение после падения воркера), комментарий в `BonusAndPartner`
+  это говорит.
+- **README примера**: абзац «No dead letters after an outage» переписан под правило; пункт «The message» и шапки
+  `load/saga-outage.sh`, `load/w6.sh` — тоже. Тексты для потока Е обновлены (пункт «An outage of the partner leaves no
+  dead letters», сниппет `saga-discard`).
+
+Дымовой прогон `KILL=0 LOSING=8 SETTLE=60 TOP_UPS=20 load/w6.sh 40 150` (60 операций, простой 150 с — дольше лестницы
+повторов), оба раза сумма на 59 снимках не выше 40 000, конец 40 000, `Credited=20, Refused=40`, никто не ждёт:
+
+| | Мёртвых писем | Строк `Error` в журнале воркера | из них 2014 | Строк в журнале |
+|---|---|---|---|---|
+| без правила (политика по умолчанию) | 60 | 506 | 420 (7 попыток × 60) | 6113 |
+| с правилом | 0 | 81 | 60 (1 × 60) | 1463 |
+
+Остальные строки `Error` с правилом: 11 — открытие предохранителя, 3 — повтор клиента HTTP, 7 — оповещения задач о
+ждущих дольше срока. Без правила к ним добавлялись 60 строк Wolverine о перемещении в мёртвые письма.
+
+Мелочь для библиотеки: текст 2014 говорит «the event will be retried or moved to the dead letter queue» и под правилом
+`Discard` — сообщение не будет ни повторено, ни сохранено. С ответом «команды нет» (находка 1) строки не было бы вовсе.
+
+Проверки: `dotnet build Koto.slnx` — 0 предупреждений; `Bonus.Tests` — 138 зелёных; `scripts/test-fast.sh --all` — 17
+проектов зелёные; `sync-snippets.py --check` и `check-skill-names.py` чистые. Длинный W6 с `kill -9` на правиле не
+запускал — он за оркестратором (после `kill -9` поднятый воркер заново получает свои сообщения, и они отбрасываются тем
+же правилом).

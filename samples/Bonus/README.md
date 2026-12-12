@@ -21,7 +21,8 @@ The rule behind the table: **ours + theirs is never above what there was**. Less
   the key the partner applied. Anything else — a timeout, 5xx and 429 whatever their body, a page of a proxy — is
   unknown, and the step is made again.
 - **The message** (`CreditAtThePartner`, `HoldAtThePartner`) is the fast path: it makes the step as soon as the intent
-  is committed, with Koto's default retries.
+  is committed. When the partner does not answer, the message is discarded (the rule in `Program.cs`): the job makes
+  the step, so there is nothing to retry and nothing to keep.
 - **The job** (`SettleWithdrawals`, `SettleTopUps`, every 15 seconds) is the guarantee: it reads what waits in the
   database, makes the same step, and applies the deadline. Nothing depends on a message arriving. Once a run it writes
   one `Error` line with the number of operations that have waited past the deadline.
@@ -58,9 +59,12 @@ samples/Bonus/load/w6.sh [withdrawals=100] [outage seconds=240]   # miles, gift 
 The partner does the work and loses every answer, then is down for longer than the deadline (2 minutes) and than the
 retries of a message; the worker is killed during the outage and started again. Every 3 seconds a snapshot goes to
 `snapshots.log`: ours, theirs, sum. The script exits with a non-zero code when a snapshot is above the initial sum, the
-end differs from it, a key differs between the two sides, or an operation is still waiting — dead letters are counted
-and never replayed.
+end differs from it, a key differs between the two sides, an operation is still waiting, or a dead letter is left.
 
-**Dead letters after an outage.** While the partner is down, the messages of the saga's steps (`PartnerCreditRequested`,
-`PartnerHoldRequested`) run out of retries and land in the dead letter queue. Do not replay them: the job makes the same
-step for everything that still waits.
+**No dead letters after an outage.** A consumer of a step the partner did not answer throws
+`PartnerDidNotAnswerException`, and the service has a rule for it in `Program.cs`:
+`opts.Policies.OnException<PartnerDidNotAnswerException>().Discard();`. The message is neither retried nor kept: the
+job makes the same step for everything that still waits. It costs one `Error` line (2014) a message, not one an
+attempt, and the dead letter queue stays what it is for — a sign of a real failure: any other exception of a consumer
+still goes through Koto's retries and ends there. Without the rule the saga is just as correct: the messages of the
+steps die during the outage and need no replay (`DEAD_LETTERS=any load/w6.sh` accepts such a run).
