@@ -1,0 +1,20 @@
+docs/review-fixes/r4-misc.md
+  s_ca15160c148932::t_5757402e8460f5 1-210
+  s_ca15160c148932::t_465f163f2efbdc 211-218
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b25d638beee64a26bd1a05ed38f2b16934b95c4a",
+  "prompts": {},
+  "sessions": {
+    "s_ca15160c148932": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6cbaa5e1-8924-4766-851e-d7b513b30d09",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
