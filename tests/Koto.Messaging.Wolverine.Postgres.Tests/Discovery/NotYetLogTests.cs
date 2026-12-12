@@ -92,4 +92,44 @@ public sealed class NotYetLogTests(OutboxPostgres postgres) : IClassFixture<Outb
         mine.Where(e => e.Level == LogLevel.Warning && e.Message.Contains("not answered yet", StringComparison.Ordinal))
             .Should().HaveCountGreaterThanOrEqualTo(3).And.OnlyContain(e => e.Exception == null);
     }
+
+    // Owner decision C11: a commit that fails in the database was written at Error twice by Koto, by LoggingBehavior and
+    // by the consumer. With LoggingBehavior in the pipeline the consumer leaves the exception to it: one Error line of
+    // Koto per failed attempt. (EF Core's own line for a database error other than a lost race stays, see its README.)
+    [Fact]
+    public async Task A_failed_commit_of_the_consumers_command_is_one_error_of_koto_per_attempt()
+    {
+        var (host, log, db) = await StartAsync();
+        using var _ = host;
+        await using (var connection = new Npgsql.NpgsqlConnection(db))
+        {
+            await connection.OpenAsync();
+            await using var trigger = new Npgsql.NpgsqlCommand(
+                """
+                CREATE FUNCTION refuse_broken_parcels() RETURNS trigger AS $$
+                BEGIN
+                  IF NEW."Label" LIKE 'break-%' THEN RAISE EXCEPTION 'the parcel is broken'; END IF;
+                  RETURN NEW;
+                END $$ LANGUAGE plpgsql;
+                CREATE TRIGGER refuse_broken_parcels BEFORE INSERT ON "Parcels"
+                  FOR EACH ROW EXECUTE FUNCTION refuse_broken_parcels();
+                """, connection);
+            await trigger.ExecuteNonQueryAsync();
+        }
+
+        var label = "break-" + Guid.NewGuid().ToString("N");
+        await host.Services.GetRequiredService<IMessageBus>()
+            .PublishAsync(new ParcelRequested { Label = label, OccurredAt = DateTimeOffset.UnixEpoch });
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (RequestParcelCommandHandler.Runs.GetValueOrDefault(label) < 2 && DateTime.UtcNow < deadline)
+            await Task.Delay(100);
+        await host.StopAsync();
+
+        var attempts = RequestParcelCommandHandler.Runs[label];
+        attempts.Should().BeGreaterThanOrEqualTo(2, "a failed commit is retried");
+        var koto = log.Entries.Where(e => e.Level >= LogLevel.Error && e.Category.StartsWith("Koto.", StringComparison.Ordinal)).ToList();
+        koto.Where(e => e.Category.Contains("IntegrationEventConsumerBase", StringComparison.Ordinal)).Should().BeEmpty();
+        koto.Where(e => e.Category.Contains("LoggingBehavior", StringComparison.Ordinal) && e.Message.Contains(nameof(RequestParcelCommand), StringComparison.Ordinal))
+            .Should().HaveCountGreaterThanOrEqualTo(attempts - 1).And.OnlyContain(e => e.Exception != null);
+    }
 }

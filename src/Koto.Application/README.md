@@ -20,7 +20,7 @@ dotnet add package Koto.Application
 | `IDomainEventHandler<TEvent>` / `DomainEventDispatcher` | A rule "when X, do Y", run in the transaction of the command that raised the event (ADR-040) |
 | `IPipelineBehavior<TRequest, TResponse>` | Middleware for the CQRS pipeline |
 | `KotoApplicationOptions` | Opt-in behaviors (`AddLoggingBehavior()`, `AddTransactionBehavior(maxAttempts, slowTransaction)`, `AddBehavior(type)`), `ValidateHandlers` |
-| `LoggingBehavior<,>` / `TransactionBehavior<,>` | Built-in behaviors |
+| `LoggingBehavior<,>` / `TransactionBehavior<,>` | Built-in behaviors; `LoggingBehavior.HasLogged(exception)` tells code that catches a command's exception (a consumer) whether the behavior already wrote it at `Error` |
 | `IUnitOfWork` / `IRepository<TAgg, TId>` / `ICommitParticipant` | Persistence ports implemented by infrastructure; the unit of work is the only thing that commits |
 | `AppResult` / `AppResult<T>` | What a handler returns: success (with a value) or an `ErrorList<EnrichedError>`. Domain errors and results convert implicitly |
 | `EnrichedError` | A domain `Error` plus request context: `Field` and optional `Details`; keeps the original as `Inner` |

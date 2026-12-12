@@ -22,10 +22,10 @@ public class LibraryStatusSensorTests
 {
     private static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web);
 
-    // Codes whose status is the request's, not the code's: RequestRefused carries it in details.status (406, 408,
-    // 413…), and a 5xx other than 500 and 503 an endpoint wrote without a body is answered as internal-error with the
-    // status it chose (a fork for the owner, docs/review-fixes/r4-api-status.md).
-    private const string Refused = "general.request.refused";
+    // Codes whose status is the answer's, not the code's (owner decision C10): RequestRefused carries it in
+    // details.status (406, 408, 413…), and so does ServerFailed (501, 502, 504… an endpoint answered without a body).
+    // The classifier gives them the class: 400 and 500.
+    private static readonly HashSet<string> StatusInDetails = ["general.request.refused", "general.server.failed"];
 
     private static readonly int[] Statuses = Enumerable.Range(400, 200)
         .Where(status => status != KotoExceptionResponse.ClientClosedRequest)
@@ -91,16 +91,16 @@ public class LibraryStatusSensorTests
         var sent = await EverythingSentAsync();
 
         sent.Should().HaveCountGreaterThanOrEqualTo(Statuses.Length);
+        sent.Should().Contain(answer => answer.Code == "general.server.failed" && answer.Status == 501);
         foreach (var answer in sent)
         {
-            if (answer.Code == Refused)
+            if (StatusInDetails.Contains(answer.Code))
             {
                 answer.Details["status"]!.ToString().Should().Be(answer.Status.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                (ErrorHttpStatus.Of(answer.Code) / 100).Should().Be(answer.Status / 100, $"{answer.Code} is sent with {answer.Status}");
                 continue;
             }
 
-            if (answer.Status is >= 500 and not 500 and not 503)
-                continue;
             ErrorHttpStatus.Of(answer.Code).Should().Be(answer.Status, $"{answer.Code} is sent with {answer.Status}");
         }
     }

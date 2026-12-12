@@ -57,6 +57,10 @@ internal static partial class ConsumerLog
         Message = "{Consumer} failed on {EventType} {EventId}, attempt {Attempt}; the event will be retried or moved to the dead letter queue")]
     public static partial void Failed(ILogger logger, Exception exception, string eventType, Guid eventId, string consumer, int attempt);
 
+    [LoggerMessage(EventId = 2015, Level = LogLevel.Debug,
+        Message = "{Consumer} failed on {EventType} {EventId}, attempt {Attempt}: the command's exception is in the log of LoggingBehavior; the event will be retried or moved to the dead letter queue")]
+    public static partial void FailedInTheCommand(ILogger logger, string eventType, Guid eventId, string consumer, int attempt);
+
     [LoggerMessage(EventId = 2011, Level = LogLevel.Debug, Message = "Handling command {CommandType}")]
     public static partial void HandlingCommand(ILogger logger, string commandType);
 }

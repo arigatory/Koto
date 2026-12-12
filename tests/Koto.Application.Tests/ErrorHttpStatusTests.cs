@@ -42,6 +42,9 @@ public class ErrorHttpStatusTests
     [InlineData("general.media-type.unsupported", 415)]
     [InlineData("general.server.internal-error", 500)]
     [InlineData("general.server.unavailable", 503)]
+    [InlineData("general.server.failed", 500)]
+    [InlineData("general.response.empty", 502)]
+    [InlineData("general.remote.unknown-error", 502)]
     public void A_status_the_library_answers_by_itself_has_an_exact_code(string code, int status) =>
         ErrorHttpStatus.Of(code).Should().Be(status);
 
@@ -50,6 +53,7 @@ public class ErrorHttpStatusTests
     [InlineData("connectors.host.not-allowed")]
     [InlineData("knowledge.document.unsupported")]
     [InlineData("shop.server.internal-error")]
+    [InlineData("shop.response.empty")]
     public void The_same_ending_in_a_domain_code_is_a_refusal(string code) =>
         ErrorHttpStatus.Of(code).Should().Be(422);
 

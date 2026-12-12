@@ -150,6 +150,21 @@ public class PipelineBehaviorTests
         result.Value.Should().Be(10);
     }
 
+    // Owner decision C11: code that catches a command's exception learns whether the behavior already wrote it.
+    [Fact]
+    public async Task LoggingBehavior_tells_which_exception_it_wrote()
+    {
+        var behavior = new LoggingBehavior<TheCmd, AppResult<int>>(NullLogger<LoggingBehavior<TheCmd, AppResult<int>>>.Instance);
+        var thrown = new InvalidOperationException("commit failed");
+        var elsewhere = new InvalidOperationException("claim failed");
+
+        var act = () => behavior.HandleAsync(new TheCmd(1), () => throw thrown, CancellationToken.None);
+
+        (await act.Should().ThrowAsync<InvalidOperationException>()).Which.Should().BeSameAs(thrown);
+        LoggingBehavior.HasLogged(thrown).Should().BeTrue();
+        LoggingBehavior.HasLogged(elsewhere).Should().BeFalse();
+    }
+
     [Fact]
     public async Task TransactionBehavior_begins_and_commits_for_command()
     {

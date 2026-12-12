@@ -12,7 +12,7 @@ success, the Koto **Envelope** on a refusal — from **Minimal APIs**, **MVC con
 - `EnrichmentGuard` — fails fast (Development) when a handler forgot a fuller typed error
 - `ServerError` — the error behind every 500 (`general.server.internal-error`)
 - `KotoJson.UseStrictBinding()` — a non-nullable property of a request (and a `Dictionary<string, string>` value) is required (`general.value.is-required` + `field`)
-- `UseKotoErrorResponses()` — exceptions as the envelope (500, mapped errors, 499 for an abandoned request) and the envelope for answers no endpoint wrote: 401 `general.request.unauthorized`, 403 `general.request.forbidden`, the 404 of an unknown route `general.route.not-found`, 405 `general.method.not-allowed`, 415 `general.media-type.unsupported`, 429 `general.request.rate-limited`, 503 `general.server.unavailable` (the rate limiter's default status), another bodiless 4xx `general.request.refused` (its status in `details.status`), another 5xx `general.server.internal-error` (records `NotSignedIn`, `NotAllowed`, `NoSuchRoute`, `MethodNotAllowed`, `MediaTypeNotSupported`, `TooManyRequests`, `ServiceUnavailable`, `RequestRefused`, `ServerError`). `HEAD` and 304 get no body
+- `UseKotoErrorResponses()` — exceptions as the envelope (500, mapped errors, 499 for an abandoned request) and the envelope for answers no endpoint wrote: 401 `general.request.unauthorized`, 403 `general.request.forbidden`, the 404 of an unknown route `general.route.not-found`, 405 `general.method.not-allowed`, 415 `general.media-type.unsupported`, 429 `general.request.rate-limited`, 503 `general.server.unavailable` (the rate limiter's default status), a bodiless 500 `general.server.internal-error`, another bodiless 4xx `general.request.refused` and another 5xx `general.server.failed` (both with the status in `details.status`) (records `NotSignedIn`, `NotAllowed`, `NoSuchRoute`, `MethodNotAllowed`, `MediaTypeNotSupported`, `TooManyRequests`, `ServiceUnavailable`, `RequestRefused`, `ServerError`, `ServerFailed`). `HEAD` and 304 get no body
 
 Only application results are accepted. A domain `Result<T>` has no `ToHttpResult`: returned from a
 handler it becomes an `AppResult<T>` implicitly (see `Koto.Application`).
@@ -102,7 +102,7 @@ Clients react to `errors[].code`; the status exists for the machinery that never
 |---|---|
 | exact code from `Map(code, status)` | as configured |
 | custom rules from `Map(error => status?)` | as configured |
-| the answers the library writes by itself, by the whole code: `general.method.not-allowed`, `general.media-type.unsupported`, `general.server.internal-error`, `general.server.unavailable` | 405, 415, 500, 503 |
+| the codes the library makes up by itself, by the whole code: `general.method.not-allowed`, `general.media-type.unsupported`, `general.server.internal-error`, `general.server.failed`, `general.server.unavailable`, `general.response.empty`, `general.remote.unknown-error` | 405, 415, 500, 500, 503, 502, 502 |
 | `*.not-found` | 404 |
 | `*.already-*`, `*.conflict` | 409 |
 | `*.unauthorized` | 401 |
@@ -223,7 +223,9 @@ Override with `o.EnrichmentGuard = EnrichmentGuardMode.Off / Warn / Throw`.
   (`int page = 1`) or make it `int?` if it may be absent.
 - `ErrorHttpStatus.Of` knows the library's own answers by their whole code: `general.method.not-allowed` 405,
   `general.media-type.unsupported` 415, `general.server.internal-error` 500 (all were 400). A bodiless 503 is
-  `general.server.unavailable` (was `general.server.internal-error`).
+  `general.server.unavailable`, another bodiless 5xx (501, 502, 504…) `general.server.failed` with the status in
+  `details.status`, classified 500 (both were `general.server.internal-error`). `general.response.empty` and
+  `general.remote.unknown-error` of Koto.Infrastructure.Http are 502 (were 400).
 
 Guide with before/after code: [From 0.5.0-preview.9 to preview.10](https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md#from-050-preview9-to-preview10).
 

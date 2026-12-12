@@ -16,7 +16,10 @@ public static class HttpErrors
     /// <summary>The remote service reported a conflict (409).</summary>
     public sealed record ResourceConflict() : Error("general.resource.conflict", "A conflict occurred.");
 
-    /// <summary>The remote service reported success but sent no result where one was expected.</summary>
+    /// <summary>
+    /// The remote service reported success but sent no result where one was expected: a failure of the dependency (502),
+    /// not of the caller's request.
+    /// </summary>
     public sealed record ResponseEmpty() : Error("general.response.empty", "The remote service returned an empty result.");
 
     /// <summary>
