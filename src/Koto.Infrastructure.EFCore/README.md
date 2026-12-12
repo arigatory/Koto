@@ -53,7 +53,10 @@ same scope and, if it keeps losing, answers `general.aggregate.conflict` (409). 
 A lost race is not an error in the log either: `AddKotoEFCore` lowers EF Core's own lines about a statement that lost a
 race for a row (`Database.Command[20102]` "Failed executing DbCommand", `Update[10000]`) to `Debug` without the
 exception, for a row changed by another command, a serialization failure (`40001`), a deadlock (`40P01`) and a lock
-timeout (`55P03`). Every other database error keeps EF Core's `Error` with its stack trace.
+timeout (`55P03`). Every other database error keeps EF Core's `Error` with its stack trace. A failed commit is logged by Koto as well
+(one `Error` line, answered 500); to quiet EF Core's own lines about it, set the level of the categories
+`Microsoft.EntityFrameworkCore.Update` and `Microsoft.EntityFrameworkCore.Database.Command` in the service's logging
+configuration.
 
 ```csharp
 // The last writer wins, on purpose: an append-only log, a cache entry.
@@ -66,6 +69,9 @@ before reading them. `Repository<TAgg, TId>.LockAsync` runs one statement in the
 `SET LOCAL lock_timeout = '2s'; SELECT 1 FROM "Accounts" WHERE "Id" IN (…) ORDER BY "Id" FOR UPDATE`: the rows are taken
 in the order of the key, a wait longer than two seconds is a lost race (`55P03`) that `TransactionBehavior` repeats.
 PostgreSQL only: another provider throws `NotSupportedException`. See "Locking two aggregates" in Koto.Application.
+The two-second `lock_timeout` holds only inside `LockAsync` (to the end of that command's transaction); Koto sets none for
+other commands. A timeout in the connection string would hold for everything that uses the string, migrations and
+Wolverine's tables included, and has not been measured.
 
 ### An aggregate loads whole
 

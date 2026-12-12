@@ -202,7 +202,7 @@ public sealed class OutgoingCallSensorTests
         measurement.Tags["server.address"].Should().Be("pay.example");
 
         // B7: the slow transaction warning (event 1102) knows the attempt called another system.
-        warnings.Entries.Should().Contain(e => e.Id == 1102 && e.Message.Contains("outgoing calls inside it: 1"));
+        warnings.Entries.Should().Contain(e => e.Id == 1102 && e.Message.Contains("HTTP calls through IHttpClientFactory inside it: 1"));
     }
 
     [Fact]
@@ -236,8 +236,9 @@ public sealed class OutgoingCallSensorTests
         calls.Measurements.Should().BeEmpty();
     }
 
+    /// <summary>The owner's decision 11 (round 5): the key is the command, the method and the host, not the path with its ids.</summary>
     [Fact]
-    public async Task The_warning_comes_once_a_minute_for_a_command_and_an_address_and_every_call_counts()
+    public async Task The_warning_comes_once_a_minute_for_a_command_a_method_and_a_host_and_every_call_counts()
     {
         var warnings = new Warnings();
         var time = new ManualTime();
@@ -245,21 +246,21 @@ public sealed class OutgoingCallSensorTests
         using var service = Service(warnings, time);
 
         await SendAsync(service, new Charge("charges/7?attempt=1"));
-        await SendAsync(service, new Charge("charges/7?attempt=2"));
+        await SendAsync(service, new Charge("charges/8"));
         time.Now += TimeSpan.FromSeconds(30);
-        await SendAsync(service, new Charge("charges/7"));
-        await SendAsync(service, new Charge("refunds/7"));
+        await SendAsync(service, new Charge("refunds/9"));
+        await SendAsync(service, new Pay());
 
         warnings.Sensor.Should().HaveCount(2);
-        warnings.Sensor.Should().ContainSingle(w => w.Contains("charges/7"));
-        warnings.Sensor.Should().ContainSingle(w => w.Contains("refunds/7"));
+        warnings.Sensor.Should().ContainSingle(w => w.Contains("GET https://pay.example/charges/7"));
+        warnings.Sensor.Should().ContainSingle(w => w.Contains("POST https://pay.example/notifications"));
 
         time.Now += TimeSpan.FromSeconds(31);
-        await SendAsync(service, new Charge("charges/7"));
+        await SendAsync(service, new Charge("refunds/9"));
 
         warnings.Sensor.Should().HaveCount(3);
-        warnings.Sensor.Count(w => w.Contains("charges/7")).Should().Be(2);
-        calls.Of<Charge>().Should().Be(5);
+        warnings.Sensor.Should().ContainSingle(w => w.Contains("GET https://pay.example/refunds/9"));
+        calls.Of<Charge>().Should().Be(4);
     }
 
     [Fact]

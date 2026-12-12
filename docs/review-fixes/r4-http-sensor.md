@@ -70,21 +70,29 @@ PlaceOrder held its transaction for 812 ms, longer than 500 ms: its database con
 to another system belongs before or after the command, or the command is an INonTransactionalCommand
 ```
 
-After (with `AddKotoObservability`, which counts the calls of every `HttpClient` from `IHttpClientFactory`):
+After, with `AddKotoObservability` (it counts the calls of every `HttpClient` from `IHttpClientFactory`; SMTP, gRPC
+and clients made with `new HttpClient()` are not seen):
 
 ```
-PlaceOrder held its transaction for 812 ms, longer than 500 ms; outgoing calls inside it: 2. Its database connection
-was busy all that time: a call to another system belongs before or after the command, or the command is an
-INonTransactionalCommand
-PlaceOrder held its transaction for 812 ms, longer than 500 ms, and made no outgoing calls: the command waited for rows
-or ran long queries
+PlaceOrder held its transaction for 812 ms, longer than 500 ms; HTTP calls through IHttpClientFactory inside it: 2. Its
+database connection was busy all that time: a call to another system belongs before or after the command
+PlaceOrder held its transaction for 812 ms, longer than 500 ms, and made no HTTP calls through IHttpClientFactory: the
+command waited for rows or ran long queries
+```
+
+After, without `AddKotoObservability` (nothing counts the calls):
+
+```
+PlaceOrder held its transaction for 812 ms, longer than 500 ms: its database connection was busy all that time. HTTP
+calls are not counted in this service (AddKotoObservability counts those through IHttpClientFactory), so the cause is
+not known: a call to another system inside the command, a wait for rows or a long query
 ```
 
 An alert that matches the message text of 1102 needs the new wording; one on the event id keeps working.
 
 **`AddKotoObservability` watches outgoing HTTP calls inside a command transaction.** Every client from
 `IHttpClientFactory` gets a handler first in its chain. A call while a command (or its domain event handler) holds its
-transaction is logged at `Warning`, event 1110, once a minute per command and address, and counted in
+transaction is logged at `Warning`, event 1110, once a minute per command, method and host, and counted in
 `koto.transaction.http_calls`. Nothing to change in code; to find such calls, look for event 1110 or the counter:
 
 ```csharp
@@ -100,17 +108,18 @@ public async Task<AppResult> HandleAsync(Pay command, CancellationToken ct)
 // result), or the command takes an idempotency key and the gateway is called after the commit.
 ```
 
-New public member: `Koto.Application.CommandTransaction.CountOutgoingCall()` — for a host that watches another kind of
-call (gRPC, SMTP) the same way.
+New public members: `Koto.Application.CommandTransaction.CountOutgoingCall()` and `services.WatchOutgoingCalls()` (the
+mark `OutgoingCallsWatched`) — for a host that counts another kind of call (gRPC, SMTP) the same way.
 
 ## Что поменять в скилле (интегратору)
 
 `skills/koto/SKILL.md`, конвенция 12 (строка про пул), дописать после `koto.transaction.duration`:
 
 > `AddKotoObservability` watches every `HttpClient` from `IHttpClientFactory`: a call inside a command transaction (its
-> handler or a domain event handler) is a `Warning` (event 1110: command, method, address) once a minute and counts in
-> `koto.transaction.http_calls`; the slow transaction warning (1102) gives the number of such calls, or says there were
-> none (the command waited for rows or ran long queries).
+> handler or a domain event handler) is a `Warning` (event 1110: command, method, address) once a minute per command,
+> method and host, and counts in `koto.transaction.http_calls`; the slow transaction warning (1102) gives the number of
+> such calls, or says there were none (the command waited for rows or ran long queries). SMTP and gRPC are not seen;
+> without `AddKotoObservability` 1102 says the calls are not counted.
 
 `skills/koto/references/dotnet-service.md`, раздел про внешние вызовы / наблюдаемость: одну строку «KOTO007 видит
 вызов при сборке в своём проекте, датчик Koto.Observability — в рантайме в любом проекте (порт в Application,
@@ -123,11 +132,12 @@ call (gRPC, SMTP) the same way.
   (Koto.Observability, любой клиент `IHttpClientFactory`); 1102 называет число таких вызовов попытки».
 - `docs/migrations/0.4-to-0.5.md`, раздел preview.9 → preview.10: блок из «Ломающие изменения» выше.
 - `PLAN.md`: «датчик исходящего HTTP в транзакции команды (A2): Koto.Observability, Warning 1110 раз в минуту на
-  команду и адрес, `koto.transaction.http_calls`; 1102 по фактам попытки (B7)».
+  команду, метод и хост, `koto.transaction.http_calls`; 1102 по фактам попытки (B7), без датчика — «вызовы не
+  считаются» (решение 10)».
 - `src/Directory.Build.props`, `PackageReleaseNotes`: «Koto.Observability watches outgoing HTTP inside a command
   transaction (event 1110, koto.transaction.http_calls); the slow transaction warning 1102 names the number of calls».
 
-## Развилки для владельца
+## Развилки для владельца (раунд 4; закрыты решениями 10 и 11, см. ниже)
 
 1. **Датчика нет — 1102 говорит «made no outgoing calls» неправду.** Вызовы видит только датчик: хост без
    `AddKotoObservability` (`samples/Shop`, сервис со своей настройкой Serilog/OTel) или вызов мимо `IHttpClientFactory`
@@ -161,6 +171,39 @@ call (gRPC, SMTP) the same way.
 Ничего. `src` по владению: +≈190 строк (`OutgoingCallSensor.cs` 120, `CommandTransaction.cs` 16, `RunningCommand` +26,
 `TransactionBehavior` +14/−4, регистрация +22).
 
+## Решения владельца 5 (2026-12-12)
+
+Ветка перемотана на `fix/review-2026-12` (`b55075a`, 1291 тест).
+
+| Пункт | Сделано | Тест |
+|---|---|---|
+| 10 (б): отметка «вызовы считаются» | `services.WatchOutgoingCalls()` (Koto.Application, `CommandTransaction`) регистрирует отметку `OutgoingCallsWatched`; `AddKotoObservability` её ставит; `TransactionBehavior` получает её необязательным параметром конструктора. Отметка в DI, а не в статике: два сервиса в одном процессе (тесты) не мешают друг другу, порядок регистраций не важен | `TransactionDurationTests.A_slow_transaction_in_a_service_that_does_not_count_its_calls_says_they_are_not_counted` |
+| 10: второй текст | «…and made no HTTP calls through IHttpClientFactory: the command waited for rows or ran long queries»; первый — «HTTP calls through IHttpClientFactory inside it: N» | `…_with_outgoing_calls_says_how_many`, `…_without_outgoing_calls_says_…` |
+| 10: без INonTransactionalCommand | Убрано из всех трёх текстов 1102, из doc `CommandTransaction` и из абзаца 1102 в README Koto.Application (остальные упоминания в README и `src` — поток misc) | `…_says_how_many` проверяет `NotContain("INonTransactionalCommand")` |
+| 11 (б): ключ «команда + метод + хост» | Ключ `(тип команды, метод, scheme://authority)`; в тексте — путь первого вызова за минуту | `The_warning_comes_once_a_minute_for_a_command_a_method_and_a_host_and_every_call_counts`: `charges/7`, `charges/8`, `refunds/9` одной команды — одно предупреждение, через 61 с — снова |
+| 12: `lock_timeout` | README Koto.Infrastructure.EFCore и Koto.EventSourcing.Marten, одна оговорка после абзаца о `LockAsync`: таймаут только внутри `LockAsync`, другим командам Koto его не ставит; таймаут в строке подключения действовал бы на всё, что ходит по ней (миграции, таблицы Wolverine), и не мерился. Рецепта (синтаксиса `Options=…`) нет | — |
+| 13: строки EF при сбое коммита | README Koto.Infrastructure.EFCore, в абзаце о понижении строк EF: Koto пишет сбой коммита сам (одна строка `Error`, ответ 500); строки EF приглушаются уровнем категорий `Microsoft.EntityFrameworkCore.Update` и `Microsoft.EntityFrameworkCore.Database.Command` в настройке логов сервиса | — |
+
+Тексты 1102 теперь (до/после для руководства миграции — в «Ломающие изменения» выше, обновлены):
+
+| Попытка | Текст |
+|---|---|
+| были вызовы | `X held its transaction for 812 ms, longer than 500 ms; HTTP calls through IHttpClientFactory inside it: 2. Its database connection was busy all that time: a call to another system belongs before or after the command` |
+| не было | `X held its transaction for 812 ms, longer than 500 ms, and made no HTTP calls through IHttpClientFactory: the command waited for rows or ran long queries` |
+| датчика нет | `X held its transaction for 812 ms, longer than 500 ms: its database connection was busy all that time. HTTP calls are not counted in this service (AddKotoObservability counts those through IHttpClientFactory), so the cause is not known: a call to another system inside the command, a wait for rows or a long query` |
+
+Чужие файлы в этом шаге: `TransactionBehavior.cs` (параметр конструктора `OutgoingCallsWatched?`, третий шаблон 1102),
+README Koto.Infrastructure.EFCore и Koto.EventSourcing.Marten (по одной оговорке, пункты 12 и 13).
+
+Развилки:
+
+1. **Второй текст по-прежнему утверждает причину.** Решение 10 заменило начало («HTTP-вызовов через IHttpClientFactory
+   не было»), хвост «the command waited for rows or ran long queries» оставлен как в B7. При SMTP или gRPC внутри
+   команды он неверен. Варианты: (а) как сейчас; (б) хвост «…: no HTTP call held it; SMTP, gRPC and other clients are
+   not counted». Рекомендую (а): B7 запретил смягчать, а SMTP в транзакции — редкость.
+2. **Метод в ключе.** Команда, которая зовёт `GET` и `POST` одного хоста, даёт два предупреждения в минуту. Так по
+   решению 11; отмечаю на случай, если имелся в виду ключ без метода.
+
 ## Проверки
 
 - `dotnet build Koto.slnx --no-incremental`: 0 предупреждений, 0 ошибок.
@@ -169,3 +212,7 @@ call (gRPC, SMTP) the same way.
 - `python3 scripts/check-skill-names.py`: **падает и на базе `22a0821`** — `FakeRepository`,
   `FakeIntegrationEventPublisher` в `skills/koto/references/dotnet-service.md:46` и `workflow.md:31`, в `src` их нет
   (убраны потоком testing-map, скилл не обновлён). Скилл — файл интегратора, не правил.
+- Решения 5 (`b55075a` + этот шаг): сборка `--no-incremental` 0 предупреждений; `dotnet test Koto.slnx` — **1292 зелёных**
+  (1291 базы + 1 новый в `Koto.Application.Tests`; тест троттлинга в `Koto.Observability.Tests` переписан под новый
+  ключ), 1 пропущен, 0 упавших; `sync-snippets --check` чисто; `check-skill-names.py` падает как на базе (`FakeRepository`
+  в скилле).
