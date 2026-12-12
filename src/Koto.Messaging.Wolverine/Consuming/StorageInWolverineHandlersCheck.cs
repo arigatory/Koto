@@ -1,39 +1,59 @@
+using System.Data;
+using System.Data.Common;
 using System.Reflection;
+using JasperFx;
+using JasperFx.CodeGeneration;
+using JasperFx.CodeGeneration.Frames;
 using Koto.Application;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
+using Wolverine.Configuration;
 using Wolverine.Runtime.Handlers;
 
 namespace Koto.Messaging.Wolverine.Consuming;
 
 /// <summary>
 /// One road (ADR-042): only the Koto unit of work commits. A Wolverine handler (a consumer, a subscriber of a worker)
-/// does not touch storage — a <c>DbContext</c>, a Marten <c>IDocumentSession</c>, <see cref="IUnitOfWork"/>, a
-/// repository or <see cref="IIntegrationEventPublisher"/> — directly or through a service it takes: it sends a command
-/// through <see cref="ICqrsDispatcher"/>. Checked once the host has started, when Wolverine's handler graph is complete;
-/// the dependencies are followed through the registrations.
+/// does not touch storage — a <c>DbContext</c> or its factory, a Marten <c>IDocumentSession</c> or <c>IDocumentStore</c>,
+/// a connection or a data source, <see cref="IUnitOfWork"/>, a repository or <see cref="IIntegrationEventPublisher"/> —
+/// directly or through a service it takes, and it does not locate services (<see cref="IServiceProvider"/>,
+/// <see cref="IServiceScopeFactory"/>): it sends a command through <see cref="ICqrsDispatcher"/>.
 /// </summary>
-internal sealed class StorageInWolverineHandlersCheck(IServiceProvider services, IServiceCollection registrations)
-    : IHostedLifecycleService
+/// <remarks>
+/// Every public method of a handler class counts, not only <c>Handle</c>: Wolverine also calls <c>Handles</c>,
+/// <c>Consume(s)</c> and the middleware methods <c>Before</c>, <c>Load</c>, <c>Validate</c>, <c>After</c>,
+/// <c>Finally</c>…, with injected parameters; so do the middleware classes the service adds to every handler. A policy of
+/// Wolverine, run while it builds its handlers, before any listener starts. The dependencies are followed through the
+/// registrations.
+/// </remarks>
+internal sealed class StorageInWolverineHandlersCheck(IServiceCollection registrations) : IHandlerPolicy
 {
     private const int MaxDepth = 8;
 
-    public Task StartedAsync(CancellationToken cancellationToken)
-    {
-        if (services.GetService<HandlerGraph>() is not { } graph)
-            return Task.CompletedTask;
+    // Services of these assemblies are not followed: the library, Wolverine and the framework reach storage on purpose
+    // (the processed message store, the dispatcher, the message store of Wolverine).
+    private static readonly string[] LibraryPrefixes =
+        ["Wolverine", "JasperFx", "Marten", "Weasel", "Npgsql", "Confluent.", "Microsoft.", "System."];
 
-        var problems = graph.Chains
-            .SelectMany(chain => chain.Handlers)
-            .Select(handler => handler.HandlerType)
+    private static readonly HashSet<string> KotoPackages =
+    [
+        "Koto.Domain", "Koto.Application", "Koto.Validation", "Koto.Infrastructure.EFCore", "Koto.Infrastructure.Http",
+        "Koto.EventSourcing.Marten", "Koto.Messaging.Wolverine", "Koto.Messaging.Wolverine.Postgres", "Koto.Observability",
+        "Koto.Scheduling", "Koto.Api.AspNetCore", "Koto.Api.FastEndpoints", "Koto.Testing", "Koto.Testing.Integration",
+    ];
+
+    public void Apply(IReadOnlyList<HandlerChain> chains, GenerationRules rules, IServiceContainer container)
+    {
+        var problems = chains
+            .SelectMany(Classes)
             .Where(type => type.Assembly != typeof(HandlerGraph).Assembly)
             .Distinct()
-            .Select(type => (Handler: type, Path: StoragePath(type)))
+            .Select(type => (Class: type, Path: StoragePath(type)))
             .Where(found => found.Path is not null)
-            .Select(found => $"{found.Handler.FullName} takes {found.Path}")
+            .Select(found => $"{found.Class.FullName} takes {found.Path}")
+            .Distinct()
             .ToList();
         if (problems.Count == 0)
-            return Task.CompletedTask;
+            return;
 
         throw new InvalidOperationException(
             "Koto: Wolverine handlers touch storage, but only the Koto unit of work commits (ADR-042):\n - " +
@@ -43,14 +63,24 @@ internal sealed class StorageInWolverineHandlersCheck(IServiceProvider services,
             "the command from ToCommand. The command commits, handles its domain events and publishes its integration events.");
     }
 
+    // The handler classes of a chain and the classes of the middleware Wolverine wove into it.
+    private static IEnumerable<Type> Classes(HandlerChain chain) =>
+        chain.Handlers.Select(call => call.HandlerType)
+            .Concat(chain.Middleware.Concat(chain.Postprocessors).OfType<MethodCall>().Select(call => call.HandlerType))
+            .Concat(chain.ByEndpoint.SelectMany(Classes));
+
     // "IUnitOfWork" or "OrderService → IOrderRepository", or null.
     private string? StoragePath(Type handler)
     {
         var dependencies = handler.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static)
-            .Where(m => m.Name is "Handle" or "HandleAsync" or "Consume" or "ConsumeAsync")
+            .Where(m => m.DeclaringType != typeof(object) && !m.IsSpecialName)
             .SelectMany(m => m.GetParameters())
             .Concat(handler.GetConstructors().SelectMany(c => c.GetParameters()))
-            .Select(p => p.ParameterType);
+            .Select(p => p.ParameterType)
+            .ToList();
+        if (dependencies.FirstOrDefault(LocatesServices) is { } locator)
+            return Name(locator);
+
         var seen = new HashSet<Type>();
         foreach (var dependency in dependencies)
         {
@@ -65,7 +95,7 @@ internal sealed class StorageInWolverineHandlersCheck(IServiceProvider services,
     {
         if (IsStorage(type))
             return Name(type);
-        if (depth >= MaxDepth || !seen.Add(type))
+        if (depth >= MaxDepth || IsLibrary(type) || !seen.Add(type))
             return null;
 
         foreach (var implementation in Implementations(type))
@@ -105,12 +135,21 @@ internal sealed class StorageInWolverineHandlersCheck(IServiceProvider services,
         }
     }
 
+    // A handler that takes the container can reach anything; a service of the application may take it for its own
+    // reasons, so only the handler's own parameters count.
+    private static bool LocatesServices(Type type) =>
+        typeof(IServiceProvider).IsAssignableFrom(type) || type == typeof(IServiceScopeFactory) || type == typeof(IServiceScope);
+
     private static bool IsStorage(Type type)
     {
         if (type == typeof(IUnitOfWork) || type == typeof(IIntegrationEventPublisher)
             || IsOrExtends(type, typeof(IRepository<,>)) || IsOrExtends(type, typeof(IEventSourcedRepository<,>)))
             return true;
-        if (type.FullName is "Marten.IDocumentSession")
+        if (type.FullName is "Marten.IDocumentSession" or "Marten.IDocumentStore")
+            return true;
+        if (typeof(DbDataSource).IsAssignableFrom(type) || typeof(IDbConnection).IsAssignableFrom(type))
+            return true;
+        if (type.IsGenericType && type.GetGenericTypeDefinition().FullName is "Microsoft.EntityFrameworkCore.IDbContextFactory`1")
             return true;
         for (var current = type; current is not null; current = current.BaseType)
         {
@@ -121,6 +160,12 @@ internal sealed class StorageInWolverineHandlersCheck(IServiceProvider services,
         return false;
     }
 
+    private static bool IsLibrary(Type type)
+    {
+        var assembly = type.Assembly.GetName().Name ?? "";
+        return KotoPackages.Contains(assembly) || LibraryPrefixes.Any(p => assembly.StartsWith(p, StringComparison.Ordinal));
+    }
+
     private static bool IsOrExtends(Type type, Type openInterface) =>
         (type.IsGenericType && type.GetGenericTypeDefinition() == openInterface)
         || type.GetInterfaces().Any(i => i.IsGenericType && i.GetGenericTypeDefinition() == openInterface);
@@ -128,14 +173,4 @@ internal sealed class StorageInWolverineHandlersCheck(IServiceProvider services,
     private static string Name(Type type) => type.IsGenericType
         ? $"{type.Name[..type.Name.IndexOf('`', StringComparison.Ordinal)]}<{string.Join(", ", type.GetGenericArguments().Select(Name))}>"
         : type.Name;
-
-    public Task StartingAsync(CancellationToken cancellationToken) => Task.CompletedTask;
-
-    public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
-
-    public Task StoppingAsync(CancellationToken cancellationToken) => Task.CompletedTask;
-
-    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
-
-    public Task StoppedAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 }

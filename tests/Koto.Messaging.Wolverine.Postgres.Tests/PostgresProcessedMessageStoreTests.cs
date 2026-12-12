@@ -132,6 +132,21 @@ public sealed class PostgresProcessedMessageStoreTests
         (await store.TryClaimAsync("mail", messageId, Holder)).Should().Be(MessageClaim.AlreadyProcessed);
     }
 
+    // probe4-consumer 3: a second copy with the same envelope id took a live claim over and did the work again.
+    [Fact]
+    public async Task A_live_claim_is_not_taken_over_by_its_own_holder_until_it_misses_renewals()
+    {
+        await using var dataSource = DataSource();
+        var store = CreateStore(dataSource, claimTimeout: TimeSpan.FromSeconds(2));
+        var messageId = Guid.NewGuid();
+
+        (await store.TryClaimAsync("mail", messageId, Holder)).Should().Be(MessageClaim.Claimed);
+        (await store.TryClaimAsync("mail", messageId, Holder)).Should().Be(MessageClaim.InProgress);
+        await Task.Delay(1200);
+
+        (await store.TryClaimAsync("mail", messageId, Holder)).Should().Be(MessageClaim.Claimed, "no renewal for half the timeout");
+    }
+
     [Fact]
     public async Task An_abandoned_claim_expires_after_the_claim_timeout()
     {
@@ -247,15 +262,16 @@ public sealed class PostgresProcessedMessageStoreTests
     // ── Holder, renewal, completion in the consumer's transaction (ADR-037) ──
 
     [Fact]
-    public async Task The_next_attempt_of_the_same_copy_takes_its_claim_over_and_another_copy_waits()
+    public async Task The_next_attempt_of_the_same_copy_claims_again_after_its_release_and_another_copy_waits()
     {
         await using var dataSource = DataSource();
         var store = CreateStore(dataSource);
         var messageId = Guid.NewGuid();
 
         (await store.TryClaimAsync("mail", messageId, Holder)).Should().Be(MessageClaim.Claimed);
-
         (await store.TryClaimAsync("mail", messageId, Guid.NewGuid())).Should().Be(MessageClaim.InProgress);
+
+        await store.ReleaseAsync("mail", messageId, Holder);   // what a failed attempt does
         (await store.TryClaimAsync("mail", messageId, Holder)).Should().Be(MessageClaim.Claimed);
     }
 
@@ -310,6 +326,7 @@ public sealed class PostgresProcessedMessageStoreTests
             (await store.TryCompleteInTransactionAsync("mail", messageId, Holder, transaction)).Should().BeTrue();
             await transaction.RollbackAsync();
         }
+        await store.ReleaseAsync("mail", messageId, Holder);   // the failed attempt releases its claim
 
         (await store.TryClaimAsync("mail", messageId, Holder)).Should().Be(MessageClaim.Claimed);
     }

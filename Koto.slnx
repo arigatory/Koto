@@ -28,6 +28,7 @@
     <Project Path="tests/Fixtures/ClockDomain/ClockDomain.csproj" />
     <Project Path="tests/Fixtures/LeakyDomain/LeakyDomain.csproj" />
     <Project Path="tests/Fixtures/Meetups/Meetups.csproj" />
+    <Project Path="tests/Fixtures/MessagingMistakes/MessagingMistakes.csproj" />
     <Project Path="tests/Fixtures/MisplacedValidator/MisplacedValidator.csproj" />
     <Project Path="tests/Fixtures/ParcelContracts/ParcelContracts.csproj" />
     <Project Path="tests/Fixtures/ForgottenContracts/ForgottenContracts.csproj" />

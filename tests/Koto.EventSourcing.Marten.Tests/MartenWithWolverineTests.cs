@@ -90,6 +90,19 @@ public static class NotesWithTheSession
     public static void Handle(NoteDeposit note, IDocumentSession session) => session.Store(new ProcessedOperation(note.AccountId.ToString()));
 }
 
+public sealed record NoteStore(Guid AccountId);
+
+/// <summary>review4-runtime 5: the store opens a session of its own, past the unit of work.</summary>
+public static class NotesWithTheStore
+{
+    public static async Task Handle(NoteStore note, IDocumentStore store)
+    {
+        await using var session = store.LightweightSession();
+        session.Store(new ProcessedOperation(note.AccountId.ToString()));
+        await session.SaveChangesAsync();
+    }
+}
+
 public static class NotesWithTheUnitOfWork
 {
     public static Task Handle(NoteDeposit note, IUnitOfWork unitOfWork) => unitOfWork.CommitAsync();
@@ -291,11 +304,13 @@ public sealed class MartenWithWolverineTests : IAsyncLifetime
         {
             opts.Discovery.IncludeType(typeof(NotesWithTheSession));
             opts.Discovery.IncludeType(typeof(NotesWithTheUnitOfWork));
+            opts.Discovery.IncludeType(typeof(NotesWithTheStore));
         });
 
         var thrown = (await start.Should().ThrowAsync<InvalidOperationException>()).Which;
         thrown.Message.Should().Contain("only the Koto unit of work commits")
             .And.Contain(nameof(NotesWithTheSession)).And.Contain("IDocumentSession")
+            .And.Contain(nameof(NotesWithTheStore)).And.Contain("takes IDocumentStore")
             .And.Contain(nameof(NotesWithTheUnitOfWork)).And.Contain("IUnitOfWork");
     }
 

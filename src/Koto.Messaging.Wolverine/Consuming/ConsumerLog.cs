@@ -5,8 +5,9 @@ namespace Koto.Messaging.Wolverine.Consuming;
 /// <summary>
 /// Log lines of the consumer base classes. Each message is <c>Debug</c>; what someone should notice is louder:
 /// a skipped duplicate is <c>Information</c>, trouble with the deduplication state is <c>Warning</c> or <c>Error</c>.
-/// A failed attempt of the consumer itself is logged once, by Wolverine, which retries it and moves it to the dead
-/// letter queue. The correlation id comes from the logging setup.
+/// A failed attempt of an event consumer is logged once, by the consumer: an exception at <c>Error</c>, a command that
+/// did not answer yet at <c>Warning</c> without a stack trace (Wolverine logs the attempt at <c>Debug</c>,
+/// <see cref="ConsumerFailureLog"/>). The correlation id comes from the logging setup.
 /// </summary>
 internal static partial class ConsumerLog
 {
@@ -47,6 +48,14 @@ internal static partial class ConsumerLog
     [LoggerMessage(EventId = 2012, Level = LogLevel.Warning,
         Message = "{Consumer} consumed {EventType} {EventId}, and its command refused with {Codes}")]
     public static partial void Refused(ILogger logger, string eventType, Guid eventId, string consumer, string codes);
+
+    [LoggerMessage(EventId = 2013, Level = LogLevel.Warning,
+        Message = "{Consumer}: the command for {EventType} {EventId} has not answered yet ({Codes}), attempt {Attempt}; the event will be retried")]
+    public static partial void NotAnsweredYet(ILogger logger, string eventType, Guid eventId, string consumer, string codes, int attempt);
+
+    [LoggerMessage(EventId = 2014, Level = LogLevel.Error,
+        Message = "{Consumer} failed on {EventType} {EventId}, attempt {Attempt}; the event will be retried or moved to the dead letter queue")]
+    public static partial void Failed(ILogger logger, Exception exception, string eventType, Guid eventId, string consumer, int attempt);
 
     [LoggerMessage(EventId = 2011, Level = LogLevel.Debug, Message = "Handling command {CommandType}")]
     public static partial void HandlingCommand(ILogger logger, string commandType);

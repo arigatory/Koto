@@ -36,15 +36,18 @@ namespace Koto.Messaging.Wolverine.Consuming;
 /// A command that refuses (a failed result) is an answer, not a failure: the event is marked consumed, the refusal is
 /// logged at <c>Warning</c> and the message is not retried. A command that gave up on write conflicts
 /// (<c>general.aggregate.conflict</c>), or a refusal <see cref="IsTooEarly"/> recognises, did not answer: the event is
-/// retried like after an exception. An exception releases the claim and goes to Wolverine's retry
-/// policy and, after the last attempt, to the dead letter queue; Wolverine logs it.
+/// retried like after an exception, and each such attempt is logged at <c>Warning</c> without a stack trace. An
+/// exception releases the claim, is logged once at <c>Error</c> and goes to Wolverine's retry policy and, after the last
+/// attempt, to the dead letter queue.
 /// </para>
 /// <para>
-/// The key includes the consumer's full type name: renaming or moving the class starts its deduplication over.
+/// The key includes the consumer's full type name: renaming or moving the class starts its deduplication over. Any name
+/// will do: Wolverine finds a public class derived from this base in the assemblies it scans (<see cref="IWolverineHandler"/>),
+/// with or without the <c>Consumer</c> suffix.
 /// </para>
 /// </remarks>
 /// <typeparam name="TEvent">The integration event type to handle.</typeparam>
-public abstract class IntegrationEventConsumerBase<TEvent>
+public abstract class IntegrationEventConsumerBase<TEvent> : IWolverineHandler
     where TEvent : IIntegrationEvent
 {
     private static readonly string _eventType = typeof(TEvent).Name;
@@ -98,8 +101,27 @@ public abstract class IntegrationEventConsumerBase<TEvent>
 
         // The producer's correlation travels in the message headers (Kafka `correlation-id`).
         WolverineCorrelation.Adopt(envelope.CorrelationId);
+
+        // The consumer logs its failed attempts itself; Wolverine logs them at Debug (ConsumerFailureLog): "not answered
+        // yet" is routine and must not look like an error, an exception is an error, logged once.
+        try
+        {
+            await HandleAsync(@event, context, envelope.Id, ct).ConfigureAwait(false);
+        }
+        catch (NotAnsweredYetException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            ConsumerLog.Failed(_logger, ex, _eventType, @event.EventId, _consumer, envelope.Attempts);
+            throw;
+        }
+    }
+
+    private async Task HandleAsync(TEvent @event, IMessageContext context, Guid holder, CancellationToken ct)
+    {
         var eventId = @event.EventId;
-        var holder = envelope.Id;
 
         switch (await ClaimAsync(eventId, holder, ct).ConfigureAwait(false))
         {
@@ -127,16 +149,17 @@ public abstract class IntegrationEventConsumerBase<TEvent>
             var errors = result.Errors.Select(e => e is EnrichedError enriched ? enriched.Inner : e).ToList();
             if (errors.Any(e => e.Code == ConflictCode) || (result.IsFailure && IsTooEarly(errors)))
             {
-                throw new InvalidOperationException(
-                    $"{_consumer}: the command for {_eventType} {eventId} did not answer yet " +
-                    $"({string.Join(", ", errors.Select(e => e.Code))}); the event will be retried.");
+                var codes = string.Join(", ", errors.Select(e => e.Code));
+                ConsumerLog.NotAnsweredYet(_logger, _eventType, eventId, _consumer, codes, context.Envelope?.Attempts ?? 0);
+                throw new NotAnsweredYetException(
+                    $"{_consumer}: the command for {_eventType} {eventId} did not answer yet ({codes}); the event will be retried.");
             }
         }
         catch (Exception)
         {
             await ReleaseAsync(eventId, holder).ConfigureAwait(false);
             ConsumerTelemetry.Consumed(_consumer, _eventType, "exception");
-            throw; // Wolverine logs it, retries, then moves the message to the dead letter queue
+            throw; // Wolverine retries it, then moves the message to the dead letter queue
         }
 
         if (result.IsFailure)
@@ -219,6 +242,9 @@ public abstract class IntegrationEventConsumerBase<TEvent>
         }
     }
 }
+
+/// <summary>The command of a consumer did not answer yet ("too early", or it gave up on write conflicts): retried, logged at Warning.</summary>
+internal sealed class NotAnsweredYetException(string message) : Exception(message);
 
 /// <summary>Sends a command of any shape through the dispatcher; one typed call per command type.</summary>
 internal static class CommandSender

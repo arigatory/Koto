@@ -133,20 +133,51 @@ public sealed class OwnRetryPolicyTests(OutboxPostgres postgres) : IClassFixture
         await host.StopAsync();
     }
 
-    // The README of Koto.Messaging.Wolverine said a service-wide rule for an exception type wins over Koto's default.
-    [Fact]
-    public async Task A_service_wide_rule_for_an_exception_added_after_Koto_does_not_win_over_Koto_policy()
+    public enum Order
+    {
+        BeforeKoto,
+        AfterKoto,
+        ConfigureWolverine,
+    }
+
+    // Owner decision 5 (round 4): Koto's catch-all policy goes last, so a service-wide rule for an exception type wins
+    // wherever it is written.
+    [Theory]
+    [InlineData(Order.BeforeKoto)]
+    [InlineData(Order.AfterKoto)]
+    [InlineData(Order.ConfigureWolverine)]
+    public async Task A_service_wide_rule_for_an_exception_wins_over_Koto_policy_in_any_order(Order order)
     {
         var db = await postgres.CreateDatabaseAsync("global_" + Guid.NewGuid().ToString("N")[..8]);
         var smtp = new Smtp();
-        using var host = await Builder(db, smtp, opts => opts.Policies.OnException<SmtpIsDown>().MoveToErrorQueue()).StartAsync();
+        static void Rule(WolverineOptions opts) => opts.Policies.OnException<SmtpIsDown>().MoveToErrorQueue();
+        var builder = Host.CreateDefaultBuilder()
+            .UseEnvironment(Environments.Production)
+            .UseWolverine(opts =>
+            {
+                opts.UseKotoDurableOutbox(db);
+                if (order == Order.BeforeKoto)
+                    Rule(opts);
+                opts.UseKotoInProcessMessaging();
+                if (order == Order.AfterKoto)
+                    Rule(opts);
+                opts.Discovery.DisableConventionalDiscovery().IncludeType(typeof(ReminderRequestedHandler));
+            })
+            .ConfigureServices(services =>
+            {
+                services.AddSingleton(smtp);
+                services.AddKotoWolverine();
+                services.AddKotoApplication(o => o.ValidateHandlers = false);
+                if (order == Order.ConfigureWolverine)
+                    services.ConfigureWolverine(Rule);
+            });
+        using var host = await builder.StartAsync();
         var reminder = Guid.NewGuid();
 
         await PublishAsync(host, new ReminderRequested(reminder) { OccurredAt = DateTimeOffset.UnixEpoch });
 
-        await EventuallyAsync(() => Task.FromResult(smtp.Attempts.GetValueOrDefault(reminder)), n => n >= 3, seconds: 10);
-        smtp.Attempts[reminder].Should().BeGreaterThanOrEqualTo(3, "Koto's catch-all rule came first and still retries");
-        (await DeadLettersAsync(host)).Should().BeEmpty();
+        (await EventuallyAsync(() => DeadLettersAsync(host), d => d.Count > 0, seconds: 10)).Should().ContainSingle();
+        smtp.Attempts[reminder].Should().Be(1, "the service's rule moves it to the dead letters at once");
         await host.StopAsync();
     }
 

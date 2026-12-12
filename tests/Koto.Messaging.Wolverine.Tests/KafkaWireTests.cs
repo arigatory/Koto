@@ -168,6 +168,28 @@ public sealed class KafkaWireTests : IAsyncLifetime
         _seen.Received[parcelId].TraceId.Should().Be(traceId);
     }
 
+    // probe4-consumer 5 over Kafka: an event read from a topic with no consumer in the service was lost silently.
+    [Fact]
+    public async Task An_event_read_from_kafka_without_a_consumer_stops_the_start()
+    {
+        var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = Environments.Development });
+        builder.Services.AddKotoWolverine();
+        builder.Services.AddKotoApplication(o => o.ValidateHandlers = false);
+        builder.UseWolverine(o =>
+        {
+            o.UseKotoKafka(_kafka.GetBootstrapAddress(), "kafka-wire-lonely", partitions: 1);
+            o.Discovery.DisableConventionalDiscovery().IncludeType(typeof(ShipParcelHandler));
+            o.ListenToIntegrationEvent<ParcelLost>();
+        });
+        using var host = builder.Build();
+
+        var start = () => host.StartAsync();
+
+        (await start.Should().ThrowAsync<InvalidOperationException>()).Which.Message
+            .Should().Contain(typeof(ParcelLost).FullName!).And.Contain("no consumer handles it");
+        await host.StopAsync();
+    }
+
     [Fact]
     public async Task Auto_created_topics_get_the_partitions_from_UseKotoKafka()
     {

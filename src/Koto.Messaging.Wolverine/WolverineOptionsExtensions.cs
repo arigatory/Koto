@@ -25,7 +25,7 @@ public static class WolverineOptionsExtensions
     /// the payload is plain JSON (see <see cref="PublishIntegrationEvents"/>), processing is inline.
     /// The <c>correlation-id</c> and <c>traceparent</c> headers become the envelope's correlation id and trace
     /// parent: the consumer sees the producer's correlation in <see cref="CorrelationContext"/>, and its span
-    /// continues the producer's trace.
+    /// continues the producer's trace. An event read without a consumer in the service stops the start.
     /// </summary>
     public static WolverineOptions ListenToIntegrationEvent<T>(this WolverineOptions options)
         where T : IIntegrationEvent
@@ -34,14 +34,16 @@ public static class WolverineOptionsExtensions
             .ReceiveRawJson<T>(ContractJson())
             .UseInterop((_, topic) => new IntegrationEventKafkaMapper(topic))
             .ProcessInline();
+        // A listened event without a consumer stops the start (MessageRoutesCheck).
+        Consuming.MessageRoutesCheck.Listened(options.Services).Add(typeof(T));
         return options;
     }
 
     /// <summary>
     /// Kafka transport with topic auto-creation (<paramref name="partitions"/> partitions per created topic),
     /// an explicit consumer group for the service, correlation on every handler, and handler discovery in the listed assemblies
-    /// (Wolverine itself scans only the entry assembly; classes must be named
-    /// <c>*Handler</c>/<c>*Consumer</c>).
+    /// (Wolverine itself scans only the entry assembly; a hand-written handler class is named <c>*Handler</c>/<c>*Consumer</c>,
+    /// a class derived from a Koto consumer base is found whatever its name).
     /// <para>
     /// The consumer group is REQUIRED and must be unique per service (convention:
     /// the service name): without it two services can end up in the same group with different

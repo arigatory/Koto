@@ -141,7 +141,8 @@ public class IntegrationEventConsumerBaseTests
         var @event = new UserRegistered("ann") { OccurredAt = DateTimeOffset.UnixEpoch };
 
         var failure = await Capture(consumer.HandleAsync(@event, EnvelopeFor(@event), CancellationToken.None));
-        failure.Should().BeOfType<InvalidOperationException>().Which.Message.Should().Contain("tests.user.not-yet-known");
+        failure!.GetType().Name.Should().Be("NotAnsweredYetException", "Koto logs it at Warning, without a stack");
+        failure.Message.Should().Contain("tests.user.not-yet-known");
 
         dispatcher.NotYet = false;   // the prerequisite has arrived
         await consumer.HandleAsync(@event, EnvelopeFor(@event), CancellationToken.None);
@@ -154,6 +155,7 @@ public class IntegrationEventConsumerBaseTests
     }
 
     // A command that gave up on write conflicts did not answer: the event must come back, not be marked consumed.
+    // Logged at Warning without a stack (probe4-consumer 5), like "too early".
     [Fact]
     public async Task A_command_that_gave_up_on_conflicts_is_retried_not_marked_consumed()
     {
@@ -161,7 +163,8 @@ public class IntegrationEventConsumerBaseTests
         var @event = new UserRegistered("ann") { OccurredAt = DateTimeOffset.UnixEpoch };
 
         var failure = await Capture(consumer.HandleAsync(@event, EnvelopeFor(@event), CancellationToken.None));
-        failure.Should().BeOfType<InvalidOperationException>();
+        failure!.GetType().Name.Should().Be("NotAnsweredYetException");
+        failure.Message.Should().Contain("general.aggregate.conflict");
 
         consumer.GiveUpOnConflict = false;
         await consumer.HandleAsync(@event, EnvelopeFor(@event), CancellationToken.None);
@@ -271,9 +274,10 @@ public class IntegrationEventConsumerBaseTests
         consumer.SeenCorrelationId.Should().Be("corr-from-envelope");
     }
 
-    // reprobe-b N7: every failure of a consumer was logged twice, a Koto `warn` and Wolverine's `fail`. Wolverine logs it.
+    // reprobe-b N7: every failure of a consumer was logged twice, a Koto `warn` and Wolverine's `fail`. probe4-consumer 5:
+    // the consumer logs it once, at Error with the exception; Wolverine logs the attempt at Debug (ConsumerFailureLog).
     [Fact]
-    public async Task A_skipped_duplicate_is_information_and_a_failure_is_left_to_wolverines_log()
+    public async Task A_skipped_duplicate_is_information_and_a_failure_is_one_error_of_the_consumer()
     {
         var logger = new RecordingLogger<IntegrationEventConsumerBase<UserRegistered>>();
         var consumer = new WelcomeMailConsumer(Store(), logger) { ThrowOnConsume = true };
@@ -281,7 +285,9 @@ public class IntegrationEventConsumerBaseTests
 
         var act = () => consumer.HandleAsync(@event, EnvelopeFor(@event), CancellationToken.None);
         await act.Should().ThrowAsync<InvalidOperationException>();
-        logger.Entries.Should().OnlyContain(e => e.Level == LogLevel.Debug);
+        logger.Entries.Where(e => e.Level > LogLevel.Debug).Should().ContainSingle()
+            .Which.Level.Should().Be(LogLevel.Error);
+        logger.Entries.Clear();
 
         consumer.ThrowOnConsume = false;
         await consumer.HandleAsync(@event, EnvelopeFor(@event), CancellationToken.None);
@@ -375,12 +381,13 @@ public class IntegrationEventConsumerBaseTests
         slow.Handled.Should().ContainSingle();
     }
 
-    // Wolverine runs the attempts of one copy one after another: the retry of a copy whose commit failed (its mark was
-    // rolled back with the work) takes the claim over at once instead of waiting for it to expire.
+    // Wolverine runs the attempts of one copy one after another, and a failed attempt releases its claim. When the release
+    // itself failed, the retry of the same copy takes the claim over once it has missed its renewals (half the claim
+    // timeout), not at once: a live claim with the same envelope id may belong to another copy (probe4-consumer 3).
     [Fact]
-    public async Task The_retry_of_the_same_copy_takes_its_unfinished_claim_over()
+    public async Task The_retry_of_a_copy_whose_release_failed_takes_its_claim_over_after_half_the_timeout()
     {
-        var store = Store();
+        var store = Store(TimeSpan.FromMilliseconds(600));
         var consumer = new WelcomeMailConsumer(store);
         var @event = new UserRegistered("ann") { OccurredAt = DateTimeOffset.UnixEpoch };
         var copy = EnvelopeFor(@event);
@@ -391,7 +398,7 @@ public class IntegrationEventConsumerBaseTests
         await consumer.HandleAsync(@event, copy, CancellationToken.None);
 
         consumer.Handled.Should().ContainSingle();
-        watch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(1));
+        watch.Elapsed.Should().BeGreaterThanOrEqualTo(TimeSpan.FromMilliseconds(250)).And.BeLessThan(TimeSpan.FromSeconds(2));
     }
 
     private static async Task<Exception?> Capture(Task task)

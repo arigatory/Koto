@@ -60,8 +60,14 @@ command that raised the domain event.
 
 Work after the commit that stays in the service (a letter, a cache entry) is an integration event the service consumes
 itself. Its type stays out of the assemblies given to `PublishIntegrationEvents`: it goes to the local queue of its
-consumer and never to Kafka, even with a `Topic` constant. An event with neither a consumer nor a contract route is
-dropped without an error (Wolverine's rule for a message without a route).
+consumer and never to Kafka, even with a `Topic` constant.
+
+**Every integration event has a route.** Wolverine drops a published message without a route, without an error. So
+once the host has started, every integration event in the assemblies the service names — given to
+`UseKotoInProcessMessaging` / `UseKotoKafka` or to `AddKotoApplication` — must have a consumer in the service or a Kafka
+topic, or the start stops and names the event. An event type from an assembly nobody named is caught by the unit of
+work instead, when the command commits it. An event read from Kafka with `ListenToIntegrationEvent<T>` and no consumer of `T` in the
+service stops the start as well.
 
 ## In-process handlers without Kafka
 
@@ -81,10 +87,13 @@ builder.Host.UseWolverine(opts =>
 
 - leaves Koto's command, query and domain event handlers out of Wolverine's discovery, even in the listed assemblies:
   they run through `ICqrsDispatcher` only (validation, transaction, logging); passing the application assembly is safe;
-- once the host has started, stops it when a Wolverine handler takes storage — a `DbContext`, a Marten
-  `IDocumentSession`, `IUnitOfWork`, a repository or `IIntegrationEventPublisher` — directly or through a service it
-  takes. Such a handler sends a command through `ICqrsDispatcher` instead (Wolverine resolves the dispatcher from the
-  handler's scope).
+- stops the start, while Wolverine builds its handlers and before any listener runs, when a Wolverine handler takes
+  storage — a `DbContext` or `IDbContextFactory<T>`, a Marten `IDocumentSession` or `IDocumentStore`, a connection or a
+  data source (`NpgsqlDataSource`), `IUnitOfWork`, a repository or `IIntegrationEventPublisher` — directly or through a
+  service it takes, or the container itself (`IServiceProvider`, `IServiceScopeFactory`). Every public method of the
+  handler class counts — `Handle`, `Handles`, `Consume`, and the middleware methods `Before`, `Load`, `Validate`,
+  `After`, `Finally` — and so do the middleware classes added with `opts.Policies.AddMiddleware`. Such a handler sends a
+  command through `ICqrsDispatcher` instead (Wolverine resolves the dispatcher from the handler's scope).
 
 ## What goes on the wire
 
@@ -127,11 +136,16 @@ public sealed class PaymentProcessedConsumer(
 }
 ```
 
+**Names.** Wolverine finds a public class derived from `IntegrationEventConsumerBase<T>` or
+`IntegrationCommandConsumerBase<T>` in the scanned assemblies whatever its name — `CreditOnTransfer` as well as
+`PaymentProcessedConsumer`. A consumer that is not public is invisible to Wolverine, so it stops the start.
+
 **Idempotency.** The key is `(consumer type, EventId)`: two consumers of one event in one service run independently.
 Before the command the consumer **claims** the event atomically — of two parallel copies (two replicas after a
 rebalance, a producer that published twice) exactly one runs. The other waits for its outcome (up to 15 s) and is
 skipped as a duplicate, or does the work when the first copy failed and released the claim; a copy still blocked after
-the wait is rescheduled for later, without an error in the log. The claim is renewed while the command runs.
+the wait is rescheduled for later, without an error in the log. The claim is renewed while the command runs; a
+copy with the same envelope id (a durable inbox recovered by another node) waits for a live claim too.
 
 The mark "consumed" is written **in the transaction of the command**, right before it commits (through
 `ICommitParticipant`, the same for EF Core and Marten): the work and the mark commit together, and a failed commit
@@ -169,8 +183,11 @@ host):
 builder.Services.AddKotoWolverine(o => o.AllowInMemoryProcessedMessageStore = true);
 ```
 
-**Logs and metrics.** Each message is logged at `Debug`, a skipped duplicate at `Information`, a refused command at `Warning`. A failed attempt of the
-consumer is logged once, by Wolverine, which retries it and moves it to the dead letter queue. Trouble with the
+**Logs and metrics.** Each message is logged at `Debug`, a skipped duplicate at `Information`, a refused command at
+`Warning`. A failed attempt is logged by the consumer: a command that has not answered yet ("too early", or it gave up
+on write conflicts) at `Warning` without a stack trace — routine, not an alert — and an exception at `Error` with it;
+Wolverine's own line for the attempt is `Debug`, and it logs the move to the dead letter queue at `Warning`. With
+`AddLoggingBehavior()` the command logs its own exception too, and EF Core logs a failed commit. Trouble with the
 deduplication state is `Warning` (a failed renewal or release) or `Error` (the mark could not be written). Metrics on
 the `Koto` meter: `koto.messages.consumed` (by consumer, event type, outcome) and `koto.messages.duplicates`.
 
@@ -188,13 +205,13 @@ an event published from an HTTP request carries that request's `X-Correlation-ID
 (without one Wolverine moves a message to the dead letter queue after its first exception):
 
 1. inline retries after 200 ms → 1 s → 3 s — they absorb short races between topics ("the event this
-   one depends on has not been consumed yet" is routine when a service subscribes to several topics;
-   the consumer simply throws);
+   one depends on has not been consumed yet" is routine when a service subscribes to several topics);
 2. scheduled retries after 10 s → 30 s → 60 s (with a durable inbox they survive a restart);
 3. only then the dead letter queue.
 
-The pattern for a consumer: when something the event depends on is not there yet, throw, so that the retry
-happens; a silent `return` loses the data for good.
+A consumer does not throw to be retried: its command answers, and `IsTooEarly(errors)` says which refusal means "not
+yet" (see [Implementing a consumer](#implementing-a-consumer)). A hand-written Wolverine handler throws; a silent
+`return` loses the message for good.
 
 A handler that calls an outside system (SMTP, a cache) gives itself a longer tail with Wolverine's rule for one
 handler; it is read before the policy above, the other handlers keep it:
@@ -211,8 +228,14 @@ public static class LetterRequestedHandler
 }
 ```
 
-A service-wide `opts.Policies.OnException<MyException>()` added after `UseKotoKafka` / `UseKotoInProcessMessaging`
-does not change anything: the policy above matches every exception first.
+A service-wide rule for an exception type wins over the policy above, wherever it is written — before or after
+`UseKotoKafka` / `UseKotoInProcessMessaging`, or in `services.ConfigureWolverine(...)`: Koto adds its catch-all policy
+last, when the Wolverine runtime starts. Wolverine takes the first rule that matches: the handler's own rule, then the
+service-wide ones.
+
+```csharp
+opts.Policies.OnException<SmtpException>().MoveToErrorQueue();
+```
 
 What ends in the dead letter queue stays in the message store (Postgres) until it is replayed: in code,
 `IMessageStore.DeadLetters` — `QueryAsync(new DeadLetterEnvelopeQuery(TimeRange.AllTime()))`, then
