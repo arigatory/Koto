@@ -116,3 +116,17 @@ r4-endpoint-form 4–5 (метод-группа по форме, Shop.WithoutKot
 Расхождения 1–3 выше этим закрыты (Б не воспроизвелось — условия в отчёте пробы, перепроверит пятое ревью). Раскладка
 скилла не менялась (развилка 1); слов теперь **9 256**. Проверки: `check-skill-names` — 329 ссылок, все известны;
 `sync-snippets --check` — чисто; `dotnet build Koto.slnx` — 0 предупреждений, 0 ошибок.
+
+## Дополнение 2: раскладка скилла (решение владельца по развилке 1, вариант б)
+
+Рецепты отказа с сохранением (исход, сниппеты `koto/outcomes` и `koto/outcome-endpoint`) и вызова другой системы с
+записью итога (сага: консьюмер, срок намерения, оповещение на DLQ, `LockAsync` для входов, id от клиента) и абзац о
+восстановлении после `kill -9` вынесены в `skills/koto/references/sagas-and-outcomes.md`. На старых местах
+`dotnet-service.md` остались фразы-указатели через симптом («Need to refuse the client and still save a change», «A
+command needs to call another system and record the result», «How long a message waits after a process dies»); в дереве
+решений `SKILL.md` — отдельная строка теми же словами; правила 5 и 12 ссылаются туда же. Ссылка руководства миграции
+переведена на новый файл. В `domain-as-spec.md` таких рецептов не было (цена правила двух агрегатов осталась там).
+
+Слов: `SKILL.md` + references без `sagas-and-outcomes.md` — **8 560**, с ним — **9 396** (файл — 836). Проверки:
+`check-skill-names` — 329 ссылок, все известны; `sync-snippets` и `--check` — чисто; ссылки и якоря скилла и руководства —
+целы; `dotnet build Koto.slnx` — 0 предупреждений, 0 ошибок.

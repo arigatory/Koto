@@ -155,63 +155,9 @@ public sealed class PlaceOrderEndpoint : MappedCommandEndpoint<PlaceOrderRequest
 
 Plain `CommandEndpoint<TCommand[, TResult]>` / `QueryEndpoint<TQuery, TResult>` when the request *is* the command; route and query-string values bind by name and are not required in the body; a command without properties needs no dummy one. Binding is strict (table in SKILL.md), with or without a body. A success answers the result (200) or 204, a refusal the envelope. An endpoint configurator of the host runs after Koto's.
 
-**Steps around the command** (every command endpoint; `HandleAsync` is sealed): `CheckAsync(command, ct)` before it — a refusal is the answer, the command is not sent (a rate limit); `AfterAsync(command, result, ct)` after the commit, before the answer, with the result, success or refusal — its exception is logged and changes nothing (a mail after the code is issued). What `CheckAsync` took and must give back if the command throws goes to `HttpContext.Response.RegisterForDispose(…)`; `AfterAsync` marks what to keep (below). A step holds one call with no consequence for the database (a counter, a limiter) — never a sequence of commands, a call that needs compensation, anything that must survive a crash ([saga](#a-call-to-another-system-whose-outcome-is-stored)).
+**Steps around the command** (every command endpoint; `HandleAsync` is sealed): `CheckAsync(command, ct)` before it — a refusal is the answer, the command is not sent (a rate limit); `AfterAsync(command, result, ct)` after the commit, before the answer, with the result, success or refusal — its exception is logged and changes nothing (a mail after the code is issued). What `CheckAsync` took and must give back if the command throws goes to `HttpContext.Response.RegisterForDispose(…)`; `AfterAsync` marks what to keep (example: [sagas-and-outcomes.md](sagas-and-outcomes.md)). A step holds one call with no consequence for the database (a counter, a limiter) — never a sequence of commands, a call that needs compensation, anything that must survive a crash (a command that needs to call another system and record the result: [sagas-and-outcomes.md](sagas-and-outcomes.md)).
 
-### An ending that is saved: an outcome
-
-A refusal rolls back, so an ending that must be saved and still refuse the client — a wrong code counted, a reused token revoking its family — is a success with an `Outcome`, and the endpoint answers it:
-
-<!-- snippet:koto/outcomes -->
-```csharp
-/// <summary>How applying a promo code to an order ends. Each ending is saved.</summary>
-public abstract record PromoCodeOutcome : Outcome;
-
-public sealed record PromoCodeApplied(int DiscountPercent) : PromoCodeOutcome;
-
-public sealed record PromoCodeUnknown(int AttemptsLeft) : PromoCodeOutcome;
-```
-<!-- /snippet -->
-
-<!-- snippet:koto/outcome-endpoint -->
-```csharp
-public sealed class ApplyPromoCodeEndpoint(PromoCodeGuesses guesses)
-    : CommandEndpoint<ApplyPromoCodeCommand, PromoCodeOutcome, DiscountDto>
-{
-    private PromoCodeGuesses.Guess? _guess;
-
-    public override void Configure()
-    {
-        Post("/orders/{orderId}/promo-code");
-        AllowAnonymous();
-    }
-
-    protected override Task<AppResult> CheckAsync(ApplyPromoCodeCommand command, CancellationToken ct)
-    {
-        _guess = guesses.Take(HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown");
-        if (_guess is null) return Task.FromResult<AppResult>(new TooManyPromoCodeGuesses());
-
-        // Given back when the response is done, unless kept — also when the command throws and AfterAsync never runs.
-        HttpContext.Response.RegisterForDispose(_guess);
-        return Task.FromResult(AppResult.Ok);
-    }
-
-    protected override Task AfterAsync(ApplyPromoCodeCommand command, AppResult<PromoCodeOutcome> result, CancellationToken ct)
-    {
-        if (result.IsSuccess && result.Value is PromoCodeUnknown) _guess!.Keep();
-        return Task.CompletedTask;
-    }
-
-    protected override AppResult<DiscountDto> Answer(PromoCodeOutcome outcome) => outcome switch
-    {
-        PromoCodeApplied applied => new DiscountDto(applied.DiscountPercent),
-        PromoCodeUnknown unknown => new PromoCodeNotFound(unknown.AttemptsLeft),
-        _ => throw Outcome.Unanswered(outcome),
-    };
-}
-```
-<!-- /snippet -->
-
-`Answer` maps a success, a refusal of the command leaves as it is; `KOTO009` wants every concrete outcome named (`AccountLocked or AccountDisabled =>`). No body: `TResult` is `NoBody` (`OtpSent => NoBody.Value`, 204). Minimal API / MVC: `ToHttpResultAsync(http, answer: Answer)`. An error only the endpoint answers lives in the domain; its HTTP test names it: `response.Should().BeRefusalWith<PromoCodeNotFound>()`.
+Need to refuse the client and still save a change (a wrong code counted, a reused token revoked)? See [sagas-and-outcomes.md](sagas-and-outcomes.md).
 
 ### Program.cs
 
@@ -284,6 +230,7 @@ Without the generic host: `services.AddLogging()`, `provider.ValidateKoto()` aft
 | Work on a Wolverine message (in-process, Kafka) | a Wolverine handler + `UseKotoInProcessMessaging(asm)` that sends a command through `ICqrsDispatcher`; it takes no storage |
 | Kafka | `opts.UseKotoKafka(kafka, "orders", partitions: 12, asm).PublishIntegrationEvents(contracts)` — partitions ≥ consumer replicas; every contract has `public const string Topic`; an aggregate's event overrides `protected override string? PartitionKey => OrderId.ToString();` |
 | Consume an integration event | `IntegrationEventConsumerBase<TEvent>` in the infrastructure/host project (below) |
+| A command needs to call another system and record the result (hold money in a wallet) | [sagas-and-outcomes.md](sagas-and-outcomes.md) |
 | Work after the commit (a letter, a cache entry) | an integration event the service consumes itself. It waits in the store across deployments, so it is versioned; outside the contract assemblies it never reaches Kafka |
 | Retries for an outside system (SMTP) | `opts.Policies.OnException<SmtpException>()…` anywhere (Koto's catch-all policy applies last), or for one handler `public static void Configure(HandlerChain chain) => chain.OnException<SmtpException>().ScheduleRetry(TimeSpan.FromMinutes(1)).Then.MoveToErrorQueue();`. Dead letters: `IMessageStore.DeadLetters` (`QueryAsync`, `ReplayMatchingAsync`) or `dotnet run -- storage replay` with `return await app.RunJasperFxCommands(args);` |
 | Production idempotency | `AddPostgresProcessedMessageStore(cs)` (table `koto.consumed_messages`) |
@@ -304,56 +251,13 @@ Once per (consumer class, `EventId`); the mark commits with the command `ToComma
 answer: marked, logged at `Warning` — except `general.aggregate.conflict` and what `IsTooEarly` recognises: retried, then
 dead letter. The correlation travels in the `correlation-id` header (`CorrelationContext.Current`).
 
-After a crash Wolverine (`Balanced`, the default) takes over a dead node's messages only once the node is declared stale.
-One replica: `opts.Durability.Mode = DurabilityMode.Solo` takes them over at start; during a deployment with overlap two
-Solo nodes run together for a while and a message may be handled twice — Koto's consumers are ready for that, a plain
-Wolverine handler must be idempotent. Several replicas: lower `StaleNodeTimeout` with care — a small value ejects a node
-that only paused. Measured after `kill -9` (saga probe): a consumer's message waits for the claim of the dead copy, 29 s
-in Solo (5 s if the process died before the consumer took it; 64–81 s in Balanced); a message whose command had
-committed is skipped without calling `ToCommandAsync`.
+How long a message waits after a process dies, and the mode for one replica: [sagas-and-outcomes.md](sagas-and-outcomes.md#after-a-crash).
 
 Marten: `AddKotoMarten(cs, opts => opts.Schema.For<Receipt>())` (every stored document type) + `UseKotoInProcessMessaging`,
 **no** `UseKotoDurableOutbox`; `DaemonMode.HotCold` with several replicas. Outside `Development` it checks the schema on
 start: migrate it, or `.ApplyAllDatabaseChangesOnStartup()`. The library's own tables create themselves (the user may
 create tables). `AddKotoObservability()` exports spans and `koto.requests`, `koto.errors`, `koto.conflicts`,
 `koto.transaction.duration`, `koto.transaction.http_calls`.
-
-## A call to another system whose outcome is stored
-
-A wallet hold, a booking at a partner: the call must not sit in the command, and its outcome must survive a crash (the
-saga probe of 2026-12: one hold per key under every `kill -9`):
-
-1. The command records the **intent** — the aggregate waits (`AwaitingHold`) — and its domain event handler publishes
-   `HoldRequested`; both commit together. The client gets `200 {"status":"awaiting-hold","participationId":…}` at once
-   and reads the outcome by that id.
-2. A consumer calls the system in `ToCommandAsync`, the intent's id as the idempotency key, and returns one command:
-   confirm or refuse. A client of `AddServiceHttpClient` is an ordinary constructor parameter. While the system is down,
-   throw: Koto's policy retries (about 2 min), then dead-letters.
-3. A confirmation is idempotent; a refusal releases whatever the key may hold; a cancellation meanwhile releases the
-   hold when the confirmation comes.
-
-```csharp
-protected override async ValueTask<ICommandBase> ToCommandAsync(HoldRequested requested, CancellationToken ct)
-{
-    var hold = await wallet.HoldAsync(requested.ParticipationId, requested.Coins, ct);   // Idempotency-Key: the intent's id
-    if (hold.IsSuccess) return new ConfirmHold(requested.MeetupId, requested.ParticipationId, hold.Value);
-    if (IsRefusal(hold.Errors) || clock.GetUtcNow() - requested.OccurredAt > Deadline)
-        return new RefuseHold(requested.MeetupId, requested.ParticipationId, hold.FirstError.Code);
-    throw new WalletUnavailableException(requested.ParticipationId);                     // retried
-}
-```
-
-- **A deadline**, closed twice: the consumer refuses once it has passed, and a scheduled job (`BatchJobBase<TItem>`)
-  sends the same refusal for every intent older than it — it closes those whose message died in the dead letter queue.
-  A hold that comes after the refusal is recorded and released, like after a cancellation. Another job reads
-  `IMessageStore.DeadLetters` and logs an `Error` per new message type for an alert.
-- **Ids from the client** (`meetupId` in the body): a retry after a lost answer gets `409 general.aggregate.already-exists`,
-  not a second meetup and deposit. An operation that creates nothing (a transfer) is an aggregate itself, its id from the client.
-- **Every join and confirmation changes the meetup**: 20 joins at once accepted 36 of 100 with 5 attempts (the rest 409);
-  `LockAsync([meetupId])` as the first line of the join and of its confirmation made it 100 of 100 — they wait for each
-  other instead of repeating.
-- Not a call by the caller before the command (a crash between leaves a hold nobody knows of), not an endpoint step,
-  not a Wolverine `Saga` (a second road to storage).
 
 ## Calling another service
 
