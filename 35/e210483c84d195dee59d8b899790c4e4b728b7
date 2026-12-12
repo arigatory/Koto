@@ -1,0 +1,28 @@
+skills/koto/references/dotnet-service.md
+  s_7aec302a0f678f::t_390e34964a0122 3
+skills/koto/SKILL.md
+  s_7aec302a0f678f::t_390e34964a0122 16,23
+README.md
+  s_7aec302a0f678f::t_390e34964a0122 530
+CLAUDE.md
+  s_7aec302a0f678f::t_390e34964a0122 8-9
+src/Directory.Build.props
+  s_7aec302a0f678f::t_355afe4ad3a278 15
+  s_7aec302a0f678f::t_390e34964a0122 6
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "35e210483c84d195dee59d8b899790c4e4b728b7",
+  "prompts": {},
+  "sessions": {
+    "s_7aec302a0f678f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "39bc28fb-acc4-4f4c-8cd8-d4e21b09f8e2",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
