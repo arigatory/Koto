@@ -21,8 +21,10 @@ Open-source набор NuGet-пакетов для DDD, CQRS, Event Sourcing и 
   библиотека. Эталон — `samples/Shop` (компилируется и тестируется в CI); рядом `samples/Shop.WithoutKoto` —
   тот же сервис без Koto. Сниппеты README и скилла копируются из примера: `python3 scripts/sync-snippets.py`
   (CI запускает с `--check`). Меняешь счастливый путь — сначала меняй пример.
-- Релиз: bump `<Version>` в `src/Directory.Build.props` → тег `vX.Y.Z` → push → CI `publish.yml` пакует (версия из тега) и пушит все пакеты на nuget.org
-  через Trusted Publishing (OIDC + `NuGet/login`, политика на nuget.org для `arigatory/Koto` + `publish.yml`, глоб `Koto.*`); API-ключей с истекающим сроком нет.
+- Релиз: bump `<Version>` в `src/Directory.Build.props` → push `main` → зелёный CI на `main` → тег `vX.Y.Z` → push тега →
+  CI `publish.yml` пакует (версия из тега) и пушит все пакеты на nuget.org через Trusted Publishing (OIDC + `NuGet/login`,
+  политика на nuget.org для `arigatory/Koto` + `publish.yml`, глоб `Koto.*`; API-ключей с истекающим сроком нет) →
+  проверка версии на nuget.org.
 - **Ничего лишнего:** до 1.0 совместимость не держим — никаких синонимов, `[Obsolete]`-заглушек и форвардеров.
   Устаревшее удаляется в том же изменении; второй способ сделать то же самое — повод удалить один из них.
 - Breaking changes: руководство для потребителей `docs/migrations/<from>-to-<to>.md` (англ., код до/после), на него ссылаются

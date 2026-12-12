@@ -337,6 +337,9 @@ Derive the repository from `InMemoryRepository<TAgg, TId>` over an `InMemoryUnit
 `InMemoryStore.Published`. The domain map lists the handlers of an event in the order they run and only those of its
 own type, and shows the numbers of entities and facts: commit the rewritten `docs/domain-map.md`.
 
+In the in-memory storage a commit that adds an id already stored throws a `DbException` (`SqlState` 23505), so the command
+is repeated and answers by its own rule; a commit in the flow of a Wolverine handler, outside a command it sent, throws.
+
 From 0.5.0-preview.9 to preview.10: the domain map has a new shape — operations list their refusals and events, domain
 services and facts have a section, the error table has the API's HTTP status (`*.rate-limited` 429, `*.upstream-*`
 503/504/502), every command and query has a table of answers that starts with its binding row. Run the tests once and
@@ -354,13 +357,3 @@ aggregate; rebuild an event-sourced aggregate with `Given.History`. Guide:
 ## License
 
 MIT
-
-## Upgrading from 0.5.0-preview.9
-
-- `FakeRepository` and `FakeIntegrationEventPublisher` are gone: `InMemoryRepository<,>` over an `InMemoryUnitOfWork`,
-  which is also the outbox (`InMemoryStore.Published`).
-- A commit that adds an id already stored throws a `DbException` (`SqlState` 23505), so the command is repeated and
-  answers by its own rule.
-- A commit in the flow of a Wolverine handler, outside a command it sent, throws.
-
-Guide with before/after code: [From 0.5.0-preview.9 to preview.10](https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md#from-050-preview9-to-preview10).

@@ -141,10 +141,10 @@ public static bool IsRefusal(IReadOnlyList<Error> errors, IReadOnlyCollection<st
 - Never "any failure", never "any 4xx": the contract lists the codes of each call. The partner's codes are data (the refusal reason), not errors of your catalog — declared there, they show in the
   domain map as your answers. Test every row of the `Koto.Infrastructure.Http` error table through the real client
   (`Bonus.Tests/IsRefusalTests.cs`).
-- **Confirmed** only by the partner: a 2xx that names the key it applied. A proxy's page or a 204 is unknown, and so is a
-  2xx that is not JSON (`ReadResultAsync` throws `JsonException`: catch it). On 429 and 5xx drop the body:
 - A partner with its own error format: override `MapErrorResponse`. A partner that is your own Koto service keeps its
   refusal as an outcome (above): a rolled-back refusal may answer the next call differently.
+- **Confirmed** only by the partner: a 2xx that names the key it applied. A proxy's page or a 204 is unknown, and so is a
+  2xx that is not JSON (`ReadResultAsync` throws `JsonException`: catch it). On 429 and 5xx drop the body:
 
 <!-- snippet:bonus/saga-partner-client -->
 ```csharp

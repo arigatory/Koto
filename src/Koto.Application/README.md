@@ -224,7 +224,8 @@ until it does. `LockAsync` throws `InvalidOperationException` outside the transa
 time in the same transaction (put every id into one call), and over an aggregate the unit of work has already read (its
 version was read before the lock). When the second id is known only after reading the first aggregate, read the id
 without the aggregate first (a query), then lock both and load them; if the reference differs now,
-`throw new DBConcurrencyException(…)` and the command repeats.
+`throw new DBConcurrencyException(…)` and the command repeats. If a domain event handler finds the second aggregate, move
+that lookup into the command the same way, or make the second change an integration event.
 
 Every attempt records how long it held its transaction in `koto.transaction.duration` (`koto.transaction.outcome`:
 `committed` / `rolled-back`); one held longer than `AddTransactionBehavior(slowTransaction: …)` (default 500 ms,

@@ -97,9 +97,9 @@ builder.Host.UseWolverine(opts =>
 - refuses the write itself. Every Wolverine handler of the service marks its flow, and a `KotoDbContext` or a Marten
   session of `AddKotoMarten` saved in that flow outside the transaction of a command throws
   `InvalidOperationException` before anything is written: "LedgerDb was saved while Wolverine handled AccountRequested,
-  outside the transaction of a command…". The command the handler sends through `ICqrsDispatcher` saves as usual. So
-  does whatever of Wolverine saves such a store in a handler's flow: `[Transactional]`, `AutoApplyTransactions`, a
-  Wolverine `Saga` stored there — they throw.
+  outside the transaction of a command…". The command the handler sends through `ICqrsDispatcher` saves as usual. By the
+  same rule, whatever of Wolverine saves such a store in a handler's flow throws: `[Transactional]`,
+  `AutoApplyTransactions`, a Wolverine `Saga` stored there (this follows from the rule and has no test of its own).
 
 The start-up check is the early hint, the refusal at the write is the guard:
 
