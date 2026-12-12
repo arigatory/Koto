@@ -1,6 +1,6 @@
 #!/bin/bash
 # kill -9 in the middle of a series of transfers, then the client repeats every id with the same data: every answer a
-# success, one transfer per id, the sum of balances unchanged. usage: transfer-kill.sh [count] [kill after N answers]
+# success, one transfer per id, the sum of balances unchanged. usage: transfer-kill.sh [count, up to 6000] [kill after N answers]
 count=${1:-2000}
 after=${2:-$((count / 4))}
 source "$(dirname "$0")/transfer-common.sh"
@@ -8,7 +8,8 @@ source "$(dirname "$0")/transfer-common.sh"
 dotnet "$dll" transfer --count "$count" >"$logs/first.log" 2>&1 &
 worker=$!
 reached=""
-for _ in $(seq 1 600); do
+deadline=$((SECONDS + 180))   # generous: a busy machine starts the worker slowly
+while [ $SECONDS -lt $deadline ]; do
   answered=$(grep '^PROGRESS' "$logs/first.log" | tail -1 | cut -d' ' -f2)
   if [ "${answered:-0}" -ge "$after" ]; then reached=yes; break; fi
   kill -0 $worker 2>/dev/null || break

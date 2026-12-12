@@ -13,6 +13,9 @@ trap cleanup EXIT
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
+# A longer series would be refused for a lack of points (TransferAcceptance).
+{ [ "$count" -ge 1 ] && [ "$count" -le 6000 ]; } 2>/dev/null || fail "count must be from 1 to 6000, got '$count'"
+
 dotnet build Bonus.Worker -v q >"$logs/build.log" 2>&1 || fail "build, see $logs/build.log"
 
 if [ -z "$BONUS_DB" ]; then
@@ -41,7 +44,7 @@ series() {
   local log=$1; shift
   dotnet "$dll" transfer "$@" >"$logs/$log.log" 2>&1
   local code=$?
-  grep -E '^(BEFORE|MISMATCH|SERIES-DONE)' "$logs/$log.log"
+  grep -E '^(BEFORE|MISMATCH|OVERLAPPED|SERIES-DONE)' "$logs/$log.log"
   grep -q '^SERIES-DONE' "$logs/$log.log" || fail "the series did not finish, see $logs/$log.log"
   [ $code -eq 0 ] || fail "differences, see $logs/$log.log"
 }

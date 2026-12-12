@@ -147,8 +147,53 @@ public sealed class TransferTests
         var answers = await Task.WhenAll(Task.Run(() => Send(transfer)), Task.Run(() => Send(transfer)));
 
         answers.Should().AllSatisfy(answer => answer.Should().BeSuccess());
+        _meeting.Reads.Should().Be(2, "the second copy waits for the first and reads its transfer: no command is repeated");
         (await Balances()).Should().Be((70, 130));
         Announced().Should().Be(1);
+    }
+
+    // No account in common, so nothing to wait for: the key of the transfer decides, and the loser is repeated.
+    [Fact]
+    public async Task One_id_for_two_transfers_between_other_accounts_at_once_makes_one_of_them()
+    {
+        await Open();
+        var (carl, dora) = (Guid.NewGuid(), Guid.NewGuid());
+        await _bonus.Succeeds(new OpenAccountCommand(carl, 100));
+        await _bonus.Succeeds(new OpenAccountCommand(dora, 100));
+        var id = Guid.NewGuid();
+        _meeting.Expect(2);
+
+        var answers = await Task.WhenAll(
+            Task.Run(() => Send(new TransferPointsCommand(id, _ann, _bob, 30))),
+            Task.Run(() => Send(new TransferPointsCommand(id, carl, dora, 30))));
+
+        answers.Where(answer => answer.IsSuccess).Should().ContainSingle();
+        answers.Single(answer => answer.IsFailure).Should().BeFailureWith<TransferAlreadyMadeDifferently>();
+        Announced().Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_refused_transfer_is_not_kept_and_sending_it_again_judges_it_afresh()
+    {
+        await Open();
+        await _bonus.Succeeds(new FreezeAccountCommand(_bob));
+        var transfer = new TransferPointsCommand(Guid.NewGuid(), _ann, _bob, 30);
+        await _bonus.Fails<FrozenAccountCannotReceive>(transfer);
+        await _bonus.Succeeds(new UnfreezeAccountCommand(_bob));
+
+        await _bonus.Succeeds(transfer);
+
+        (await Balances()).Should().Be((70, 130));
+    }
+
+    [Fact]
+    public async Task A_used_id_is_answered_before_the_new_data_is_judged()
+    {
+        await Open();
+        var transfer = new TransferPointsCommand(Guid.NewGuid(), _ann, _bob, 30);
+        await _bonus.Succeeds(transfer);
+
+        await _bonus.Fails<TransferAlreadyMadeDifferently>(transfer with { Points = 0 });
     }
 
     private async Task<AppResult> Send(TransferPointsCommand transfer)
@@ -163,11 +208,16 @@ public sealed class TransferTests
     {
         private readonly TaskCompletionSource _all = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private int _missing;
+        private int _reads;
 
-        public void Expect(int handlers) => _missing = handlers;
+        /// <summary>How often a transfer was looked for since <see cref="Expect"/>: once per attempt of a command.</summary>
+        public int Reads => _reads;
+
+        public void Expect(int handlers) => (_missing, _reads) = (handlers, 0);
 
         public async Task ArriveAsync()
         {
+            Interlocked.Increment(ref _reads);
             if (_missing <= 0) return;
             if (Interlocked.Decrement(ref _missing) == 0) _all.TrySetResult();
             await Task.WhenAny(_all.Task, Task.Delay(TimeSpan.FromMilliseconds(200)));
