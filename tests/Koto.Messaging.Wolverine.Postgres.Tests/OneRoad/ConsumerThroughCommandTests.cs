@@ -13,6 +13,7 @@ using Npgsql;
 using Parcels;
 using Wolverine;
 using Wolverine.Runtime.Handlers;
+using Wolverine.Tracking;
 
 using Koto.Tests.Shared;
 
@@ -106,11 +107,10 @@ public sealed class ConsumerThroughCommandTests(OutboxPostgres postgres) : IClas
         using var _ = host;
         var label = "boom-" + Guid.NewGuid().ToString("N");
 
-        await host.Services.GetRequiredService<IMessageBus>()
-            .PublishAsync(new ParcelRequested { Label = label, OccurredAt = DateTimeOffset.UnixEpoch });
+        var tracked = await PublishAndWaitAsync(
+            host, new ParcelRequested { Label = label, OccurredAt = DateTimeOffset.UnixEpoch }, attemptsMayFail: true);
 
-        (await EventuallyAsync(() => OutboxHost.CountParcelsAsync(db, label), 1)).Should().Be(1);
-        await Task.Delay(1000);
+        tracked.MessageSucceeded.MessagesOf<ParcelRequested>().Should().ContainSingle("the retry succeeded");
         RequestParcelCommandHandler.Runs[label].Should().Be(2, "the first commit failed, Wolverine's retry ran the command again");
         (await OutboxHost.CountParcelsAsync(db, label)).Should().Be(1);
         (await CompletedAsync(db)).Should().Be(1);
@@ -128,8 +128,8 @@ public sealed class ConsumerThroughCommandTests(OutboxPostgres postgres) : IClas
 
         await bus.PublishAsync(@event);
         (await EventuallyAsync(() => OutboxHost.CountParcelsAsync(db, label), 1)).Should().Be(1);
-        await bus.PublishAsync(@event);
-        await Task.Delay(1500);
+        // The second copy is handled to the end before the checks: whatever it would do has been done.
+        (await PublishAndWaitAsync(host, @event)).MessageSucceeded.MessagesOf<ParcelRequested>().Should().ContainSingle();
 
         RequestParcelCommandHandler.Runs[label].Should().Be(1);
         (await OutboxHost.CountParcelsAsync(db, label)).Should().Be(1);
@@ -145,11 +145,11 @@ public sealed class ConsumerThroughCommandTests(OutboxPostgres postgres) : IClas
         using var _ = host;
         var label = "refuse-" + Guid.NewGuid().ToString("N");
 
-        await host.Services.GetRequiredService<IMessageBus>()
-            .PublishAsync(new ParcelRequested { Label = label, OccurredAt = DateTimeOffset.UnixEpoch });
+        // A retry would keep the message in Wolverine's hands (and an exception fails the tracked session).
+        var tracked = await PublishAndWaitAsync(host, new ParcelRequested { Label = label, OccurredAt = DateTimeOffset.UnixEpoch });
 
-        (await EventuallyAsync(() => CompletedAsync(db), 1)).Should().Be(1);
-        await Task.Delay(1500);
+        tracked.MessageSucceeded.MessagesOf<ParcelRequested>().Should().ContainSingle();
+        (await CompletedAsync(db)).Should().Be(1);
         RequestParcelCommandHandler.Runs[label].Should().Be(1);
         warnings.Entries.Should().Contain(e => e.EventId == 2012 && e.Message.Contains("parcels.parcel.rejected"));
         await host.StopAsync();
@@ -206,6 +206,18 @@ public sealed class ConsumerThroughCommandTests(OutboxPostgres postgres) : IClas
         {
             return 0;
         }
+    }
+
+    /// <summary>
+    /// Publishes and returns once Wolverine is done with everything the publish started: the handler ran, its retries
+    /// included, and the message succeeded or went to the dead letters. Nothing of it runs later.
+    /// </summary>
+    private static Task<ITrackedSession> PublishAndWaitAsync(IHost host, object message, bool attemptsMayFail = false)
+    {
+        var session = host.TrackActivity().Timeout(TimeSpan.FromSeconds(30));
+        if (attemptsMayFail)
+            session = session.DoNotAssertOnExceptionsDetected();
+        return session.ExecuteAndWaitAsync((Func<IMessageContext, Task>)(c => c.PublishAsync(message).AsTask()));
     }
 
     private static async Task<long> EventuallyAsync(Func<Task<long>> read, long expected)

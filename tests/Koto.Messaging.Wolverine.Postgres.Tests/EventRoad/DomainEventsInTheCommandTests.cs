@@ -40,10 +40,9 @@ public sealed class FreezesTheSenderByCommand(ICqrsDispatcher dispatcher) : IDom
 /// <see cref="AnnounceTheTransfer"/> publishes CoinsTransferred, which leaves with the commit.
 /// </summary>
 [Trait("Category", "Integration")] // Docker
-public sealed class DomainEventsInTheCommandTests(OutboxPostgres postgres, ITestOutputHelper output) : IClassFixture<OutboxPostgres>
+public sealed class DomainEventsInTheCommandTests(OutboxPostgres postgres) : IClassFixture<OutboxPostgres>
 {
-    private const int WalletCount = 40;
-    private const int StartingBalance = 1000;
+    internal const int StartingBalance = 1000;
 
     private static async Task<IHost> StartAsync(string connectionString, Action<IServiceCollection>? extra = null) =>
         await Host.CreateDefaultBuilder()
@@ -63,7 +62,11 @@ public sealed class DomainEventsInTheCommandTests(OutboxPostgres postgres, ITest
             })
             .StartAsync();
 
-    private async Task<(IHost Host, string ConnectionString)> StartFreshAsync(Action<IServiceCollection>? extra = null)
+    private Task<(IHost Host, string ConnectionString)> StartFreshAsync(Action<IServiceCollection>? extra = null) =>
+        StartFreshAsync(postgres, extra);
+
+    internal static async Task<(IHost Host, string ConnectionString)> StartFreshAsync(
+        OutboxPostgres postgres, Action<IServiceCollection>? extra = null)
     {
         var connectionString = await postgres.CreateDatabaseAsync("road_" + Guid.NewGuid().ToString("N")[..8]);
         var host = await StartAsync(connectionString, extra);
@@ -73,13 +76,13 @@ public sealed class DomainEventsInTheCommandTests(OutboxPostgres postgres, ITest
         return (host, connectionString);
     }
 
-    private static async Task<AppResult> SendAsync(IHost host, ICommand command)
+    internal static async Task<AppResult> SendAsync(IHost host, ICommand command)
     {
         await using var scope = host.Services.CreateAsyncScope();
         return await scope.ServiceProvider.GetRequiredService<ICqrsDispatcher>().SendAsync(command);
     }
 
-    private static async Task<List<WalletId>> OpenWalletsAsync(IHost host, int count)
+    internal static async Task<List<WalletId>> OpenWalletsAsync(IHost host, int count)
     {
         var wallets = Enumerable.Range(0, count).Select(_ => WalletId.New()).ToList();
         foreach (var wallet in wallets)
@@ -87,7 +90,7 @@ public sealed class DomainEventsInTheCommandTests(OutboxPostgres postgres, ITest
         return wallets;
     }
 
-    private static async Task<long> TotalAsync(string connectionString, IEnumerable<WalletId> wallets)
+    internal static async Task<long> TotalAsync(string connectionString, IEnumerable<WalletId> wallets)
     {
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync();
@@ -96,9 +99,9 @@ public sealed class DomainEventsInTheCommandTests(OutboxPostgres postgres, ITest
         return (long)(await command.ExecuteScalarAsync())!;
     }
 
-    private static Task<long> BalanceAsync(string connectionString, WalletId wallet) => TotalAsync(connectionString, [wallet]);
+    internal static Task<long> BalanceAsync(string connectionString, WalletId wallet) => TotalAsync(connectionString, [wallet]);
 
-    private static async Task<long> DeadLettersAsync(string connectionString)
+    internal static async Task<long> DeadLettersAsync(string connectionString)
     {
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync();
@@ -109,7 +112,7 @@ public sealed class DomainEventsInTheCommandTests(OutboxPostgres postgres, ITest
         return (long)(await count.ExecuteScalarAsync())!;
     }
 
-    private static async Task SettleAsync(IReadOnlyCollection<TransferId> transfers, TimeSpan timeout)
+    internal static async Task SettleAsync(IReadOnlyCollection<TransferId> transfers, TimeSpan timeout)
     {
         var deadline = DateTime.UtcNow + timeout;
         while (DateTime.UtcNow < deadline && !transfers.All(t => CoinsTransferredSubscriber.Delivered.ContainsKey(t.Value)))
@@ -155,61 +158,6 @@ public sealed class DomainEventsInTheCommandTests(OutboxPostgres postgres, ITest
         (await BalanceAsync(db, wallets[0])).Should().Be(StartingBalance);
         await SettleAsync([], TimeSpan.Zero);
         CoinsTransferredSubscriber.Delivered.Should().NotContainKey(transfer.Value);
-        await host.StopAsync();
-    }
-
-    // §6.3, §6.4, §6.5: 2000 parallel transfers on 40 wallets with a frozen recipient. The chain CoinsSent →
-    // CoinsReceived → CoinsTransferred runs in every transfer.
-    [Fact]
-    public async Task Two_thousand_parallel_transfers_keep_the_sum_and_announce_each_committed_transfer_once()
-    {
-        var (host, db) = await StartFreshAsync();
-        using var _ = host;
-        var wallets = await OpenWalletsAsync(host, WalletCount);
-        var frozen = wallets[^1];
-        (await SendAsync(host, new FreezeWallet(frozen))).IsSuccess.Should().BeTrue();
-
-        var random = new Random(40);
-        var transfers = Enumerable.Range(0, 2000).Select(_ =>
-        {
-            var from = wallets[random.Next(WalletCount - 1)]; // the frozen wallet cannot send
-            var to = wallets[random.Next(WalletCount)];
-            return new SendCoins(TransferId.New(), from, to == from ? frozen : to, random.Next(1, 20));
-        }).ToList();
-
-        using var gate = new SemaphoreSlim(50);
-        var results = await Task.WhenAll(transfers.Select(async transfer =>
-        {
-            await gate.WaitAsync();
-            try
-            {
-                return (transfer, result: await SendAsync(host, transfer));
-            }
-            finally
-            {
-                gate.Release();
-            }
-        }));
-
-        var committed = results.Where(r => r.result.IsSuccess).Select(r => r.transfer.Transfer).ToList();
-        var refused = results.Where(r => r.result.IsFailure).GroupBy(r => r.result.FirstError.Code)
-            .ToDictionary(g => g.Key, g => g.Count());
-        var repeated = committed.Count(t => Probe.Attempts.GetValueOrDefault(t) > 1);
-        output.WriteLine($"committed {committed.Count}; refused {string.Join(", ", refused.Select(r => $"{r.Key} x{r.Value}"))}; " +
-                         $"committed after a repeat {repeated}");
-
-        committed.Count.Should().BeGreaterThan(1500, "most transfers go through: conflicts are repeated");
-        results.Where(r => r.transfer.To == frozen).Should().OnlyContain(r => r.result.IsFailure, "a frozen wallet receives nothing");
-        (await TotalAsync(db, wallets)).Should().Be(WalletCount * StartingBalance, "no coins are created or lost");
-        (await BalanceAsync(db, frozen)).Should().Be(StartingBalance);
-        repeated.Should().BeGreaterThan(0, "the load makes transfers lose races and run again");
-
-        await SettleAsync(committed, TimeSpan.FromMinutes(2));
-        committed.Should().OnlyContain(t => CoinsTransferredSubscriber.Delivered.GetValueOrDefault(t.Value) == 1,
-            "a committed transfer, repeated or not, is announced once");
-        results.Where(r => r.result.IsFailure).Should()
-            .OnlyContain(r => !CoinsTransferredSubscriber.Delivered.ContainsKey(r.transfer.Transfer.Value), "a refused one never");
-        (await DeadLettersAsync(db)).Should().Be(0);
         await host.StopAsync();
     }
 
@@ -299,6 +247,85 @@ public sealed class DomainEventsInTheCommandTests(OutboxPostgres postgres, ITest
             .Which.Message.Should().Contain("FreezeWallet").And.Contain("FreezesTheSenderByCommand");
         (await TotalAsync(db, wallets)).Should().Be(2 * StartingBalance);
         (await BalanceAsync(db, wallets[0])).Should().Be(StartingBalance);
+        await host.StopAsync();
+    }
+}
+
+/// <summary>
+/// ADR-040 §6.3–6.5 under load, in a class of its own so that xUnit runs it next to the other tests of the road
+/// instead of after them. The helpers are those of <see cref="DomainEventsInTheCommandTests"/>.
+/// </summary>
+[Trait("Category", "Integration")] // Docker
+public sealed class ParallelTransfersTests(OutboxPostgres postgres, ITestOutputHelper output) : IClassFixture<OutboxPostgres>
+{
+    private const int WalletCount = 40;
+    private const int StartingBalance = DomainEventsInTheCommandTests.StartingBalance;
+
+    private static Task<AppResult> SendAsync(IHost host, ICommand command) => DomainEventsInTheCommandTests.SendAsync(host, command);
+
+    private static Task<List<WalletId>> OpenWalletsAsync(IHost host, int count) => DomainEventsInTheCommandTests.OpenWalletsAsync(host, count);
+
+    private static Task<long> TotalAsync(string db, IEnumerable<WalletId> wallets) => DomainEventsInTheCommandTests.TotalAsync(db, wallets);
+
+    private static Task<long> BalanceAsync(string db, WalletId wallet) => DomainEventsInTheCommandTests.BalanceAsync(db, wallet);
+
+    private static Task<long> DeadLettersAsync(string db) => DomainEventsInTheCommandTests.DeadLettersAsync(db);
+
+    private static Task SettleAsync(IReadOnlyCollection<TransferId> transfers, TimeSpan timeout) =>
+        DomainEventsInTheCommandTests.SettleAsync(transfers, timeout);
+
+    // §6.3, §6.4, §6.5: 2000 parallel transfers on 40 wallets with a frozen recipient. The chain CoinsSent →
+    // CoinsReceived → CoinsTransferred runs in every transfer.
+    [Fact]
+    public async Task Two_thousand_parallel_transfers_keep_the_sum_and_announce_each_committed_transfer_once()
+    {
+        var (host, db) = await DomainEventsInTheCommandTests.StartFreshAsync(postgres);
+        using var _ = host;
+        var wallets = await OpenWalletsAsync(host, WalletCount);
+        var frozen = wallets[^1];
+        (await SendAsync(host, new FreezeWallet(frozen))).IsSuccess.Should().BeTrue();
+
+        var random = new Random(40);
+        var transfers = Enumerable.Range(0, 2000).Select(_ =>
+        {
+            var from = wallets[random.Next(WalletCount - 1)]; // the frozen wallet cannot send
+            var to = wallets[random.Next(WalletCount)];
+            return new SendCoins(TransferId.New(), from, to == from ? frozen : to, random.Next(1, 20));
+        }).ToList();
+
+        using var gate = new SemaphoreSlim(50);
+        var results = await Task.WhenAll(transfers.Select(async transfer =>
+        {
+            await gate.WaitAsync();
+            try
+            {
+                return (transfer, result: await SendAsync(host, transfer));
+            }
+            finally
+            {
+                gate.Release();
+            }
+        }));
+
+        var committed = results.Where(r => r.result.IsSuccess).Select(r => r.transfer.Transfer).ToList();
+        var refused = results.Where(r => r.result.IsFailure).GroupBy(r => r.result.FirstError.Code)
+            .ToDictionary(g => g.Key, g => g.Count());
+        var repeated = committed.Count(t => Probe.Attempts.GetValueOrDefault(t) > 1);
+        output.WriteLine($"committed {committed.Count}; refused {string.Join(", ", refused.Select(r => $"{r.Key} x{r.Value}"))}; " +
+                         $"committed after a repeat {repeated}");
+
+        committed.Count.Should().BeGreaterThan(1500, "most transfers go through: conflicts are repeated");
+        results.Where(r => r.transfer.To == frozen).Should().OnlyContain(r => r.result.IsFailure, "a frozen wallet receives nothing");
+        (await TotalAsync(db, wallets)).Should().Be(WalletCount * StartingBalance, "no coins are created or lost");
+        (await BalanceAsync(db, frozen)).Should().Be(StartingBalance);
+        repeated.Should().BeGreaterThan(0, "the load makes transfers lose races and run again");
+
+        await SettleAsync(committed, TimeSpan.FromMinutes(2));
+        committed.Should().OnlyContain(t => CoinsTransferredSubscriber.Delivered.GetValueOrDefault(t.Value) == 1,
+            "a committed transfer, repeated or not, is announced once");
+        results.Where(r => r.result.IsFailure).Should()
+            .OnlyContain(r => !CoinsTransferredSubscriber.Delivered.ContainsKey(r.transfer.Transfer.Value), "a refused one never");
+        (await DeadLettersAsync(db)).Should().Be(0);
         await host.StopAsync();
     }
 }

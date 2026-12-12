@@ -10,6 +10,7 @@ using Microsoft.Extensions.Logging;
 using Npgsql;
 using Koto.Tests.Shared;
 using Wolverine;
+using Wolverine.Tracking;
 
 namespace Koto.EventSourcing.Marten.Tests;
 
@@ -236,18 +237,18 @@ public sealed class MartenWithWolverineTests : IAsyncLifetime
     private async Task<DepositRequested> RequestDepositAsync(AccountId account, int coins)
     {
         var requested = new DepositRequested { AccountId = account.Value, Coins = coins, OccurredAt = DateTimeOffset.UnixEpoch };
-        await using (var scope = _host.Services.CreateAsyncScope())
-            await scope.ServiceProvider.GetRequiredService<IMessageBus>().PublishAsync(requested);
+        await PublishAndWaitAsync(requested);
         return requested;
     }
 
-    private async Task SettleAsync(AccountId account, int balance)
-    {
-        var deadline = DateTime.UtcNow.AddSeconds(30);
-        while (DateTime.UtcNow < deadline && await BalanceAsync(account) != balance)
-            await Task.Delay(100);
-        await Task.Delay(TimeSpan.FromSeconds(1));
-    }
+    /// <summary>
+    /// Publishes and returns once Wolverine is done with everything the publish started: the consumer ran, its retries
+    /// included, and the message succeeded or went to the dead letters. Nothing of it runs later. A failed attempt is
+    /// part of some scenarios here, so exceptions do not fail the session; the checks after it do.
+    /// </summary>
+    private Task<ITrackedSession> PublishAndWaitAsync(object message) =>
+        _host.TrackActivity().Timeout(TimeSpan.FromSeconds(30)).DoNotAssertOnExceptionsDetected()
+            .ExecuteAndWaitAsync((Func<IMessageContext, Task>)(c => c.PublishAsync(message).AsTask()));
 
     // review3-runtime blocker 1: the mark used to be written before Marten committed, so a commit that lost a race left
     // the event "processed" and the deposit lost. Now the command repeats and the mark commits with its work.
@@ -258,7 +259,6 @@ public sealed class MartenWithWolverineTests : IAsyncLifetime
         DepositProbe.RivalOnce[account.Value] = true;
 
         var requested = await RequestDepositAsync(account, 10);
-        await SettleAsync(account, 10);
 
         (await BalanceAsync(account)).Should().Be(10);
         DepositProbe.Runs[account.Value].Should().Be(2, "the command lost the race and ran again");
@@ -274,7 +274,6 @@ public sealed class MartenWithWolverineTests : IAsyncLifetime
         DepositProbe.FailCommitOnce[account.Value] = true;
 
         var requested = await RequestDepositAsync(account, 10);
-        await SettleAsync(account, 10);
 
         (await BalanceAsync(account)).Should().Be(10);
         DepositProbe.Runs[account.Value].Should().Be(2, "Wolverine retried the message after the failed commit");
@@ -287,10 +286,8 @@ public sealed class MartenWithWolverineTests : IAsyncLifetime
         var account = await OpenAccountAsync();
 
         var requested = await RequestDepositAsync(account, 10);
-        await SettleAsync(account, 10);
-        await using (var scope = _host.Services.CreateAsyncScope())
-            await scope.ServiceProvider.GetRequiredService<IMessageBus>().PublishAsync(requested);
-        await Task.Delay(TimeSpan.FromSeconds(2));
+        (await BalanceAsync(account)).Should().Be(10);
+        await PublishAndWaitAsync(requested);   // the same event again, handled to the end
 
         (await BalanceAsync(account)).Should().Be(10);
         DepositProbe.Runs[account.Value].Should().Be(1);
