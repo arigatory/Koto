@@ -1,0 +1,28 @@
+docs/review-fixes/r4-contention-data/agg.py
+  s_bb283ff98600ae::t_1c5fb7044958d1 1-13
+docs/review-fixes/r4-contention-data/results.tsv
+  s_bb283ff98600ae::t_1c5fb7044958d1 1-80
+docs/review-fixes/r4-contention.md
+  s_bb283ff98600ae::t_6f04ba7ce0b8ab 1-74
+  s_bb283ff98600ae::t_4b73dfaea2dc6a 75-241
+docs/review-fixes/r4-contention-data/bench.sh
+  s_bb283ff98600ae::t_1c5fb7044958d1 1-21
+docs/review-fixes/r4-contention-data/summarize.py
+  s_bb283ff98600ae::t_1c5fb7044958d1 1-14
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b4c29b4808d59e76e8ab3c249b552beedf1d4afb",
+  "prompts": {},
+  "sessions": {
+    "s_bb283ff98600ae": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "184638ef-3ef7-40b0-adca-08ca472d5a7d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
