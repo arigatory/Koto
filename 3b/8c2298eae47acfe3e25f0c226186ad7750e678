@@ -1,0 +1,25 @@
+src/Koto.Application/Pipeline/TransactionBehavior.cs
+  s_21ef8194a1d2a9::t_45de1a00d00ac5 152
+src/Koto.Application/Pipeline/CommandTransaction.cs
+  s_21ef8194a1d2a9::t_45de1a00d00ac5 40-43,74-77
+src/Koto.Application/CQRS/NestedCommandException.cs
+  s_21ef8194a1d2a9::t_45de1a00d00ac5 74-77,86-87,112,117-119,131,154-168,174,182-184,186,211,213,216,286-301,317-318
+tests/Koto.Application.Tests/CommandFlowTests.cs
+  s_21ef8194a1d2a9::t_d18c26abebdd2c 30-35,39,43,46-58,158-168,214,613-688
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3b8c2298eae47acfe3e25f0c226186ad7750e678",
+  "prompts": {},
+  "sessions": {
+    "s_21ef8194a1d2a9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2f7ca1cf-8eae-44ce-a82d-3f7431aae936",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
