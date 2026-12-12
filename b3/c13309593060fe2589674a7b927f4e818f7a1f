@@ -1,0 +1,39 @@
+scripts/affected-tests.py
+  s_9bf04b7b5058fb::t_2c10a2d2096dea 39-50,57
+tests/Koto.EventSourcing.Marten.Tests/Koto.EventSourcing.Marten.Tests.csproj
+  s_9bf04b7b5058fb::t_2c10a2d2096dea 10-11,29
+tests/Shared/DockerTests.props
+  s_9bf04b7b5058fb::t_2c10a2d2096dea 1-18
+tests/Shared/xunit.runner.json
+  s_9bf04b7b5058fb::t_2c10a2d2096dea 1-4
+tests/Shared/DockerTestFramework.cs
+  s_9bf04b7b5058fb::t_2c10a2d2096dea 2,16-20,26-31,33,35,43,46,72-74
+tests/Shared/ContainerStart.cs
+  s_9bf04b7b5058fb::t_2c10a2d2096dea 25-27,39,49-53,58,61-62,64,68-69,96
+docs/review-fixes/r5-tests.md
+  s_9bf04b7b5058fb::t_4823bb84869c6b 30-32,192-207
+tests/Koto.Scheduling.Tests/Koto.Scheduling.Tests.csproj
+  s_9bf04b7b5058fb::t_2c10a2d2096dea 10-11,31
+tests/Koto.Infrastructure.EFCore.Tests/Koto.Infrastructure.EFCore.Tests.csproj
+  s_9bf04b7b5058fb::t_2c10a2d2096dea 10-11,33
+tests/Koto.Messaging.Wolverine.Tests/Koto.Messaging.Wolverine.Tests.csproj
+  s_9bf04b7b5058fb::t_2c10a2d2096dea 10-11
+tests/Koto.Messaging.Wolverine.Postgres.Tests/Koto.Messaging.Wolverine.Postgres.Tests.csproj
+  s_9bf04b7b5058fb::t_2c10a2d2096dea 10-11,30
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b3c13309593060fe2589674a7b927f4e818f7a1f",
+  "prompts": {},
+  "sessions": {
+    "s_9bf04b7b5058fb": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7027849b-54c1-4186-b4bc-1c93041474c9",
+        "model": "unknown"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
