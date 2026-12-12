@@ -69,8 +69,9 @@ public sealed class LostRaceLoggingTests(PostgresFixture postgres) : IClassFixtu
 
         await using (var scope = service.CreateAsyncScope())
         {
-            var send = () => scope.ServiceProvider.GetRequiredService<ICqrsDispatcher>().SendAsync(new WithdrawMoney(id, 3));
-            await send.Should().ThrowAsync<Exception>();
+            // A lock timeout is a lost race (B6): the command answers 409 instead of throwing.
+            var result = await scope.ServiceProvider.GetRequiredService<ICqrsDispatcher>().SendAsync(new WithdrawMoney(id, 3));
+            result.FirstError.Code.Should().Be("general.aggregate.conflict");
         }
 
         var efCore = FromEfCore(capture).ToList();

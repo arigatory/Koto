@@ -9,11 +9,14 @@ namespace Koto.EventSourcing.Marten.Tests;
 
 public sealed record PayLocked(TillId From, TillId To, JournalId Journal, int Coins) : ICommand;
 
-public sealed class PayLockedHandler(IEventSourcedRepository<Till, TillId> tills, LockedRuns runs) : ICommandHandler<PayLocked>
+// Other tests scan this assembly for handlers: no dependency beyond the repository.
+public sealed class PayLockedHandler(IEventSourcedRepository<Till, TillId> tills) : ICommandHandler<PayLocked>
 {
+    public static readonly LockedRuns Runs = new();
+
     public async Task<AppResult> HandleAsync(PayLocked command, CancellationToken ct = default)
     {
-        runs.Add();
+        Runs.Add();
         await tills.LockAsync([command.From, command.To], ct);
         if (await tills.GetByIdAsync(command.From, ct) is not { } payer)
             return new TillNotFound(command.From.Value);
@@ -40,7 +43,6 @@ public sealed class LockedRuns
 public sealed class LockTests : IAsyncLifetime
 {
     private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:17-alpine").Build();
-    private readonly LockedRuns _runs = new();
     private ServiceProvider _provider = null!;
 
     public async Task InitializeAsync()
@@ -50,7 +52,6 @@ public sealed class LockTests : IAsyncLifetime
         services.AddLogging();
         services.AddKotoMartenWithoutOutbox(_postgres.GetConnectionString());
         services.AddKotoApplication(o => { o.AddTransactionBehavior(); o.ValidateHandlers = false; });
-        services.AddSingleton(_runs);
         services.AddTransient<ICommandHandler<PayLocked>, PayLockedHandler>();
         services.AddTransient<IDomainEventHandler<TillPaid>, CreditThePayee>();
         services.AddTransient<IDomainEventHandler<TillGot>, WriteTheJournal>();
@@ -92,6 +93,7 @@ public sealed class LockTests : IAsyncLifetime
             return new PayLocked(tills[from], tills[to], new JournalId(Guid.NewGuid()), 1);
         }).ToList();
         var results = new ConcurrentBag<AppResult>();
+        var runsBefore = PayLockedHandler.Runs.Count;
 
         await Parallel.ForEachAsync(payments, new ParallelOptions { MaxDegreeOfParallelism = 32 }, async (payment, _) =>
         {
@@ -100,7 +102,8 @@ public sealed class LockTests : IAsyncLifetime
         });
 
         results.Should().HaveCount(2000).And.OnlyContain(r => r.IsSuccess);
-        _runs.Count.Should().Be(2000);
+        // One run per payment: not a single lost race, so not a single repeat.
+        (PayLockedHandler.Runs.Count - runsBefore).Should().Be(2000);
         var total = 0;
         foreach (var till in tills)
             total += await BalanceAsync(till);
