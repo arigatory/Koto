@@ -1,6 +1,7 @@
 using Koto.Application;
 using Koto.Domain;
 using Marten;
+using Npgsql;
 
 namespace Koto.EventSourcing.Marten;
 
@@ -19,6 +20,9 @@ namespace Koto.EventSourcing.Marten;
 /// started a stream with the same id), the commit throws <see cref="System.Data.DBConcurrencyException"/> and nothing
 /// is saved; <c>TransactionBehavior</c> repeats the command, and after the last attempt answers
 /// <c>general.aggregate.conflict</c> (409).
+/// </para>
+/// <para>
+/// <see cref="LockAsync"/> locks the streams' rows of <c>mt_streams</c> in the order of their ids.
 /// </para>
 /// <para>
 /// <see cref="GetByIdAsync"/> replays the whole stream. For long streams keep a snapshot
@@ -47,6 +51,7 @@ public class MartenEventSourcedRepository<TAgg, TId> : IEventSourcedRepository<T
         if (_tracker.Find(typeof(TAgg), id.Value) is TAgg staged)
             return staged;
 
+        _tracker.Read(typeof(TAgg), id.Value);
         var events = await _session.Events.FetchStreamAsync(id.Value, token: ct).ConfigureAwait(false);
         if (events.Count == 0) return null;
 
@@ -59,5 +64,27 @@ public class MartenEventSourcedRepository<TAgg, TId> : IEventSourcedRepository<T
     {
         ArgumentNullException.ThrowIfNull(aggregate);
         _tracker.Track(_session, aggregate, typeof(TAgg), aggregate.Id.Value, aggregate.Version);
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// One statement on the session's connection, in the transaction of the command: <c>SET LOCAL lock_timeout = '2s';
+    /// SELECT id FROM mt_streams WHERE id = ANY(@ids) ORDER BY id FOR UPDATE</c>. Appending to a stream updates its row
+    /// in <c>mt_streams</c>, so a command that locked the row first appends without a conflict. A wait longer than two
+    /// seconds ends the attempt with SQLSTATE <c>55P03</c>, which <c>TransactionBehavior</c> repeats like a conflict.
+    /// </remarks>
+    public async Task LockAsync(IEnumerable<TId> ids, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+        var streams = ids.Select(id => id.Value).Distinct().ToArray();
+        if (!_tracker.Lock(typeof(TAgg), streams))
+            return;
+
+        var schema = _session.DocumentStore.Options.Events.DatabaseSchemaName;
+        var command = ((NpgsqlConnection)_session.Connection!).CreateCommand();
+        await using var _ = command.ConfigureAwait(false);
+        command.CommandText = $"SET LOCAL lock_timeout = '2s'; SELECT id FROM {schema}.mt_streams WHERE id = ANY(@ids) ORDER BY id FOR UPDATE";
+        command.Parameters.AddWithValue("ids", streams);
+        await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 }

@@ -1,0 +1,174 @@
+using System.Collections.Concurrent;
+using System.Data.Common;
+using AwesomeAssertions;
+using Koto.Application;
+using Microsoft.Extensions.DependencyInjection;
+using Testcontainers.PostgreSql;
+
+namespace Koto.EventSourcing.Marten.Tests;
+
+public sealed record PayLocked(TillId From, TillId To, JournalId Journal, int Coins) : ICommand;
+
+public sealed class PayLockedHandler(IEventSourcedRepository<Till, TillId> tills, LockedRuns runs) : ICommandHandler<PayLocked>
+{
+    public async Task<AppResult> HandleAsync(PayLocked command, CancellationToken ct = default)
+    {
+        runs.Add();
+        await tills.LockAsync([command.From, command.To], ct);
+        if (await tills.GetByIdAsync(command.From, ct) is not { } payer)
+            return new TillNotFound(command.From.Value);
+        payer.Pay(command.To, command.Journal, command.Coins);
+        tills.Append(payer);
+        return AppResult.Ok;
+    }
+}
+
+/// <summary>Counts how many times the handler ran: a repeat after a lost race runs it again.</summary>
+public sealed class LockedRuns
+{
+    private int _count;
+
+    public int Count => _count;
+
+    public void Add() => Interlocked.Increment(ref _count);
+}
+
+/// <summary>
+/// <see cref="MartenEventSourcedRepository{TAgg,TId}.LockAsync"/> (B4): crossing payments between event-sourced tills
+/// lock both streams in the order of their ids and never lose a race.
+/// </summary>
+public sealed class LockTests : IAsyncLifetime
+{
+    private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:17-alpine").Build();
+    private readonly LockedRuns _runs = new();
+    private ServiceProvider _provider = null!;
+
+    public async Task InitializeAsync()
+    {
+        await _postgres.StartAsync();
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddKotoMartenWithoutOutbox(_postgres.GetConnectionString());
+        services.AddKotoApplication(o => { o.AddTransactionBehavior(); o.ValidateHandlers = false; });
+        services.AddSingleton(_runs);
+        services.AddTransient<ICommandHandler<PayLocked>, PayLockedHandler>();
+        services.AddTransient<IDomainEventHandler<TillPaid>, CreditThePayee>();
+        services.AddTransient<IDomainEventHandler<TillGot>, WriteTheJournal>();
+        _provider = services.BuildServiceProvider(validateScopes: true);
+    }
+
+    public async Task DisposeAsync()
+    {
+        await _provider.DisposeAsync();
+        await _postgres.DisposeAsync();
+    }
+
+    private async Task<TillId> OpenAsync(int coins)
+    {
+        var till = Till.Open(coins);
+        await using var scope = _provider.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<IEventSourcedRepository<Till, TillId>>().Append(till);
+        await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().CommitAsync();
+        return till.Id;
+    }
+
+    private async Task<int> BalanceAsync(TillId id)
+    {
+        await using var scope = _provider.CreateAsyncScope();
+        return (await scope.ServiceProvider.GetRequiredService<IEventSourcedRepository<Till, TillId>>().GetByIdAsync(id))!.Balance;
+    }
+
+    [Fact]
+    public async Task Two_thousand_crossing_payments_that_lock_their_tills_never_conflict()
+    {
+        var tills = new List<TillId>();
+        for (var i = 0; i < 6; i++)
+            tills.Add(await OpenAsync(1_000_000));
+        var random = new Random(3);
+        var payments = Enumerable.Range(0, 2000).Select(_ =>
+        {
+            var from = random.Next(tills.Count);
+            var to = (from + 1 + random.Next(tills.Count - 1)) % tills.Count;
+            return new PayLocked(tills[from], tills[to], new JournalId(Guid.NewGuid()), 1);
+        }).ToList();
+        var results = new ConcurrentBag<AppResult>();
+
+        await Parallel.ForEachAsync(payments, new ParallelOptions { MaxDegreeOfParallelism = 32 }, async (payment, _) =>
+        {
+            await using var scope = _provider.CreateAsyncScope();
+            results.Add(await scope.ServiceProvider.GetRequiredService<ICqrsDispatcher>().SendAsync(payment));
+        });
+
+        results.Should().HaveCount(2000).And.OnlyContain(r => r.IsSuccess);
+        _runs.Count.Should().Be(2000);
+        var total = 0;
+        foreach (var till in tills)
+            total += await BalanceAsync(till);
+        total.Should().Be(6_000_000);
+    }
+
+    [Fact]
+    public async Task A_lock_waits_at_most_two_seconds_then_the_attempt_loses_the_race()
+    {
+        var till = await OpenAsync(10);
+        await using var first = _provider.CreateAsyncScope();
+        var firstUow = first.ServiceProvider.GetRequiredService<IUnitOfWork>();
+        await firstUow.BeginTransactionAsync();
+        await first.ServiceProvider.GetRequiredService<IEventSourcedRepository<Till, TillId>>().LockAsync([till]);
+
+        await using var second = _provider.CreateAsyncScope();
+        await second.ServiceProvider.GetRequiredService<IUnitOfWork>().BeginTransactionAsync();
+        var act = () => second.ServiceProvider.GetRequiredService<IEventSourcedRepository<Till, TillId>>().LockAsync([till]);
+
+        (await act.Should().ThrowAsync<DbException>()).Which.SqlState.Should().Be("55P03");
+        await firstUow.RollbackAsync();
+    }
+
+    [Fact]
+    public async Task A_lock_outside_the_transaction_of_a_command_is_refused()
+    {
+        var till = await OpenAsync(10);
+        await using var scope = _provider.CreateAsyncScope();
+
+        var act = () => scope.ServiceProvider.GetRequiredService<IEventSourcedRepository<Till, TillId>>().LockAsync([till]);
+
+        (await act.Should().ThrowAsync<InvalidOperationException>()).WithMessage("*outside the transaction of a command*");
+    }
+
+    [Fact]
+    public async Task A_lock_over_an_aggregate_already_read_in_the_transaction_is_refused()
+    {
+        var a = await OpenAsync(10);
+        var b = await OpenAsync(10);
+        await using var scope = _provider.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().BeginTransactionAsync();
+        var tills = scope.ServiceProvider.GetRequiredService<IEventSourcedRepository<Till, TillId>>();
+        _ = await tills.GetByIdAsync(b);
+
+        var act = () => tills.LockAsync([a, b]);
+
+        (await act.Should().ThrowAsync<InvalidOperationException>()).WithMessage($"*Till {b}*already read*");
+        await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().RollbackAsync();
+    }
+
+    [Fact]
+    public async Task A_second_lock_in_the_same_transaction_is_refused_and_the_repeat_locks_again()
+    {
+        var a = await OpenAsync(10);
+        var b = await OpenAsync(10);
+        await using var scope = _provider.CreateAsyncScope();
+        var uow = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
+        var tills = scope.ServiceProvider.GetRequiredService<IEventSourcedRepository<Till, TillId>>();
+        await uow.BeginTransactionAsync();
+        await tills.LockAsync([a]);
+
+        var act = () => tills.LockAsync([b]);
+
+        (await act.Should().ThrowAsync<InvalidOperationException>()).WithMessage("*second time*one call*");
+        _ = await tills.GetByIdAsync(a);
+        await uow.RollbackAsync();
+        await uow.BeginTransactionAsync();
+        await tills.LockAsync([a, b]);
+        await uow.RollbackAsync();
+    }
+}
