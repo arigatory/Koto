@@ -41,7 +41,6 @@ public sealed class Transfer : AggregateRoot<TransferId>
         return Result.Ok;
     }
 }
-#endregion
 
 public sealed record TransferMadeDomainEvent(TransferId TransferId, AccountId From, AccountId To, Points Points, DateTimeOffset MadeAt)
     : DomainEvent;
@@ -51,3 +50,4 @@ public sealed record TransferAlreadyMadeDifferently(TransferId TransferId)
 
 public sealed record TransferToTheSameAccount(AccountId AccountId)
     : Error("bonus.transfer.same-account", "Points cannot move to the account they come from.");
+#endregion
