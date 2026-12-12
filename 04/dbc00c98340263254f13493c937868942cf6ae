@@ -1,0 +1,35 @@
+samples/Bonus/load/transfer-common.sh
+  s_57d749cbe9265c::t_6e1b29e51c311a 16-18,47
+tests/Koto.Testing.Tests/InMemoryDuplicateKeyTests.cs
+  s_57d749cbe9265c::t_d79e4dcac548cd 1-140
+samples/Bonus/load/transfer-kill.sh
+  s_57d749cbe9265c::t_6e1b29e51c311a 3,11-12
+samples/Bonus/Bonus.Worker/Load/TransferAcceptance.cs
+  s_57d749cbe9265c::t_6e1b29e51c311a 1,14,18-20,24-30,35,42-49,74-79
+  s_57d749cbe9265c::t_d3b77d6b24fc59 80
+samples/Bonus/Bonus.Tests/TransferTests.cs
+  s_57d749cbe9265c::t_450439a5d0dd66 150,155-198,211-214,216,220
+src/Koto.Testing/Fakes/InMemoryUnitOfWork.cs
+  s_57d749cbe9265c::t_814a9fa29d7a7a 83-86,213-215,252,318-321
+  s_57d749cbe9265c::t_2b0c4ef0108a52 322-323
+samples/Bonus/load/transfer-twice.sh
+  s_57d749cbe9265c::t_6e1b29e51c311a 3
+docs/review-fixes/r5-transfer.md
+  s_57d749cbe9265c::t_4ebc0ad0648425 14-15,20-21,23,26,39-47,52,80-84,91-95,107-120
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "04dbc00c98340263254f13493c937868942cf6ae",
+  "prompts": {},
+  "sessions": {
+    "s_57d749cbe9265c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7fee11fa-3d6b-4738-a3ab-8d6b658a5d59",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
