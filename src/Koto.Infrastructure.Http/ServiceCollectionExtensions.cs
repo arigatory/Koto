@@ -67,6 +67,9 @@ public static class ServiceCollectionExtensions
         });
 
         services.AddScoped<TInterface>(sp => sp.GetRequiredService<TImplementation>());
+        // A factory Wolverine 6 cannot inline: UseKotoInProcessMessaging reads this and lets a consumer resolve the
+        // interface from the container, whichever of the two the service registers first.
+        services.AddSingleton(new ServiceHttpClientRegistration(typeof(TInterface)));
 
         return services;
     }
@@ -85,3 +88,9 @@ public static class ServiceCollectionExtensions
             && IdempotencyKey.IsRepeatable(args.Outcome.Result?.RequestMessage ?? args.Context.GetRequestMessage());
     }
 }
+
+/// <summary>
+/// The interface of a client registered by <c>AddServiceHttpClient</c>. Read by name by Koto.Messaging.Wolverine, which
+/// does not reference this package.
+/// </summary>
+internal sealed record ServiceHttpClientRegistration(Type Interface);

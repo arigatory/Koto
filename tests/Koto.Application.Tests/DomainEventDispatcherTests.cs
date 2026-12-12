@@ -120,14 +120,6 @@ public class DomainEventDispatcherTests
             dispatcher.SendAsync(command.Inner, ct);
     }
 
-    private sealed record SendFromInsideByHand(ICommand Inner) : ICommand, INonTransactionalCommand;
-
-    private sealed class SendFromInsideByHandHandler(ICqrsDispatcher dispatcher) : ICommandHandler<SendFromInsideByHand>
-    {
-        public Task<AppResult> HandleAsync(SendFromInsideByHand command, CancellationToken ct = default) =>
-            dispatcher.SendAsync(command.Inner, ct);
-    }
-
     // ── A unit of work that does what a real one does at commit: hand the raised events to their handlers ──
 
     private sealed class Tracked
@@ -187,7 +179,6 @@ public class DomainEventDispatcherTests
         services.AddTransient<ICommandHandler<Noop>, NoopHandler>();
         services.AddTransient<ICommandHandler<Raise>, RaiseHandler>();
         services.AddTransient<ICommandHandler<SendFromInside>, SendFromInsideHandler>();
-        services.AddTransient<ICommandHandler<SendFromInsideByHand>, SendFromInsideByHandHandler>();
         return (services.BuildServiceProvider(), tracked, root);
     }
 
@@ -276,16 +267,6 @@ public class DomainEventDispatcherTests
         thrown.Sender.Should().Be(nameof(SendFromInside));
         thrown.Message.Should().Contain("domain events").And.Contain("each in its own transaction");
         tracked.Calls.Should().Equal("begin", "rollback");
-    }
-
-    [Fact]
-    public async Task A_command_sent_from_inside_a_non_transactional_command_is_refused_too()
-    {
-        var (services, _, _) = Build();
-
-        var act = () => Send(services, new SendFromInsideByHand(new Noop()));
-
-        (await act.Should().ThrowAsync<NestedCommandException>()).Which.Sender.Should().Be(nameof(SendFromInsideByHand));
     }
 
     [Fact]

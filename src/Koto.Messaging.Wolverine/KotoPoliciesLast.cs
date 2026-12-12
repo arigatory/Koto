@@ -12,8 +12,17 @@ namespace Koto.Messaging.Wolverine;
 /// </summary>
 internal sealed class KotoPoliciesLast(IServiceCollection registrations) : IAsyncWolverineExtension
 {
+    // Koto.Infrastructure.Http registers it; read by name, because this package does not reference that one.
+    private const string ServiceHttpClientRegistration = "Koto.Infrastructure.Http.ServiceHttpClientRegistration";
+
     public ValueTask Configure(WolverineOptions options)
     {
+        // A client of AddServiceHttpClient is built by a factory, which Wolverine 6 refuses to inline: a consumer that
+        // took one failed on its first message and went to the dead letter queue. Read here, when every registration
+        // is made, so the order of AddServiceHttpClient and UseWolverine does not matter.
+        foreach (var client in ServiceHttpClientInterfaces(registrations))
+            options.CodeGeneration.AlwaysUseServiceLocationFor(client);
+
         // Wolverine handlers send commands; they do not touch storage (ADR-042). Checked while Wolverine builds its
         // handlers, before any listener starts; after the service's own middleware policies, so their classes count too.
         options.Policies.Add(new StorageInWolverineHandlersCheck(registrations));
@@ -36,4 +45,10 @@ internal sealed class KotoPoliciesLast(IServiceCollection registrations) : IAsyn
 
         return ValueTask.CompletedTask;
     }
+
+    private static IEnumerable<Type> ServiceHttpClientInterfaces(IServiceCollection registrations) =>
+        registrations
+            .Where(d => d.ServiceType.FullName == ServiceHttpClientRegistration && d.ImplementationInstance is not null)
+            .Select(d => (Type)d.ServiceType.GetProperty("Interface")!.GetValue(d.ImplementationInstance)!)
+            .Distinct();
 }

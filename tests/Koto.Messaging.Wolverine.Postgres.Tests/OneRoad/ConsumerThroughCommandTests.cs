@@ -41,7 +41,7 @@ public sealed class ConsumerThroughCommandTests(OutboxPostgres postgres) : IClas
             public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
             {
                 if (logLevel >= LogLevel.Warning)
-                    owner.Entries.Enqueue((eventId.Id, formatter(state, exception)));
+                    owner.Entries.Enqueue((eventId.Id, formatter(state, exception) + " " + exception?.Message));
             }
         }
     }
@@ -148,6 +148,28 @@ public sealed class ConsumerThroughCommandTests(OutboxPostgres postgres) : IClas
         await Task.Delay(1500);
         RequestParcelCommandHandler.Runs[label].Should().Be(1);
         warnings.Entries.Should().Contain(e => e.EventId == 2012 && e.Message.Contains("parcels.parcel.rejected"));
+        await host.StopAsync();
+    }
+
+    // Owner decision 5.2: the message of a consumer commits once, with the command ToCommandAsync returns. A command
+    // sent from ToCommandAsync would commit without the mark "consumed", and a retry would commit it again.
+    [Fact]
+    public async Task A_commit_inside_ToCommandAsync_throws_and_nothing_of_the_message_commits()
+    {
+        var warnings = new Warnings();
+        var (host, db) = await StartAsync("localhost", "localhost", warnings);
+        using var _ = host;
+        var label = "split-" + Guid.NewGuid().ToString("N");
+
+        await host.Services.GetRequiredService<IMessageBus>()
+            .PublishAsync(new ParcelSplit { Label = label, OccurredAt = DateTimeOffset.UnixEpoch });
+
+        var deadline = DateTime.UtcNow.AddSeconds(20);
+        while (!warnings.Entries.Any(e => e.Message.Contains("ToCommandAsync ran", StringComparison.Ordinal)) && DateTime.UtcNow < deadline)
+            await Task.Delay(100);
+        warnings.Entries.Should().Contain(e => e.Message.Contains($"a command committed while {typeof(SplitAParcel).FullName}.ToCommandAsync ran", StringComparison.Ordinal));
+        (await OutboxHost.CountParcelsAsync(db, label + "-first")).Should().Be(0);
+        (await OutboxHost.CountParcelsAsync(db, label + "-second")).Should().Be(0);
         await host.StopAsync();
     }
 

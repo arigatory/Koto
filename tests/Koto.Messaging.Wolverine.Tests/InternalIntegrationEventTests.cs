@@ -41,7 +41,7 @@ public sealed class LetterRequestedConsumer(
     ICqrsDispatcher dispatcher, IProcessedMessageStore store, ILogger<IntegrationEventConsumerBase<LetterRequested>> logger)
     : IntegrationEventConsumerBase<LetterRequested>(dispatcher, store, logger)
 {
-    protected override ICommandBase ToCommand(LetterRequested @event) => new SendLetter(@event.UserId);
+    protected override ValueTask<ICommandBase> ToCommandAsync(LetterRequested @event, CancellationToken ct) => new(new SendLetter(@event.UserId));
 }
 
 public sealed class InternalIntegrationEventTests : IAsyncLifetime

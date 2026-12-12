@@ -304,6 +304,8 @@ public sealed class MartenUnitOfWork : IUnitOfWork, IIntegrationEventOutbox
     /// </remarks>
     public async Task CommitAsync(CancellationToken ct = default)
     {
+        // Inside a command only TransactionBehavior commits: a commit from the handler would commit half the command.
+        CommandTransaction.EnsureTheCommandCommits();
         var listenersBefore = _session.Listeners.Count;
         var saving = false;
         try

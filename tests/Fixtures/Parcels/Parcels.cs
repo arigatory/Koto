@@ -185,7 +185,7 @@ public sealed class ParcelRequestedConsumer(
     ICqrsDispatcher dispatcher, IProcessedMessageStore store, ILogger<IntegrationEventConsumerBase<ParcelRequested>> logger)
     : IntegrationEventConsumerBase<ParcelRequested>(dispatcher, store, logger)
 {
-    protected override ICommandBase ToCommand(ParcelRequested requested) => new RequestParcelCommand(requested.Label);
+    protected override ValueTask<ICommandBase> ToCommandAsync(ParcelRequested requested, CancellationToken ct) => new(new RequestParcelCommand(requested.Label));
 }
 
 // ── Consumers named freely, and one that waits for its prerequisite (review4) ──
@@ -200,7 +200,7 @@ public sealed class GiftAParcel(
     ICqrsDispatcher dispatcher, IProcessedMessageStore store, ILogger<IntegrationEventConsumerBase<ParcelGifted>> logger)
     : IntegrationEventConsumerBase<ParcelGifted>(dispatcher, store, logger)
 {
-    protected override ICommandBase ToCommand(ParcelGifted gifted) => new RequestParcelCommand(gifted.Label);
+    protected override ValueTask<ICommandBase> ToCommandAsync(ParcelGifted gifted, CancellationToken ct) => new(new RequestParcelCommand(gifted.Label));
 }
 
 public sealed record ParcelAwaited : IntegrationEvent
@@ -213,7 +213,30 @@ public sealed class ParcelAwaitedConsumer(
     ICqrsDispatcher dispatcher, IProcessedMessageStore store, ILogger<IntegrationEventConsumerBase<ParcelAwaited>> logger)
     : IntegrationEventConsumerBase<ParcelAwaited>(dispatcher, store, logger)
 {
-    protected override ICommandBase ToCommand(ParcelAwaited awaited) => new RequestParcelCommand(awaited.Label);
+    protected override ValueTask<ICommandBase> ToCommandAsync(ParcelAwaited awaited, CancellationToken ct) => new(new RequestParcelCommand(awaited.Label));
 
     protected override bool IsTooEarly(IReadOnlyList<Error> errors) => errors.Any(e => e is ParcelRejected);
+}
+
+// ── A consumer that commits inside ToCommandAsync (owner decision 5.2): its message must commit once ──
+
+public sealed record ParcelSplit : IntegrationEvent
+{
+    public string Label { get; init; } = "";
+}
+
+/// <summary>Sends the first half itself instead of returning one command: the commit of that half throws.</summary>
+public sealed class SplitAParcel : IntegrationEventConsumerBase<ParcelSplit>
+{
+    private readonly ICqrsDispatcher _dispatcher;
+
+    public SplitAParcel(
+        ICqrsDispatcher dispatcher, IProcessedMessageStore store, ILogger<IntegrationEventConsumerBase<ParcelSplit>> logger)
+        : base(dispatcher, store, logger) => _dispatcher = dispatcher;
+
+    protected override async ValueTask<ICommandBase> ToCommandAsync(ParcelSplit split, CancellationToken ct)
+    {
+        _ = await _dispatcher.SendAsync(new RequestParcelCommand(split.Label + "-first"), ct);
+        return new RequestParcelCommand(split.Label + "-second");
+    }
 }

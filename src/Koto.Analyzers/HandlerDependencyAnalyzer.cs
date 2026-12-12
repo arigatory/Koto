@@ -10,9 +10,9 @@ namespace Koto.Analyzers;
 /// <list type="bullet">
 /// <item><description><b>KOTO006</b> (error) — it sends a command: <c>ICqrsDispatcher.SendAsync</c>, or a dependency on
 /// <c>ICqrsDispatcher</c>, itself or through a service it takes.</description></item>
-/// <item><description><b>KOTO007</b> (warning) — a transactional one takes <c>HttpClient</c>, <c>IHttpClientFactory</c> or a
+/// <item><description><b>KOTO007</b> (warning) — it takes <c>HttpClient</c>, <c>IHttpClientFactory</c> or a
 /// <c>ServiceHttpClient</c>: the call is repeated with the command and holds a pool connection while it waits.</description></item>
-/// <item><description><b>KOTO008</b> (warning) — a transactional one takes a second connection: <c>DbDataSource</c>,
+/// <item><description><b>KOTO008</b> (warning) — it takes a second connection: <c>DbDataSource</c>,
 /// <c>DbConnection</c>, <c>IDbConnection</c>, <c>IDocumentStore</c>, <c>IDbContextFactory&lt;T&gt;</c> or a second
 /// <c>DbContext</c> type. The command's own context is a <c>KotoDbContext</c> or the one its repository takes; next to
 /// Koto's storage (<c>IRepository</c>, <c>IEventSourcedRepository</c>, <c>IUnitOfWork</c>) whose context is not in this
@@ -59,7 +59,8 @@ public sealed class HandlerDependencyAnalyzer : DiagnosticAnalyzer
         "Another service is called inside the command's transaction",
         messageFormat: "'{0}' calls another service through '{1}' inside the command's transaction: when the command is " +
                        "retried after a conflict the call is made again, and the transaction holds a pool connection while " +
-                       "it waits. Call the service before or after the command, or make the command an INonTransactionalCommand.",
+                       "it waits. Call the service before or after the command: the caller calls it first and passes the answer into " +
+                       "the command, or a consumer of the command's integration event calls it and sends the outcome as a command.",
         Category,
         DiagnosticSeverity.Warning,
         isEnabledByDefault: true,
@@ -110,7 +111,7 @@ public sealed class HandlerDependencyAnalyzer : DiagnosticAnalyzer
         var call = (IInvocationOperation)context.Operation;
         if (call.TargetMethod.Name != "SendAsync" || !IsDispatcher(call.TargetMethod.ContainingType)) return;
         var handler = context.ContainingSymbol.ContainingType;
-        if (handler is null || Handles(handler) is null) return;
+        if (handler is null || !Handles(handler)) return;
 
         context.ReportDiagnostic(Diagnostic.Create(NestedCommand, call.Syntax.GetLocation(), handler.Name, "sends a command from inside a command"));
     }
@@ -118,7 +119,7 @@ public sealed class HandlerDependencyAnalyzer : DiagnosticAnalyzer
     private static void CheckDependencies(SymbolAnalysisContext context, Lazy<ILookup<INamedTypeSymbol, INamedTypeSymbol>> implementations)
     {
         var handler = (INamedTypeSymbol)context.Symbol;
-        if (handler.TypeKind != TypeKind.Class || Handles(handler) is not { } transactional) return;
+        if (handler.TypeKind != TypeKind.Class || !Handles(handler)) return;
 
         var contexts = new List<(Location Location, INamedTypeSymbol Context, IReadOnlyList<ITypeSymbol> Path)>();
         var storage = false;
@@ -137,13 +138,13 @@ public sealed class HandlerDependencyAnalyzer : DiagnosticAnalyzer
                         context.ReportDiagnostic(Diagnostic.Create(NestedCommand, location, handler.Name,
                             $"can send a command from inside a command through '{through}'"));
                         break;
-                    case Kind.Http when transactional:
+                    case Kind.Http:
                         context.ReportDiagnostic(Diagnostic.Create(CallInTransaction, location, handler.Name, through));
                         break;
-                    case Kind.Connection when transactional:
+                    case Kind.Connection:
                         context.ReportDiagnostic(Diagnostic.Create(SecondConnection, location, handler.Name, through));
                         break;
-                    case Kind.Context when transactional:
+                    case Kind.Context:
                         contexts.Add((location, (INamedTypeSymbol)path[path.Count - 1], path));
                         break;
                     case Kind.Storage:
@@ -167,19 +168,12 @@ public sealed class HandlerDependencyAnalyzer : DiagnosticAnalyzer
     private static string Through(IReadOnlyList<ITypeSymbol> path) =>
         string.Join("' → '", path.Select(type => type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)));
 
-    // Whether the type handles a command or a domain event, and whether that runs in a transaction; null for any other type.
-    private static bool? Handles(INamedTypeSymbol type)
-    {
-        bool? handles = null;
-        foreach (var contract in type.AllInterfaces)
-        {
-            if (Is(contract, "Koto.Application", "IDomainEventHandler`1")) handles = true;
-            else if (Is(contract, "Koto.Application", "ICommandHandler`1") || Is(contract, "Koto.Application", "ICommandHandler`2"))
-                handles = (handles ?? false) || !contract.TypeArguments[0].AllInterfaces.Any(i => Is(i, "Koto.Application", "INonTransactionalCommand"));
-        }
-
-        return handles;
-    }
+    // Whether the type handles a command or a domain event: both run in the command's transaction.
+    private static bool Handles(INamedTypeSymbol type) =>
+        type.AllInterfaces.Any(contract =>
+            Is(contract, "Koto.Application", "IDomainEventHandler`1")
+            || Is(contract, "Koto.Application", "ICommandHandler`1")
+            || Is(contract, "Koto.Application", "ICommandHandler`2"));
 
     // What the dependency of this type reaches, each with the types it goes through. The first finding of each kind on a path.
     private static IEnumerable<(Kind Kind, IReadOnlyList<ITypeSymbol> Path)> Reach(

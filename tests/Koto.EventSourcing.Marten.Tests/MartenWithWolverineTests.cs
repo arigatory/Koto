@@ -78,8 +78,8 @@ public sealed class DepositRequestedConsumer(
     ICqrsDispatcher dispatcher, IProcessedMessageStore store, ILogger<IntegrationEventConsumerBase<DepositRequested>> logger)
     : IntegrationEventConsumerBase<DepositRequested>(dispatcher, store, logger)
 {
-    protected override ICommandBase ToCommand(DepositRequested requested) =>
-        new Deposit(new AccountId(requested.AccountId), requested.Coins);
+    protected override ValueTask<ICommandBase> ToCommandAsync(DepositRequested requested, CancellationToken ct) =>
+        new(new Deposit(new AccountId(requested.AccountId), requested.Coins));
 }
 
 public sealed record NoteDeposit(Guid AccountId);

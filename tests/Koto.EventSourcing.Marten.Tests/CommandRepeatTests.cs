@@ -112,13 +112,22 @@ public sealed class WithdrawFromPurseHandler(
 
         if (command.RivalEmptiesItFirst && run == 1)
         {
-            // Another request takes the money while this one runs.
-            await using var scope = PurseRival.Services.CreateAsyncScope();
-            var rivalPurses = scope.ServiceProvider.GetRequiredService<IEventSourcedRepository<Purse, PurseId>>();
-            var rival = (await rivalPurses.GetByIdAsync(command.Id, ct))!;
-            _ = rival.Withdraw(rival.Balance);
-            rivalPurses.Append(rival);
-            await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().CommitAsync(ct);
+            // Another request takes the money while this one runs: in a flow of its own, as a request has.
+            Task rivalRequest;
+            using (ExecutionContext.SuppressFlow())
+            {
+                rivalRequest = Task.Run(async () =>
+                {
+                    await using var scope = PurseRival.Services.CreateAsyncScope();
+                    var rivalPurses = scope.ServiceProvider.GetRequiredService<IEventSourcedRepository<Purse, PurseId>>();
+                    var rival = (await rivalPurses.GetByIdAsync(command.Id, ct))!;
+                    _ = rival.Withdraw(rival.Balance);
+                    rivalPurses.Append(rival);
+                    await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().CommitAsync(ct);
+                }, ct);
+            }
+
+            await rivalRequest;
         }
 
         if (command.FailAfter)

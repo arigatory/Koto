@@ -59,7 +59,6 @@ public class HandlerDependencyTests
             public sealed record Ship(Guid OrderId) : ICommand;
             public sealed record Place(Guid OrderId) : ICommand<Guid>;
             public sealed record Count() : IQuery<int>;
-            public sealed record Verify(string Code) : ICommand, INonTransactionalCommand;
             public sealed record Placed(Guid OrderId) : DomainEvent;
             public sealed class ShopContext : Microsoft.EntityFrameworkCore.DbContext { }
             public sealed class ReportsContext : Microsoft.EntityFrameworkCore.DbContext { }
@@ -185,23 +184,9 @@ public class HandlerDependencyTests
         found[0].Message.Should().Be(
             "'Direct' calls another service through 'HttpClient' inside the command's transaction: when the command is " +
             "retried after a conflict the call is made again, and the transaction holds a pool connection while it waits. " +
-            "Call the service before or after the command, or make the command an INonTransactionalCommand.");
+            "Call the service before or after the command: the caller calls it first and passes the answer into the command, " +
+            "or a consumer of the command's integration event calls it and sends the outcome as a command.");
         found[3].Message.Should().Contain("through 'IPayments' → 'PaymentsClient'");
-    }
-
-    [Fact]
-    public async Task A_non_transactional_command_may_call_another_service()
-    {
-        var found = await Analyze("""
-            public sealed class VerifyHandler(HttpClient http, Microsoft.EntityFrameworkCore.IDbContextFactory<ShopContext> contexts) : ICommandHandler<Verify>
-            {
-                public Task<AppResult> HandleAsync(Verify command, CancellationToken ct = default) => Task.FromResult(AppResult.Ok);
-            }
-
-            public sealed class Endpoint(HttpClient http, System.Data.Common.DbDataSource data);
-            """);
-
-        found.Should().BeEmpty();
     }
 
     [Fact]

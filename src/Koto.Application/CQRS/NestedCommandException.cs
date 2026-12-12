@@ -68,11 +68,36 @@ internal static class RunningCommand
         return attempt.Command;
     }
 
+    /// <summary>
+    /// Throws when the unit of work is committed in this flow by anyone but the behavior that holds the command's
+    /// transaction: the handler, one of its domain event handlers, or a second commit of the attempt.
+    /// </summary>
+    public static void EnsureTheCommandCommits()
+    {
+        if (OpenTransaction.Value is not { } attempt)
+            return;
+        if (attempt.CommitAllowed)
+        {
+            attempt.CommitAllowed = false;
+            return;
+        }
+
+        throw new InvalidOperationException(
+            $"Koto: IUnitOfWork.CommitAsync was called by {Current.Value ?? attempt.Command.Name} while the transaction of " +
+            $"{attempt.Command.Name} is open. The transaction commits when the handler returns a success and rolls back on a " +
+            "refusal (TransactionBehavior); a commit in the middle would commit half the command. Return the result " +
+            "instead. A write that must survive a refusal belongs to a success: return an outcome that says what happened, " +
+            "and let the endpoint answer it with the refusal.");
+    }
+
     /// <summary>One attempt of a command holding its transaction.</summary>
     internal sealed class Attempt(Type command)
     {
         public Type Command { get; } = command;
 
         public int OutgoingCalls;
+
+        /// <summary>Set by the behavior right before its commit: the one commit of the attempt.</summary>
+        public bool CommitAllowed { get; set; }
     }
 }

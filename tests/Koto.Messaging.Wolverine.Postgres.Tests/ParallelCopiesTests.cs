@@ -40,7 +40,7 @@ public sealed class ParallelCopiesTests(PostgresContainerFixture fixture)
         : IntegrationEventConsumerBase<PointsTransferred>(
             new Ledger(counter), store, NullLogger<IntegrationEventConsumerBase<PointsTransferred>>.Instance)
     {
-        protected override ICommandBase ToCommand(PointsTransferred @event) => new Record(@event.TransferId);
+        protected override ValueTask<ICommandBase> ToCommandAsync(PointsTransferred @event, CancellationToken ct) => new(new Record(@event.TransferId));
     }
 
     private sealed class Counter

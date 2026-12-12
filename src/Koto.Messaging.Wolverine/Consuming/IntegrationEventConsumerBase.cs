@@ -10,23 +10,34 @@ using Wolverine;
 namespace Koto.Messaging.Wolverine.Consuming;
 
 /// <summary>
-/// Base class for integration event consumers: the event becomes one command (<see cref="ToCommand"/>), sent through
-/// <see cref="ICqrsDispatcher"/> like a request (validation, transaction, repeat on conflict, domain event handlers),
-/// and the event is consumed once per consumer (ADR-031, ADR-042). Correlation comes from the incoming message.
+/// Base class for integration event consumers: the event becomes one command (<see cref="ToCommandAsync"/>), sent
+/// through <see cref="ICqrsDispatcher"/> like a request (validation, transaction, repeat on conflict, domain event
+/// handlers), and the event is consumed once per consumer (ADR-031, ADR-042). Correlation comes from the incoming message.
 /// <code>
 /// public sealed class CreditOnTransfer(ICqrsDispatcher dispatcher, IProcessedMessageStore store,
 ///     ILogger&lt;IntegrationEventConsumerBase&lt;PointsTransferredV1&gt;&gt; logger)
 ///     : IntegrationEventConsumerBase&lt;PointsTransferredV1&gt;(dispatcher, store, logger)
 /// {
-///     protected override ICommandBase ToCommand(PointsTransferredV1 transfer) =&gt;
-///         new CreditPointsCommand(transfer.To, transfer.Points);
+///     protected override ValueTask&lt;ICommandBase&gt; ToCommandAsync(PointsTransferredV1 transfer, CancellationToken ct) =&gt;
+///         new(new CreditPointsCommand(transfer.To, transfer.Points));
+/// }
+/// </code>
+/// A call to another system whose outcome the service stores (a hold in a wallet) belongs in
+/// <see cref="ToCommandAsync"/>, before the command and outside its transaction: the call carries the event's id as
+/// its idempotency key, and the command records the outcome (confirm or refuse).
+/// <code>
+/// protected override async ValueTask&lt;ICommandBase&gt; ToCommandAsync(HoldRequestedV1 requested, CancellationToken ct)
+/// {
+///     var hold = await wallet.HoldAsync(requested.ParticipationId, requested.Amount, ct);
+///     return hold.IsSuccess ? new ConfirmHold(requested.ParticipationId) : new RefuseHold(requested.ParticipationId, hold.FirstError);
 /// }
 /// </code>
 /// </summary>
 /// <remarks>
 /// <para>
-/// Idempotency key: <c>(consumer type, EventId)</c>. The consumer claims the event before its command (atomically: of two
-/// parallel copies one wins, the other waits for it), renews the claim while the command runs, and marks the event
+/// Idempotency key: <c>(consumer type, EventId)</c>. The consumer claims the event before <see cref="ToCommandAsync"/>
+/// (atomically: of two parallel copies one wins, the other waits for it), renews the claim while the call and the
+/// command run, and marks the event
 /// consumed <b>in the transaction of the command</b>, right before it commits: the work and the mark commit together, and
 /// a commit that fails leaves the event unconsumed for Wolverine's retry. Exactly once with respect to the database,
 /// the same for EF Core and Marten. With the in-memory store the mark is written after the commit (at least once).
@@ -78,8 +89,14 @@ public abstract class IntegrationEventConsumerBase<TEvent> : IWolverineHandler
         _consumer = GetType().FullName ?? GetType().Name;
     }
 
-    /// <summary>The command this event asks the service to run.</summary>
-    protected abstract ICommandBase ToCommand(TEvent @event);
+    /// <summary>
+    /// The command this event asks the service to run. A call to another system goes here, before the command: the
+    /// command's transaction is not open yet. Nothing here commits: a command sent from here instead of returned makes
+    /// the commit throw, because the event would be marked consumed by neither of them.
+    /// </summary>
+    /// <param name="event">The event.</param>
+    /// <param name="ct">Cancelled when the host stops.</param>
+    protected abstract ValueTask<ICommandBase> ToCommandAsync(TEvent @event, CancellationToken ct);
 
     /// <summary>
     /// Whether the command's refusal means "too early": the event came before its prerequisite (the order it pays has
@@ -149,7 +166,11 @@ public abstract class IntegrationEventConsumerBase<TEvent> : IWolverineHandler
             ConsumerLog.Handling(_logger, _eventType, eventId, _consumer);
             var renewal = new ClaimRenewal(_store, _consumer, _eventType, eventId, holder, _logger);
             await using (renewal.ConfigureAwait(false))
-                result = await ConsumedMessageMark.WhileSending(mark, () => SendAsync(ToCommand(@event), ct)).ConfigureAwait(false);
+            {
+                var command = await ConsumedMessageMark.WhileComputing(_consumer, () => ToCommandAsync(@event, ct)).ConfigureAwait(false);
+                // The mark enters the flow only now: the command it rides with is the only commit of this message.
+                result = await ConsumedMessageMark.WhileSending(mark, () => SendAsync(command, ct)).ConfigureAwait(false);
+            }
 
             // A command that kept losing write races gave up, and "too early" is not an answer yet: either way the event
             // goes back to Wolverine's retry policy (dead letter queue after the last attempt), without a mark.
@@ -286,15 +307,33 @@ internal static class CommandSender
 internal sealed class ConsumedMessageMark : ICommitParticipant
 {
     private static readonly AsyncLocal<Pending?> Current = new();
+    private static readonly AsyncLocal<string?> Computing = new();
 
+    // An AsyncLocal set in an async method is seen by what it awaits and gone when it returns.
     public static async Task<IResultBase> WhileSending(Pending mark, Func<Task<IResultBase>> send)
     {
         Current.Value = mark;
         return await send().ConfigureAwait(false);
     }
 
+    public static async Task<ICommandBase> WhileComputing(string consumer, Func<ValueTask<ICommandBase>> compute)
+    {
+        Computing.Value = consumer;
+        return await compute().ConfigureAwait(false)
+            ?? throw new InvalidOperationException($"{consumer}.ToCommandAsync returned no command.");
+    }
+
     public async Task BeforeCommitAsync(object transaction, CancellationToken ct)
     {
+        if (Computing.Value is { } consumer)
+        {
+            throw new InvalidOperationException(
+                $"Koto: a command committed while {consumer}.ToCommandAsync ran. A consumer's message commits once, with " +
+                "the command ToCommandAsync returns: that commit carries the mark \"consumed\", so a retry of the message " +
+                "does not repeat it. Return the command instead of sending it; a call to another system stays in " +
+                "ToCommandAsync, its outcome goes into the returned command.");
+        }
+
         if (Current.Value is not { } mark || transaction is not DbTransaction database)
             return;
         mark.Written = await mark.Store

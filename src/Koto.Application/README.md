@@ -53,7 +53,7 @@ Wiring mistakes stop the application before the first command, with a message th
   (`IQuery<OrderDto?>` — `AppResult` never carries `null`: answer with a typed not-found error of the catalog);
 - before the first command: `AddTransactionBehavior()` without a registered `IUnitOfWork`; a registered
   `IUnitOfWork` without `AddTransactionBehavior()` — every command would answer success and nothing would be
-  committed (a command that commits by itself is an `INonTransactionalCommand`); behaviors out of
+  committed; behaviors out of
   order, across every `AddKotoApplication` call (Logging outside Transaction; with `Koto.Validation`, Validation
   between them); a handler or a behavior whose dependencies cannot be resolved (`AddLoggingBehavior()` without
   `services.AddLogging()`, a repository nobody registered) — read from constructors, nothing is built, so a service
@@ -171,8 +171,11 @@ like `ValidationBehavior<,>` closes over `PlaceOrderCommand` at dispatch time, s
 implementing `IPipelineBehavior<PlaceOrderCommand, AppResult<Guid>>`.
 
 `TransactionBehavior` opens the unit of work (a database transaction held while the handler runs), commits on success
-and rolls back on a failed `AppResult` or an exception — the handler's own SQL included. Commands marked
-`INonTransactionalCommand` manage `IUnitOfWork` themselves.
+and rolls back on a failed `AppResult` or an exception — the handler's own SQL included. Every command runs in it, and
+only the behavior commits: `IUnitOfWork.CommitAsync` called by the handler or a domain event handler while the
+transaction is open throws, on EF Core, Marten and the in-memory store of Koto.Testing alike. A write that must survive
+a refusal (a counter of failed attempts) belongs to a success: the command returns an outcome that says what happened,
+and the endpoint answers it with the refusal. A command that writes nothing is a query.
 
 A lost write race is a result, not a 500. When the save meets a concurrent change (`System.Data.DBConcurrencyException`,
 which the EF Core and Marten units of work throw, or SQLSTATE `40001` / `40P01` / `55P03`), the behavior rolls the
@@ -218,7 +221,7 @@ Every attempt records how long it held its transaction in `koto.transaction.dura
 `Timeout.InfiniteTimeSpan` turns it off) is logged at `Warning` (`TransactionBehavior[1102]`): its connection was taken
 from the pool all that time. The warning says what the attempt did: with Koto.Observability every `HttpClient` from
 `IHttpClientFactory` is watched (`CommandTransaction.CountOutgoingCall()`), so it gives the number of outgoing calls
-made inside the transaction (make them before or after the command, or make the command `INonTransactionalCommand`),
+made inside the transaction (make them before or after the command),
 or says there were none: the command waited for rows or ran long queries. An attempt that lost a race for a row (a deadlock, a serialization failure, a lock
 timeout, a row changed by another command) spent its time waiting for that row, and its warning says so instead
 (`TransactionBehavior[1103]`, "it waited for a row lock"): commands that change the same aggregates at the same time
@@ -297,6 +300,10 @@ EF Core with `ToPagedListAsync` in `Koto.Infrastructure.EFCore`.
 - `ErrorHttpStatus.Of(code, fallback)`: the status comes from the code alone; a field-bound domain refusal is 422.
 - `IRepository.LockAsync` / `IEventSourcedRepository.LockAsync` lock aggregates in the order of their ids; a lock
   timeout (`55P03`) is a lost race; `maxAttempts` defaults to 5.
+- No command commits by itself any more: the marker for it is gone, every command runs in the transaction of
+  `TransactionBehavior`, and `IUnitOfWork.CommitAsync` from a handler while it is open throws. A command that wrote
+  and then refused returns an outcome instead; a call to another system moves before or after the command; a command
+  that writes nothing becomes an `IQuery<T>`.
 
 Guide with before/after code: [From 0.5.0-preview.9 to preview.10](https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md#from-050-preview9-to-preview10).
 
