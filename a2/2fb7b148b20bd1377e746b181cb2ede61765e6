@@ -1,0 +1,22 @@
+tests/Koto.Infrastructure.EFCore.Tests/Consistency/LostRaceLoggingTests.cs
+  s_de4726c7bbe058::t_08c1c0205ebff8 72-74
+tests/Koto.EventSourcing.Marten.Tests/LockTests.cs
+  s_de4726c7bbe058::t_d98be9998f71f3 96,105-106
+  s_de4726c7bbe058::t_e0cf2e15a3e599 12-13,15-16,19
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a22fb7b148b20bd1377e746b181cb2ede61765e6",
+  "prompts": {},
+  "sessions": {
+    "s_de4726c7bbe058": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b81ef2a6-3fc7-447f-945f-70f0200b6096",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
