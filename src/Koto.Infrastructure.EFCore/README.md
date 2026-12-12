@@ -88,7 +88,8 @@ before reading them. `Repository<TAgg, TId>.LockAsync` runs one statement in the
 in the order of the key, a wait longer than two seconds is a lost race (`55P03`) that `TransactionBehavior` repeats.
 PostgreSQL only: another provider throws `NotSupportedException`. See "Locking two aggregates" in Koto.Application.
 The two-second `lock_timeout` holds only inside `LockAsync` (to the end of that command's transaction); Koto sets none for
-other commands. A timeout in the connection string would hold for everything that uses the string, migrations and
+other commands. So a command that writes a locked row without `LockAsync` waits for it with no limit, holding its pooled
+connection. A timeout in the connection string would hold for everything that uses the string, migrations and
 Wolverine's tables included, and has not been measured.
 
 ### An aggregate loads whole

@@ -48,7 +48,7 @@ Add to an error only when the handler knows something the domain does not:
 
 ## 4. Validation (Koto.Validation)
 
-Binding comes first: `T` must be sent (body, route, query string), `T?` may be absent, an unreadable body is `general.request.malformed`. The handler parses the values it needs (`if (email.IsFailure) return email.Errors.ForField(nameof(command.Email));`). A validator covers what never reaches the domain, and `ValidationBehavior` answers one error per failure, bound to its field:
+Binding comes first: `T` must be sent (body, route, query string), `T?` may be absent (a value-type property outside the constructor is checked only when marked `required`: `public required int Quantity { get; init; }`), an unreadable body is `general.request.malformed`. The handler parses the values it needs (`if (email.IsFailure) return email.Errors.ForField(nameof(command.Email));`). A validator covers what never reaches the domain, and `ValidationBehavior` answers one error per failure, bound to its field:
 
 | Rule | Answer |
 |---|---|

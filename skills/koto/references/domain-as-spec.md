@@ -82,7 +82,7 @@ Write every aggregate to this recipe:
 | What happened | `AddDomainEvent(new <PastTense>DomainEvent(...))` after the state changed: a fact in business words — ids, value objects, numbers. The base adds only `EventId`; a moment that matters is a property from `now` |
 | An event nobody in the service reacts to | `[NoHandler]` — inherited: for an event-sourced aggregate mark one base type of its events |
 | A part inside the aggregate | `sealed class Line : Entity<LineId>` with an `internal` constructor; changed only through the root |
-| A new identity | `OrderId.New()` — `Guid.NewGuid()` lives only in the id type |
+| A new identity | `OrderId.New()`, a method you write in the id type (`=> new(Guid.NewGuid())`) — `Guid.NewGuid()` lives only there |
 | State | `{ get; }` or `{ get; private set; }`. Nothing outside the aggregate changes it |
 | EF Core | If the context needs it, add `private Order() { }` and nothing else for the database |
 
@@ -192,7 +192,7 @@ the data belongs in one aggregate. Test the rule on the aggregate and the order 
 
 **The price of the third form.** The command holds both rows until it commits; commands changing the same aggregates
 queue on them, every wait ends as a conflict and a repeat, opposite changes deadlock. In the review's transfer probe (40
-accounts, 50 requests at once) 11–15 % of transfers gave up with 409 at 3 attempts; at 200 the service collapsed. Ask
+accounts, 50 requests at once) 4–5 % of transfers gave up with 409 at the default 5 attempts (17 % at 3). Ask
 first: can the invariant live in one aggregate? Can the second change come after the commit (an integration event)? If
 neither, lock both before reading them:
 
@@ -201,7 +201,9 @@ await accounts.LockAsync([command.From, command.To], ct);   // the first line of
 ```
 
 Their rows are locked in the order of their ids until the commit, so the commands wait in turn — 0 conflicts and 0
-deadlocks at 50 and at 200 requests at once. A lock waits at most 2 s, then the attempt repeats. EF Core on PostgreSQL,
+deadlocks at 50 and at 200 requests at once. `LockAsync` runs once per command and takes one type. Two aggregates of
+two types (a reader and a book): lock the one more commands change at once, in every command that changes both; the other
+is guarded by its version, and a lost race repeats the command. A lock waits at most 2 s, then the attempt repeats. EF Core on PostgreSQL,
 Marten, `InMemoryRepository` (it really locks).
 
 **The second id is known only after reading the first** (the recipient is stored in the sender): read the id alone with a
@@ -258,6 +260,7 @@ Eight one-line tests every service has (`using Koto.Testing.Architecture;`, `usi
 [Fact] public void The_domain_map_is_up_to_date() => DomainMap.ShouldBeUpToDate("../docs/domain-map.md", [typeof(Order).Assembly, typeof(PlaceOrderHandler).Assembly, typeof(ApplyPromoCodeEndpoint).Assembly]);
 ```
 
+The map's path is relative to the test file's folder (from `tests/MyService.Tests/`: `"../../docs/domain-map.md"`).
 `ShouldBeCovered` counts an error named in a test that runs (`response.Should().BeRefusalWith<T>()` too). The map test
 writes `docs/domain-map.md` from the code — operations with refusals and events, entities and facts with conditions and
 numbers, errors with HTTP status, every command's answers (its endpoint's, marked `endpoint`) and the handlers its

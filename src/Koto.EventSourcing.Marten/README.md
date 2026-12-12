@@ -138,13 +138,21 @@ id), the commit throws `System.Data.DBConcurrencyException` and nothing is saved
 attempt back and runs the command again in the same scope, and after the last attempt answers
 `general.aggregate.conflict` (409).
 
+Marten logs a lost race itself, before Koto repeats the command: `Error` lines in the category `Marten.IDocumentStore`
+("Marten encountered an exception executing select …mt_quick_append_events", "Failure trying to rollback after a failed
+unit of work"). Do not alert on that category, or silence it (`"Logging": { "LogLevel": { "Marten.IDocumentStore":
+"Critical" } }`), which hides its other errors too; a command that fails is still logged by `LoggingBehavior`. With
+`AddKotoObservability` the `Logging` settings do not apply (it installs Serilog): filter by the category in the log
+backend.
+
 A command over two streams other commands append to at the same time (a payment from one till to another) locks them
 first: `await tills.LockAsync([command.From, command.To], ct)` at the start of the handler, before reading them. The
 repository runs `SET LOCAL lock_timeout = '2s'; SELECT id FROM mt_streams WHERE id = ANY(@ids) ORDER BY id FOR UPDATE` in
 the transaction of the command, so the commands wait in turn instead of conflicting. See "Locking two aggregates" in
 Koto.Application.
 The two-second `lock_timeout` holds only inside `LockAsync` (to the end of that command's transaction); Koto sets none for
-other commands. A timeout in the connection string would hold for everything that uses the string, Marten's
+other commands. So a command that writes a locked stream without `LockAsync` waits for it with no limit, holding its
+pooled connection. A timeout in the connection string would hold for everything that uses the string, Marten's
 schema migrations and Wolverine's tables included, and has not been measured.
 
 The unit of work is a database transaction on the session, held while the handler runs: SQL the handler runs on

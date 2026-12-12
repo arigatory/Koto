@@ -18,6 +18,8 @@ the analyzers; `Koto.Testing*` only tests. Most packages put everything in the n
 | `Koto.Api.FastEndpoints.Endpoints` | **`CommandEndpoint<…>`, `QueryEndpoint<…>`, `MappedCommandEndpoint<…>`, `MappedQueryEndpoint<…>`** — every endpoint file needs this one |
 | `Koto.Api.FastEndpoints.Extensions` | `User.GetUserId()` and the other `ClaimsPrincipal` helpers |
 | `Koto.Api.AspNetCore` | `AddKotoAspNetCore`, `UseKotoErrorResponses`, `ToHttpResult`/`ToActionResult`, `NoBody`, `KotoApiOptions`, `EnrichmentGuardMode` |
+| `Koto.Validation` | `AddKotoValidation`, `MustBeValueObjectOrNull`, `MustBePresent`, `MustBeValueObject` |
+| `Koto.Observability` | `AddKotoObservability` — on the builder (`builder.AddKotoObservability()`), not on `builder.Services` |
 | `Koto.Infrastructure.Http` | `ServiceHttpClient`, `RemoteError`, `HttpErrors`, `AddServiceHttpClient`, `AddServiceKey`, `WithIdempotencyKey` |
 | `Koto.Messaging.Wolverine` · `.Consuming` | `AddKotoWolverine`, `UseKotoKafka`, `UseKotoInProcessMessaging` · `IntegrationEventConsumerBase<T>`, `IntegrationCommandConsumerBase<T>`, `IProcessedMessageStore` |
 | `Koto.Messaging.Wolverine.Postgres` | `UseKotoDurableOutbox`, `AddPostgresProcessedMessageStore` |
@@ -38,6 +40,9 @@ MyService.Infrastructure  → Koto.Infrastructure.EFCore, Koto.Messaging.Wolveri
 MyService.Api             → Koto.Api.FastEndpoints, FastEndpoints, Koto.Observability   (+ ProjectRef: Infrastructure)
 MyService.Tests           → Koto.Testing, xunit, AwesomeAssertions   (+ ProjectRef: Application)
 ```
+
+Versions of the others: the Npgsql provider of EF Core `10.*`, `FastEndpoints` `5.*` (a newer major does not
+build against Koto), `AwesomeAssertions` 9.4.0 or later (older: `NU1605`).
 
 All Koto packages: `dotnet add package <Name> --prerelease` (keep one version across projects, e.g. `<PackageReference Include="Koto.Domain" Version="0.5.0-preview.10" />`). `net10.0`, nullable and implicit usings on.
 
@@ -118,13 +123,16 @@ public class OrderDbContext(DbContextOptions<OrderDbContext> options) : KotoDbCo
 public sealed class OrderRepository(RepositoryContext context) : Repository<Order, OrderId>(context), IOrderRepository;
 ```
 
+Create your tables with EF Core migrations (`dotnet ef migrations add`, `database update`), not EnsureCreated(): it
+does nothing in a database that already has tables, and Koto's and Wolverine's create themselves on start.
+
 `KotoDbContext` applies strongly-typed-id converters, gives every aggregate a concurrency token (`xmin` on PostgreSQL; a `Version` column elsewhere — add a migration) and refuses a model where a part of an aggregate would not load with its root. Another aggregate is referenced by its id. `HasNoConcurrencyCheck()` only where the last writer should win on purpose.
 
 Registration:
 
 - **With Wolverine** (integration events, Kafka): `AddKotoEFCore<OrderDbContext>(o => o.UseNpgsql(conn))` — context, repositories, `IUnitOfWork`, the outbox; plus `UseKotoDurableOutbox(conn)` in `UseWolverine`.
 - **Without Wolverine:** `AddKotoEFCoreWithoutOutbox<OrderDbContext>(…)`; publishing an integration event throws at commit.
-- A unit of work of your own calls `DomainEventDispatcher.DispatchAsync` in its commit — recipe in the Koto.Infrastructure.EFCore README.
+- A unit of work of your own: `CommandTransaction.EnsureTheCommandCommits()` first in `CommitAsync`, then `DomainEventDispatcher.DispatchAsync` — recipe in the Koto.Application README, "A unit of work of your own".
 
 One database transaction holds the whole handler and its domain event handlers: raw SQL commits, rolls back and repeats with the command; a read goes through the command's own `DbContext` (`db.Database.GetDbConnection()`). Change aggregates and return: `TransactionBehavior` commits. A failed commit rolls back and forgets the attempt.
 
@@ -218,7 +226,7 @@ Without the generic host: `services.AddLogging()`, `provider.ValidateKoto()` aft
 
 - A lost write race (token, serialization failure, deadlock, unique violation, lock timeout) rolls the command back — tracker, outbox, queued events, raw SQL — and `TransactionBehavior` repeats it in the same scope after a random 5–25 ms × the attempt, then answers `general.aggregate.conflict` (409; a unique violation that persists: `general.aggregate.already-exists`). Nothing to catch.
 - `AddTransactionBehavior(maxAttempts: 5, slowTransaction: TimeSpan.FromMilliseconds(500))` — the defaults. Do not raise attempts for aggregates other commands change at the same time: lock them ([recipe](domain-as-spec.md#a-rule-over-two-aggregates)). A command that gave up logs Warning 1104 with what helps; a slow attempt that waited for a row logs 1103.
-- A hot aggregate shows in `koto.conflicts{koto.conflict.outcome=retried}` and `koto.conflict` span events; repeats and EF Core's lines about lost races are `Debug`.
+- A hot aggregate shows in `koto.conflicts{koto.conflict.outcome=retried}` and `koto.conflict` span events; repeats and EF Core's lines about lost races are `Debug`. Marten logs its own `Error` lines for a lost race (category `Marten.IDocumentStore`, README of Koto.EventSourcing.Marten): do not alert on them.
 
 ## Events and messages
 
@@ -251,6 +259,9 @@ Once per (consumer class, `EventId`); the mark commits with the command `ToComma
 answer: marked, logged at `Warning` — except `general.aggregate.conflict` and what `IsTooEarly` recognises: retried, then
 dead letter. The correlation travels in the `correlation-id` header (`CorrelationContext.Current`).
 
+Wolverine keeps a handled message in `wolverine_incoming_envelopes` for 5 minutes with `status = 'Handled'`: the queue is
+empty when no row has `status <> 'Handled'`.
+
 How long a message waits after a process dies, and the mode for one replica: [sagas-and-outcomes.md](sagas-and-outcomes.md#after-a-crash).
 
 Marten: `AddKotoMarten(cs, opts => opts.Schema.For<Receipt>())` (every stored document type) + `UseKotoInProcessMessaging`,
@@ -277,7 +288,7 @@ public sealed class PaymentsClient(HttpClient http) : ServiceHttpClient(http), I
 
 ## Tests
 
-Domain tests and the eight one-line tests: [domain-as-spec.md](domain-as-spec.md#tests-the-rules-as-sentences). A handler over the in-memory storage:
+Domain tests and the eight one-line tests: [domain-as-spec.md](domain-as-spec.md#tests-the-rules-as-sentences). `Should()` needs `using Koto.Testing.Assertions;` for results and aggregates, `using AwesomeAssertions;` for plain values. A handler over the in-memory storage:
 
 ```csharp
 internal sealed class InMemoryOrders(InMemoryUnitOfWork unitOfWork) : InMemoryRepository<Order, OrderId>(unitOfWork), IOrderRepository

@@ -48,6 +48,19 @@ SQL of EF Core on PostgreSQL is traced by Npgsql. For EF-level spans `OpenTeleme
 tracing.AddEntityFrameworkCoreInstrumentation();
 ```
 
+## The SQL lines of EF Core
+
+EF Core logs every command at `Information` (category `Microsoft.EntityFrameworkCore.Database.Command`).
+`AddKotoObservability` installs Serilog, so the `Logging:LogLevel` settings do not apply to that category; move the line
+down in EF Core itself:
+
+```csharp
+// using Microsoft.EntityFrameworkCore.Diagnostics;
+builder.Services.AddKotoEFCore<OrderDbContext>(o => o
+    .UseNpgsql(connectionString)
+    .ConfigureWarnings(w => w.Log((RelationalEventId.CommandExecuted, LogLevel.Debug))));
+```
+
 ## Upgrading from 0.5.0-preview.9
 
 `ObservabilityOptions.CorrelationIdProvider` is gone: the enricher reads `Koto.Application.CorrelationContext.Current`.

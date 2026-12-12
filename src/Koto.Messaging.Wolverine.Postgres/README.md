@@ -27,7 +27,7 @@ services.AddPostgresProcessedMessageStore(connectionString, o =>
 ```
 
 - The deduplication window comes from `KotoWolverineOptions.IdempotencyWindow` (default 24 h), the lifetime of an abandoned claim from `IdempotencyClaimTimeout` (default 1 min) — the same options the in-memory store uses.
-- Schema/table/index are created on first use (`CREATE ... IF NOT EXISTS`); set `AutoCreateSchema = false` to manage them with your migrations:
+- Schema/table/index are created when the service starts (`CREATE ... IF NOT EXISTS`); set `AutoCreateSchema = false` to manage them with your migrations:
 
 ```sql
 CREATE SCHEMA IF NOT EXISTS koto;

@@ -11,10 +11,12 @@ samples/Shop/
     Customers/         Customer, Email, the rules an email can break
     Orders/            Order, OrderLine, the rules an order can break, what happened to it
   Shop.Application/    the use cases — one file per use case
-    Customers/         RegisterCustomer
-    Orders/            PlaceOrder, CancelOrder, GetOrder
+    Customers/         RegisterCustomer; what an order placed or cancelled changes about its customer (OpenOrders)
+    Orders/            PlaceOrder, CancelOrder, GetOrder, FindOrders, ApplyPromoCode (an outcome),
+                       AnnounceTheCancellation (an integration event)
   Shop.Api/            routes, wiring, storage (in memory, so it runs anywhere)
-  Shop.Tests/          the rules as tests + three architecture tests + the domain map
+  Shop.Tests/          the rules as sentences, handlers over in-memory storage, a Scenario, the promo code over HTTP,
+                       eight one-line tests of the structure (the domain map is one)
   docs/domain-map.md   generated from the code by a test — never edited by hand
 ```
 
@@ -42,11 +44,10 @@ What the sample leaves out on purpose: a database and message delivery. With EF 
 ## Shop.WithoutKoto — the same shop, by hand
 
 [`Shop.WithoutKoto`](Shop.WithoutKoto) implements the same behaviour with plain ASP.NET Core.
-[`Shop.Behaviour.Tests`](Shop.Behaviour.Tests/ShopBehaviour.cs) runs the same seventeen HTTP scenarios against
+[`Shop.Behaviour.Tests`](Shop.Behaviour.Tests/ShopBehaviour.cs) runs the same HTTP scenarios against
 both, so the comparison is between two programs that do the same thing.
 
-The two are close in size: about 200 lines with Koto, about 230 without (blank lines, comments, usings and
-lone braces not counted). The difference is where the complexity lives:
+The two are close in size (the promo code exists only in `Shop`). The difference is where the complexity lives:
 
 | | With Koto | Without |
 |---|---|---|

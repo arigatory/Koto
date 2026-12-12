@@ -90,7 +90,7 @@ Do not memorise these: build, start, run the tests, do what the message says.
 | No HTTP call and no second connection inside a command | `KOTO007` / `KOTO008` (warnings); at run time Warning 1110 (`AddKotoObservability`) |
 | Only `TransactionBehavior` commits: no `IUnitOfWork.CommitAsync`, no Marten `session.SaveChangesAsync()` in a handler | exception |
 | An endpoint's `Answer` names every concrete outcome; an outcome is never the body | `KOTO009` / `KOTO010` |
-| Presence of request values (body, route, query string, header): `T` required, `T?` optional | strict binding → 400 `general.value.is-required` with `field` |
+| Presence of request values (body, route, query string, header): `T` required, `T?` optional (a value-type property outside the constructor: mark it `required`) | strict binding → 400 `general.value.is-required` with `field` |
 | A body that cannot be read, a value not of its type | `general.request.malformed` |
 | One handler per command/query, bare non-nullable result | start-up check |
 | Dependencies of handlers and behaviors registered | start-up check (reads constructors) |
@@ -120,7 +120,7 @@ Where code written from memory of other libraries goes wrong.
 4. **Errors are types:** `sealed record X(...) : Error("context.entity.problem", "Message.")` in the layer that detects it ("not found" → application). Properties are `details` on the wire; the status follows from the code. No shared "not found".
 5. **Handlers return `AppResult` / `AppResult<T>`** (`TResult` bare, non-nullable). A domain outcome is the answer as it is: `return new OrderNotFound(id);`, `return placed.Errors;`, `return order.Cancel(reason, now);`. Add only what the handler knows: `.ForField(nameof(command.Email))`, `.Enrich<MeetupFull>(…)`. Need to refuse the client and still save a change (a wrong code counted): [references/sagas-and-outcomes.md](references/sagas-and-outcomes.md).
 6. **The dispatcher is `ICqrsDispatcher`** (`SendAsync` / `QueryAsync`, scoped — one scope per command outside HTTP). No MediatR.
-7. **Strongly-typed IDs** (`sealed record OrderId(Guid Value) : StronglyTypedId<Guid>(Value)`) inside the domain; raw `Guid` in commands and results.
+7. **Strongly-typed IDs** (`sealed record OrderId(Guid Value) : StronglyTypedId<Guid>(Value)`; the base has no `New()` — write `public static OrderId New() => new(Guid.NewGuid());`) inside the domain; raw `Guid` in commands and results.
 8. **Time is a parameter:** `DateTimeOffset now`, from `TimeProvider` in the handler. A domain event has no clock: a moment that matters is a property filled from `now`. An integration event sets `OccurredAt = clock.GetUtcNow()`.
 9. **Repositories are application ports:** `IOrderRepository : IRepository<Order, OrderId>`; `Add`/`Delete` sync, `GetByIdAsync` → `TAgg?`. Writes go through aggregates; `TransactionBehavior` commits.
 10. **One command, one transaction.** Reading a second aggregate: a read-only argument or a domain service. Changing it: an `IDomainEventHandler<TEvent>` of the first one's event, in the same transaction; its refusal refuses the command — [recipe and its price](references/domain-as-spec.md#a-rule-over-two-aggregates). A sequence of commands is the caller's (endpoint, job, consumer). A command that writes nothing is a query (`IQuery<T>`; a `QueryEndpoint` may `Post`).

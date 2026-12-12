@@ -57,6 +57,9 @@ public sealed class ApplyPromoCodeEndpoint(PromoCodeGuesses guesses)
 ```
 <!-- /snippet -->
 
+The file's `using`s: `Koto.Api.FastEndpoints.Endpoints` (`CommandEndpoint`), `Koto.Application` (`AppResult`),
+`Koto.Domain` (`Outcome`), then your own.
+
 `Answer` maps a success, a refusal of the command leaves as it is; `KOTO009` wants every concrete outcome named (`AccountLocked or AccountDisabled =>`). No body: `TResult` is `NoBody` (`OtpSent => NoBody.Value`, 204). Minimal API / MVC: `ToHttpResultAsync(http, answer: Answer)`. An error only the endpoint answers lives in the domain; its HTTP test names it: `response.Should().BeRefusalWith<PromoCodeNotFound>()`.
 
 The steps around a command (`CheckAsync`, `AfterAsync`) are in [dotnet-service.md](dotnet-service.md#api).

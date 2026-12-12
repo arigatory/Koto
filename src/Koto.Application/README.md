@@ -264,6 +264,44 @@ public sealed class CreditTheRecipient(IAccountRepository accounts) : IDomainEve
   `DomainEvent` directly. The events checked are those of the domain: the scanned assemblies and the assemblies of the
   types their handlers and repositories name (`KotoApplicationAssemblies.DomainAssemblies`), not every referenced one.
 
+### A unit of work of your own
+
+`Koto.Infrastructure.EFCore`, `Koto.EventSourcing.Marten` and `Koto.Testing` bring theirs. A store of your own
+implements `IUnitOfWork` (registered as scoped). `MyStore` below stands for your storage:
+
+```csharp
+public sealed class MyUnitOfWork(MyStore store, DomainEventDispatcher domainEvents, IEnumerable<ICommitParticipant> participants)
+    : IUnitOfWork
+{
+    public Task BeginTransactionAsync(CancellationToken ct = default) => store.BeginAsync(ct);
+
+    public async Task CommitAsync(CancellationToken ct = default)
+    {
+        CommandTransaction.EnsureTheCommandCommits();   // the first line
+
+        await domainEvents.DispatchAsync(async token =>
+        {
+            await store.SaveAsync(token);               // written, not committed: the handlers see it
+            return store.TakeRaisedEvents();            // the aggregates' DomainEvents, then ClearDomainEvents()
+        }, ct);
+
+        foreach (var participant in participants)       // the consumer's mark "consumed"
+            await participant.BeforeCommitAsync(store.Transaction, ct);
+
+        await store.CommitAsync(ct);
+    }
+
+    public Task RollbackAsync(CancellationToken ct = default) => store.RollbackAndForgetAsync(ct);
+}
+```
+
+- `EnsureTheCommandCommits()` throws when the handler or one of its domain event handlers commits while the command
+  runs: without it, half a command commits.
+- `RollbackAsync` also forgets what the attempt tracked: the command may run again in the same scope.
+- A lost write race must surface as `System.Data.DBConcurrencyException` (or a `DbException` with SQLSTATE 40001,
+  40P01, 55P03 or 23505): that is what `TransactionBehavior` repeats.
+- With the Postgres store of processed messages, `store.Transaction` is the open `System.Data.Common.DbTransaction`.
+
 ## Events
 
 `IntegrationEvent` requires `OccurredAt`: the producer gives the time it has (`clock.GetUtcNow()` in a handler, the
