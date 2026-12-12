@@ -1,0 +1,21 @@
+samples/Bonus/Bonus.Domain/Transfers/Transfer.cs
+  s_57d749cbe9265c::t_36c19b8690eebf 53
+docs/review-fixes/r5-transfer.md
+  s_57d749cbe9265c::t_36c19b8690eebf 1-96
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "cb93b8181ea290685d5cc411f4cc9fe835e1db47",
+  "prompts": {},
+  "sessions": {
+    "s_57d749cbe9265c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7fee11fa-3d6b-4738-a3ab-8d6b658a5d59",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
