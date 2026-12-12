@@ -80,6 +80,10 @@ public sealed class InMemoryStore
 /// <item><description>a commit over an aggregate another unit of work committed first since it was read throws
 /// <see cref="System.Data.DBConcurrencyException"/> — the same exception as EF Core's and Marten's units of work, so
 /// <c>TransactionBehavior</c> repeats the command — and writes nothing;</description></item>
+/// <item><description>a commit that adds an aggregate under a stored id throws a
+/// <see cref="System.Data.Common.DbException"/> with <c>SqlState</c> 23505, as PostgreSQL does:
+/// <c>TransactionBehavior</c> repeats the command, and after the last attempt answers
+/// <c>general.aggregate.already-exists</c>;</description></item>
 /// <item><description>it is the transactional outbox of its integration events (<see cref="IIntegrationEventPublisher"/>,
 /// <see cref="IIntegrationEventOutbox"/>): an event published in the unit of work leaves with its commit, into
 /// <see cref="InMemoryStore.Published"/>, and a rollback drops it;</description></item>
@@ -206,6 +210,9 @@ public sealed class InMemoryUnitOfWork : IUnitOfWork, IIntegrationEventOutbox, I
     /// <exception cref="System.Data.DBConcurrencyException">
     /// Another unit of work committed one of the changed aggregates after this one read it; nothing is written.
     /// </exception>
+    /// <exception cref="System.Data.Common.DbException">
+    /// An added aggregate's id is already stored (<c>SqlState</c> 23505, as PostgreSQL); nothing is written.
+    /// </exception>
     public async Task CommitAsync(CancellationToken ct = default)
     {
         // As on EF Core and Marten: inside a command only TransactionBehavior commits.
@@ -242,7 +249,7 @@ public sealed class InMemoryUnitOfWork : IUnitOfWork, IIntegrationEventOutbox, I
             {
                 var row = Store.Rows.GetValueOrDefault(key);
                 if (tracked.Version is null && row is not null)
-                    throw new InvalidOperationException($"{key.Type.Name} {key.Id} is already stored: an aggregate is added once.");
+                    throw new DuplicateKey($"{key.Type.Name} {key.Id} is already stored: an aggregate is added once.");
                 if (tracked.Version is { } version && row?.Version != version)
                     throw Conflict(key);
             }
@@ -306,6 +313,12 @@ public sealed class InMemoryUnitOfWork : IUnitOfWork, IIntegrationEventOutbox, I
         _committedEvents = [];
         EndTransaction();
         return Task.CompletedTask;
+    }
+
+    // What a database says when a key is taken: TransactionBehavior reads the state and repeats the command.
+    private sealed class DuplicateKey(string message) : System.Data.Common.DbException(message)
+    {
+        public override string SqlState => "23505";
     }
 
     private static System.Data.DBConcurrencyException Conflict((Type Type, object Id) key) =>

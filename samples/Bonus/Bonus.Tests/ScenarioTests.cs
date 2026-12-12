@@ -1,0 +1,164 @@
+using Bonus.Application.Accounts;
+using Bonus.Application.Notices;
+using Bonus.Application.TopUps;
+using Bonus.Application.Transfers;
+using Bonus.Application.Withdrawals;
+using Bonus.Domain.Accounts;
+using Bonus.Domain.Notices;
+using Bonus.Domain.TopUps;
+using Bonus.Domain.Transfers;
+using Bonus.Domain.Withdrawals;
+using Koto.Application;
+using Koto.Testing.Fakes;
+using Koto.Testing.Scenarios;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Bonus.Tests;
+
+internal sealed class Accounts(InMemoryUnitOfWork unitOfWork) : InMemoryRepository<Account, AccountId>(unitOfWork), IAccountRepository
+{
+    public Task<int> TotalBalanceAsync(CancellationToken ct) => Task.FromResult(Where(_ => true).Sum(a => a.Balance));
+}
+
+internal sealed class Transfers(InMemoryUnitOfWork unitOfWork) : InMemoryRepository<Transfer, TransferId>(unitOfWork), ITransferRepository;
+
+internal sealed class Notices(InMemoryUnitOfWork unitOfWork) : InMemoryRepository<TransferNotice, TransferNoticeId>(unitOfWork), ITransferNoticeRepository;
+
+internal sealed class Withdrawals(InMemoryUnitOfWork unitOfWork) : InMemoryRepository<Withdrawal, WithdrawalId>(unitOfWork), IWithdrawalRepository
+{
+    // The filter is the domain's own, the one the worker's query in PostgreSQL uses (WaitingInPostgresTests).
+    private static readonly Func<Withdrawal, bool> WaitsForThePartner = Withdrawal.WaitsForThePartner.Compile();
+
+    private IEnumerable<Withdrawal> Waiting => Where(WaitsForThePartner);
+
+    public Task<IReadOnlyList<WaitingWithdrawal>> WaitingAsync(Guid? after, int take, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<WaitingWithdrawal>>(Waiting.Where(w => after is null || w.Id.Value.CompareTo(after.Value) > 0)
+            .OrderBy(w => w.Id.Value).Take(take)
+            .Select(w => new WaitingWithdrawal(w.Id.Value, w.AccountId.Value, w.Points, w.Reward, w.Status, w.RequestedAt)).ToList());
+
+    public Task<int> CountWaitingSinceAsync(DateTimeOffset before, CancellationToken ct) =>
+        Task.FromResult(Waiting.Count(w => w.RequestedAt < before));
+}
+
+internal sealed class TopUps(InMemoryUnitOfWork unitOfWork) : InMemoryRepository<TopUp, TopUpId>(unitOfWork), ITopUpRepository
+{
+    private static readonly Func<TopUp, bool> WaitsForThePartner = TopUp.WaitsForThePartner.Compile();
+
+    private IEnumerable<TopUp> Waiting => Where(WaitsForThePartner);
+
+    public Task<IReadOnlyList<WaitingTopUp>> WaitingAsync(Guid? after, int take, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<WaitingTopUp>>(Waiting.Where(t => after is null || t.Id.Value.CompareTo(after.Value) > 0)
+            .OrderBy(t => t.Id.Value).Take(take)
+            .Select(t => new WaitingTopUp(t.Id.Value, t.AccountId.Value, t.Points, t.ReleasePending, t.RequestedAt)).ToList());
+
+    public Task<int> CountWaitingSinceAsync(DateTimeOffset before, CancellationToken ct) =>
+        Task.FromResult(Waiting.Count(t => t.RequestedAt < before));
+}
+
+internal sealed class Clock(DateTimeOffset now) : TimeProvider
+{
+    private DateTimeOffset _now = now;
+
+    public void Advance(TimeSpan by) => _now += by;
+
+    public override DateTimeOffset GetUtcNow() => _now;
+}
+
+public sealed class ScenarioTests
+{
+    private readonly Clock _clock = new(new DateTimeOffset(2026, 12, 12, 12, 0, 0, TimeSpan.Zero));
+    private readonly Scenario _bonus;
+    private readonly Guid _ann = Guid.NewGuid(), _bob = Guid.NewGuid();
+
+    public ScenarioTests()
+    {
+        var useCases = typeof(TransferPointsHandler).Assembly;
+        var services = new ServiceCollection()
+            .AddKotoApplication(o => o.AddTransactionBehavior(), useCases)
+            .AddKotoInMemoryPersistence()
+            .AddScoped<IAccountRepository, Accounts>()
+            .AddScoped<ITransferRepository, Transfers>()
+            .AddScoped<ITransferNoticeRepository, Notices>()
+            .AddScoped<IWithdrawalRepository, Withdrawals>()
+            .AddScoped<ITopUpRepository, TopUps>()
+            .AddSingleton<TimeProvider>(_clock);
+        _bonus = new Scenario(services.BuildServiceProvider());
+    }
+
+    private async Task Open()
+    {
+        await _bonus.Succeeds(new OpenAccountCommand(_ann, 100));
+        await _bonus.Succeeds(new OpenAccountCommand(_bob, 100));
+    }
+
+    [Fact]
+    public async Task A_withdrawal_is_requested_once_and_answered_by_its_id()
+    {
+        await Open();
+        var withdrawal = new WithdrawPointsCommand(Guid.NewGuid(), _ann, 40, Reward.Miles);
+        (await _bonus.Succeeds(withdrawal)).Status.Should().Be("awaiting-partner");
+
+        // The answer was lost and the client sends the same request again: the same withdrawal, nothing is taken twice.
+        (await _bonus.Succeeds(withdrawal)).Status.Should().Be("awaiting-partner");
+        (await _bonus.Succeeds(new TotalBalanceQuery())).Should().Be(160);
+
+        await _bonus.Succeeds(new ConfirmCreditCommand(withdrawal.WithdrawalId));
+        (await _bonus.Succeeds(withdrawal)).Status.Should().Be("credited");
+        (await _bonus.Succeeds(new GetWithdrawalQuery(withdrawal.WithdrawalId))).Status.Should().Be("credited");
+    }
+
+    [Fact]
+    public async Task Another_withdrawal_under_the_same_id_is_refused()
+    {
+        await Open();
+        var withdrawal = new WithdrawPointsCommand(Guid.NewGuid(), _ann, 40, Reward.Miles);
+        await _bonus.Succeeds(withdrawal);
+
+        await _bonus.Fails<WithdrawalAlreadyRequestedDifferently>(withdrawal with { Points = 41 });
+        await _bonus.Fails<WithdrawalAlreadyRequestedDifferently>(withdrawal with { AccountId = _bob });
+        await _bonus.Fails<WithdrawalAlreadyRequestedDifferently>(withdrawal with { Reward = Reward.GiftCard });
+        (await _bonus.Succeeds(new TotalBalanceQuery())).Should().Be(160);
+    }
+
+    [Fact]
+    public async Task A_refused_withdrawal_gives_the_points_back()
+    {
+        await Open();
+        var withdrawal = new WithdrawPointsCommand(Guid.NewGuid(), _ann, 40, Reward.Miles);
+        await _bonus.Succeeds(withdrawal);
+
+        await _bonus.Succeeds(new RefuseWithdrawalCommand(withdrawal.WithdrawalId, _ann, "partner said no"));
+        (await _bonus.Succeeds(new TotalBalanceQuery())).Should().Be(200);
+        (await _bonus.Succeeds(new GetWithdrawalQuery(withdrawal.WithdrawalId))).Status.Should().Be("refused");
+    }
+
+    [Fact]
+    public async Task A_credited_withdrawal_is_not_refused_later()
+    {
+        await Open();
+        var withdrawal = new WithdrawPointsCommand(Guid.NewGuid(), _ann, 40, Reward.Miles);
+        await _bonus.Succeeds(withdrawal);
+        await _bonus.Succeeds(new ConfirmCreditCommand(withdrawal.WithdrawalId));
+
+        await _bonus.Fails<WithdrawalAlreadyCredited>(new RefuseWithdrawalCommand(withdrawal.WithdrawalId, _ann, "deadline"));
+    }
+
+    [Fact]
+    public async Task A_withdrawal_past_its_deadline_is_counted_for_a_person()
+    {
+        await Open();
+        await _bonus.Succeeds(new WithdrawPointsCommand(Guid.NewGuid(), _ann, 40, Reward.Miles));
+        (await _bonus.Succeeds(new CountOverdueWithdrawalsQuery())).Should().Be(0);
+
+        _clock.Advance(Withdrawal.PartnerDeadline + TimeSpan.FromSeconds(1));
+
+        (await _bonus.Succeeds(new CountOverdueWithdrawalsQuery())).Should().Be(1);
+        (await _bonus.Succeeds(new FindWaitingWithdrawalsQuery(null, 10))).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task An_unknown_withdrawal_is_not_found()
+    {
+        await _bonus.Fails<WithdrawalNotFound>(new GetWithdrawalQuery(Guid.NewGuid()));
+    }
+}

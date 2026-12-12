@@ -7,6 +7,8 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
 
+  <Import Project="..\Shared\DockerTests.props" />
+
   <ItemGroup>
     <PackageReference Include="AwesomeAssertions" Version="9.4.0" />
     <PackageReference Include="coverlet.collector" Version="6.0.4" />
@@ -24,11 +26,6 @@
 
   <ItemGroup>
     <Using Include="Xunit" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <!-- Docker tests carry the trait Integration. -->
-    <Compile Include="..\Shared\TestDocker.cs" Link="Shared\TestDocker.cs" />
   </ItemGroup>
 
   <ItemGroup>

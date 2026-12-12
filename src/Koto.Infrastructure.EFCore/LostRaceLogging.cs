@@ -16,8 +16,8 @@ using Microsoft.Extensions.Logging;
 namespace Koto.Infrastructure.EFCore;
 
 /// <summary>
-/// A statement that lost a race for a row is expected under load: <c>TransactionBehavior</c> repeats the command or
-/// answers it with 409, and logs the race at <c>Debug</c>. EF Core would log the same statement at <c>Error</c> with a
+/// A statement that lost a race for a row or for a key is expected under load: <c>TransactionBehavior</c> repeats the
+/// command or answers it with 409, and logs the race itself (<c>Debug</c> for a repeat, one warning when it gives up). EF Core would log the same statement at <c>Error</c> with a
 /// stack trace (<c>Database.Command[20102]</c>, <c>Update[10000]</c>): these loggers write such a line at <c>Debug</c>
 /// without the exception. Every other failure keeps its level and its exception.
 /// </summary>
@@ -39,7 +39,9 @@ internal static class LostRaceLogging
 
     /// <summary>
     /// A row changed by another command (optimistic concurrency), a serialization failure (<c>40001</c>), a deadlock
-    /// (<c>40P01</c>) or a lock timeout (<c>55P03</c>) anywhere in the exception chain.
+    /// (<c>40P01</c>), a lock timeout (<c>55P03</c>) or a unique violation (<c>23505</c>: a lost race for a key, as a
+    /// client's repeat of a creation) anywhere in the exception chain — the states <c>TransactionBehavior</c> repeats.
+    /// Outside a command the exception still reaches the caller; only EF Core's own line is lowered.
     /// </summary>
     public static bool IsLostRace(Exception? exception)
     {
@@ -47,7 +49,7 @@ internal static class LostRaceLogging
         {
             if (exception is DbUpdateConcurrencyException or DBConcurrencyException)
                 return true;
-            if (exception is DbException { SqlState: "40001" or "40P01" or "55P03" })
+            if (exception is DbException { SqlState: "40001" or "40P01" or "55P03" or "23505" })
                 return true;
         }
 

@@ -16,16 +16,18 @@ internal static class TestPostgres
     private static async Task<PostgreSqlContainer> StartAsync()
     {
         TestDocker.Required("Postgres");
-        var container = new PostgreSqlBuilder("postgres:17-alpine")
+        var container = await ContainerStart.RunAsync("Postgres", () => new PostgreSqlBuilder("postgres:17-alpine")
             // Many databases, many pools, parallel test classes: the default 100 connections were per container before.
             // fsync and synchronous_commit only decide whether a crash of the Postgres server loses the last commits;
             // no test crashes the server, so the answers the tests see are the same.
             .WithCommand("-c", "max_connections=500", "-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off")
-            .Build();
-        await container.StartAsync();
+            .Build());
         AppDomain.CurrentDomain.ProcessExit += (_, _) => container.DisposeAsync().AsTask().GetAwaiter().GetResult();
         return container;
     }
+
+    /// <summary>The start of the container, shared by everyone who asks.</summary>
+    public static Task StartedAsync() => Container.Value;
 
     /// <summary>Creates an empty database and returns its connection string.</summary>
     public static async Task<string> CreateDatabaseAsync(string? name = null)
@@ -41,4 +43,9 @@ internal static class TestPostgres
 
         return new NpgsqlConnectionStringBuilder(container.GetConnectionString()) { Database = name }.ConnectionString;
     }
+}
+
+internal sealed partial class DockerTestCase
+{
+    static partial void StartSharedContainer(ref Task? start) => start = TestPostgres.StartedAsync();
 }

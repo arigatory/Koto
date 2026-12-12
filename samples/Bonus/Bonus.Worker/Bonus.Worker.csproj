@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The worker of the bonus program: Postgres storage, Wolverine outbox, the partner client, the jobs that settle what waits for the partner. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.1" />
+    <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.7" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Bonus.Application\Bonus.Application.csproj" />
+    <ProjectReference Include="..\..\..\src\Koto.Infrastructure.EFCore\Koto.Infrastructure.EFCore.csproj" />
+    <ProjectReference Include="..\..\..\src\Koto.Messaging.Wolverine\Koto.Messaging.Wolverine.csproj" />
+    <ProjectReference Include="..\..\..\src\Koto.Messaging.Wolverine.Postgres\Koto.Messaging.Wolverine.Postgres.csproj" />
+    <ProjectReference Include="..\..\..\src\Koto.Infrastructure.Http\Koto.Infrastructure.Http.csproj" />
+    <ProjectReference Include="..\..\..\src\Koto.Scheduling\Koto.Scheduling.csproj" />
+    <ProjectReference Include="..\..\..\src\Koto.Observability\Koto.Observability.csproj" />
+  </ItemGroup>
+
+</Project>

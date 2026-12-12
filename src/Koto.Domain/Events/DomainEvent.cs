@@ -9,7 +9,7 @@ namespace Koto.Domain;
 /// <remarks>
 /// <see cref="EventId"/> is created on first read, not in the constructor: a model that raises thousands of
 /// events pays for an identifier only when something (an outbox, a log) asks for it. It is <c>init</c>-settable,
-/// so deserialization keeps the original identity and a translator can derive a deterministic one.
+/// so deserialization keeps the original identity.
 /// Equality ignores the identifier: two records of the same fact are equal.
 /// </remarks>
 public abstract record DomainEvent : IDomainEvent
