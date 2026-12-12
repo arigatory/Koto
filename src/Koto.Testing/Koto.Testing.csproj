@@ -15,6 +15,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Koto.Testing.Tests" />
+    <InternalsVisibleTo Include="Koto.Testing.Integration" />
   </ItemGroup>
 
   <ItemGroup>

@@ -92,13 +92,35 @@ public class OutcomeAnswerTests
                 {
                     SignedIn signedIn => new TokenDto(signedIn.Token),
                     WrongPassword wrong => new WrongCredentials(wrong.AttemptsLeft),
+                    AccountLocked or AccountDisabled => new AccountIsBlocked(),
+                    _ => throw Outcome.Unanswered(outcome),
+                };
+            }
+            """);
+
+        found.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_abstract_outcome_between_does_not_answer_its_descendants()
+    {
+        // Owner's decision 8 of round 4: each concrete outcome is named, so a new one under Blocked is an error to read.
+        var found = await Analyze("""
+            public sealed class SignInEndpoint : CommandEndpoint<SignIn, SignInOutcome, TokenDto>
+            {
+                protected override AppResult<TokenDto> Answer(SignInOutcome outcome) => outcome switch
+                {
+                    SignedIn signedIn => new TokenDto(signedIn.Token),
+                    WrongPassword wrong => new WrongCredentials(wrong.AttemptsLeft),
                     Blocked => new AccountIsBlocked(),
                     _ => throw Outcome.Unanswered(outcome),
                 };
             }
             """);
 
-        found.Should().BeEmpty("an abstract outcome between the concrete ones and the base names them all");
+        found.Select(f => f.Id).Should().Equal("KOTO009", "KOTO009");
+        found.Select(f => f.Message).Should().Contain(m => m.Contains("does not answer 'AccountDisabled'"))
+            .And.Contain(m => m.Contains("does not answer 'AccountLocked'"));
     }
 
     [Fact]
@@ -121,7 +143,7 @@ public class OutcomeAnswerTests
             ("KOTO009", "Answer", DiagnosticSeverity.Error));
         found[0].Message.Should().Be(
             "'SignInEndpoint.Answer' does not answer 'AccountDisabled': the command commits it and the client would get 500. " +
-            "Name it in a pattern ('AccountDisabled … =>'); '_' and 'default' do not count.");
+            "Name it in a pattern ('AccountDisabled … =>'); '_', 'default' and an abstract outcome do not count.");
         found[1].Message.Should().Contain("does not answer 'WrongPassword'");
     }
 
@@ -168,7 +190,7 @@ public class OutcomeAnswerTests
                 {
                     SignedIn signedIn => new TokenDto(signedIn.Token),
                     WrongPassword wrong => new WrongCredentials(wrong.AttemptsLeft),
-                    Blocked => new AccountIsBlocked(),
+                    AccountLocked or AccountDisabled => new AccountIsBlocked(),
                     _ => throw Outcome.Unanswered(outcome),
                 };
 

@@ -81,7 +81,8 @@ public static class ErrorCatalog
     /// <summary>
     /// Asserts that every error of the catalog in <paramref name="catalogs"/> is named by a test in
     /// <paramref name="tests"/>: <c>.Should().BeFailureWith&lt;T&gt;()</c>, <c>.Should().HaveError&lt;T&gt;()</c>, a
-    /// scenario step <c>Fails&lt;T&gt;(…)</c>, or the same by code where the code is the contract
+    /// scenario step <c>Fails&lt;T&gt;(…)</c>, an HTTP refusal <c>response.Should().BeRefusalWith&lt;T&gt;()</c>
+    /// (Koto.Testing.Integration: an error only an endpoint answers), or the same by code where the code is the contract
     /// (<c>BeFailureWith("orders.order.not-found")</c>, <c>Fails(command, "…")</c>). Only code a test runs counts: a test
     /// method (xUnit, NUnit, MSTest, TUnit; a skipped one does not run) and what it calls in the test assembly.
     /// An error no test names is a rule nobody has seen refuse:
@@ -114,7 +115,7 @@ public static class ErrorCatalog
             $"Every error should be named by a test, but no test in '{tests.GetName().Name}' names:\n - " +
             string.Join("\n - ", lines) +
             $"\nWrite a test that ends in .Should().BeFailureWith<{missing[0].Name}>() (or HaveError<{missing[0].Name}>(), " +
-            $"or a scenario step Fails<{missing[0].Name}>(…)).");
+            $"a scenario step Fails<{missing[0].Name}>(…), or over HTTP response.Should().BeRefusalWith<{missing[0].Name}>()).");
     }
 
     /// <summary>
@@ -175,15 +176,18 @@ public static class ErrorCatalog
         "TUnit.Core.SkipAttribute",
     };
 
-    // The assertions that name an error: by type (BeFailureWith<T>, HaveError<T>, Scenario.Fails<T>) or by code
-    // (BeFailureWith("…"), HaveErrors("…", …), Scenario.Fails(…, "…")).
-    private static readonly HashSet<string> Naming = new(StringComparer.Ordinal) { "BeFailureWith", "HaveError", "HaveErrors", "Fails" };
+    // The assertions that name an error: by type (BeFailureWith<T>, HaveError<T>, Scenario.Fails<T>, and over HTTP
+    // BeRefusalWith<T> of Koto.Testing.Integration) or by code (BeFailureWith("…"), HaveErrors("…", …), Scenario.Fails(…, "…")).
+    private static readonly HashSet<string> Naming = new(StringComparer.Ordinal) { "BeFailureWith", "HaveError", "HaveErrors", "Fails", "BeRefusalWith" };
+
+    // The assemblies whose assertions name errors: this one and Koto.Testing.Integration, which this one does not reference.
+    private static bool NamesErrors(Assembly assembly) =>
+        assembly == typeof(ErrorCatalog).Assembly || assembly.GetName().Name == "Koto.Testing.Integration";
 
     // The errors the tests name in code that runs: the test methods (not skipped) and what they call in the test
     // assembly — helpers, lambdas, local functions, the test class's constructor. A helper nobody calls names nothing.
     private static HashSet<Type> NamedByTests(Assembly tests, IReadOnlyList<Type> catalog)
     {
-        var helpers = typeof(ErrorCatalog).Assembly;
         var byCode = new Dictionary<string, Type>(StringComparer.Ordinal);
         foreach (var type in catalog)
             byCode.TryAdd(CodeOf(type), type);
@@ -212,7 +216,7 @@ public static class ErrorCatalog
                 if (!instruction.Invokes || instruction.Member is not MethodBase target)
                     continue;
 
-                if (target.DeclaringType?.Assembly == helpers && Naming.Contains(target.Name))
+                if (target.DeclaringType?.Assembly is { } declaring && NamesErrors(declaring) && Naming.Contains(target.Name))
                 {
                     if (target is MethodInfo { IsGenericMethod: true } generic)
                         named.UnionWith(generic.GetGenericArguments().Where(type => typeof(Error).IsAssignableFrom(type)));

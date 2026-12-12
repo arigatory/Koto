@@ -40,6 +40,21 @@ var results = await Concurrently.SendAsync(app.Services, 10, _ => new Withdraw(a
 results.Count(r => r.IsSuccess).Should().Be(1);
 ```
 
+## A refusal over HTTP
+
+Names a refusal by its error type, the way `BeFailureWith<T>()` names a handler's: the response is not a success and the
+first error of its envelope has the code of `T`. `Which` is that error as JSON. `ErrorCatalog.ShouldBeCovered` (Koto.Testing)
+counts it, so an error only an endpoint answers — a limit in `CheckAsync`, the answer to an outcome — lives in the domain
+with the others and is covered by its HTTP test:
+
+```csharp
+var response = await http.PostAsJsonAsync($"/orders/{order}/promo-code", new { code = "FREE" });
+
+response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+response.Should().BeRefusalWith<PromoCodeNotFound>()
+    .Which.GetProperty("details").GetProperty("attemptsLeft").GetInt32().Should().Be(2);
+```
+
 ## RawJsonKafkaProducer
 
 Publishes plain web-cased JSON — exactly what `PublishIntegrationEvents` (Koto.Messaging.Wolverine) produces — so a test can simulate an upstream service or a redelivery. The topic comes from the contract's `public const string Topic` (shared convention via `IntegrationEventTopics` in Koto.Application):

@@ -205,7 +205,7 @@ public sealed class SignInEndpoint : CommandEndpoint<SignInCommand, SignInOutcom
   outcome itself (`AppResult<TOutcome>`). A refusal of the command is answered as it is, without `Answer`.
 - `NoBody` (Koto.Api.AspNetCore) for `TResult` answers 204: `OtpSent => NoBody.Value`.
 - The compiler checks that `Answer` names every concrete outcome (`KOTO009`; `_` does not count — it is there only to
-  close the switch) and that an outcome never goes out through `CommandEndpoint<TCommand, TResult>` (`KOTO010`). A
+  close the switch — and neither does an abstract outcome between them: `AccountLocked or AccountDisabled =>`) and that an outcome never goes out through `CommandEndpoint<TCommand, TResult>` (`KOTO010`). A
   concrete outcome is `sealed` and lives in the assembly of its base, where KOTO009 looks for the outcomes. At run time
   `Outcome.Unanswered(outcome)` answers 500 with the outcome in the log, and an outcome sent as a success body is 500,
   never the outcome itself.

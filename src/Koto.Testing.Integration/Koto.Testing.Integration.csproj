@@ -3,7 +3,7 @@
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <PackageId>Koto.Testing.Integration</PackageId>
-    <Description>Integration-test building blocks for Koto microservices: header-based test authentication for WebApplicationFactory hosts, Eventually assertions for async projections/consumers, and a raw-JSON Kafka producer that publishes integration events by the Topic-constant convention.</Description>
+    <Description>Integration-test building blocks for Koto microservices: header-based test authentication for WebApplicationFactory hosts, Eventually assertions for async projections/consumers, BeRefusalWith&lt;TError&gt;() for refusals over HTTP, and a raw-JSON Kafka producer that publishes integration events by the Topic-constant convention.</Description>
     <PackageTags>testing;integration;kafka;authentication;webapplicationfactory;microservices;dotnet</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
   </PropertyGroup>
@@ -22,6 +22,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Koto.Application\Koto.Application.csproj" />
+    <ProjectReference Include="..\Koto.Testing\Koto.Testing.csproj" />
   </ItemGroup>
 
 </Project>
