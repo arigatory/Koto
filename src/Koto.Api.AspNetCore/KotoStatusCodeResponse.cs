@@ -23,14 +23,24 @@ public sealed record MediaTypeNotSupported() : Error("general.media-type.unsuppo
 /// <summary>Too many requests in too short a time (HTTP 429).</summary>
 public sealed record TooManyRequests() : Error("general.request.rate-limited", "Too many requests; try again later.");
 
-/// <summary>Any other refusal the endpoint did not explain (another 4xx).</summary>
+/// <summary>
+/// The service cannot answer now (HTTP 503): an endpoint or a middleware answered 503 without a body — the rate
+/// limiter does by default (<c>RateLimiterOptions.RejectionStatusCode</c>).
+/// </summary>
+public sealed record ServiceUnavailable() : Error("general.server.unavailable", "The service is unavailable; try again later.");
+
+/// <summary>
+/// Any other refusal the endpoint did not explain (another 4xx: 406, 408, 413…). Its status is the one the request was
+/// refused with, carried in <c>details.status</c>; the classifier, which reads only the code, cannot know it.
+/// </summary>
 /// <param name="Status">The HTTP status the request was refused with.</param>
 public sealed record RequestRefused(int Status) : Error("general.request.refused", "The request was refused.");
 
 /// <summary>
 /// The envelope for a failure no endpoint wrote: <c>UseStatusCodePages</c> calls it for a 4xx or 5xx response that has
 /// no body yet — a 401 or 403 from authentication, a 404 of an unknown route, a 405, a 415, a 429 from the rate
-/// limiter. A <c>HEAD</c> request and a request the client abandoned get no body.
+/// limiter (429, or 503 <see cref="ServiceUnavailable"/> by its default). A <c>HEAD</c> request and a request the
+/// client abandoned get no body.
 /// </summary>
 internal static class KotoStatusCodeResponse
 {
@@ -41,18 +51,26 @@ internal static class KotoStatusCodeResponse
         if (status == KotoExceptionResponse.ClientClosedRequest || HttpMethods.IsHead(httpContext.Request.Method))
             return Task.CompletedTask;
 
-        Error error = status switch
-        {
-            StatusCodes.Status401Unauthorized => new NotSignedIn(),
-            StatusCodes.Status403Forbidden => new NotAllowed(),
-            StatusCodes.Status404NotFound => new NoSuchRoute(),
-            StatusCodes.Status405MethodNotAllowed => new MethodNotAllowed(),
-            StatusCodes.Status415UnsupportedMediaType => new MediaTypeNotSupported(),
-            StatusCodes.Status429TooManyRequests => new TooManyRequests(),
-            >= StatusCodes.Status500InternalServerError => new ServerError(),
-            _ => new RequestRefused(status),
-        };
+        var error = ErrorFor(status);
         var envelope = Envelope.Fail([EnrichedError.From(error)], httpContext.GetKotoTimeProvider().GetUtcNow(), CorrelationContext.Current);
         return httpContext.Response.WriteAsJsonAsync(envelope, httpContext.RequestAborted);
     }
+
+    /// <summary>
+    /// The error a bodiless answer with <paramref name="status"/> gets. Each code is one the classifier
+    /// (<see cref="ErrorHttpStatus"/>) puts in this very status, except <see cref="RequestRefused"/> and a 5xx other than
+    /// 500 and 503, whose status the code cannot tell.
+    /// </summary>
+    internal static Error ErrorFor(int status) => status switch
+    {
+        StatusCodes.Status401Unauthorized => new NotSignedIn(),
+        StatusCodes.Status403Forbidden => new NotAllowed(),
+        StatusCodes.Status404NotFound => new NoSuchRoute(),
+        StatusCodes.Status405MethodNotAllowed => new MethodNotAllowed(),
+        StatusCodes.Status415UnsupportedMediaType => new MediaTypeNotSupported(),
+        StatusCodes.Status429TooManyRequests => new TooManyRequests(),
+        StatusCodes.Status503ServiceUnavailable => new ServiceUnavailable(),
+        >= StatusCodes.Status500InternalServerError => new ServerError(),
+        _ => new RequestRefused(status),
+    };
 }
