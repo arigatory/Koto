@@ -32,6 +32,8 @@
     <ProjectReference Include="..\Fixtures\Wallets\Wallets.csproj" />
     <!-- A parcel service with a consumer through a command (ADR-042), in its own assembly. -->
     <ProjectReference Include="..\Fixtures\Parcels\Parcels.csproj" />
+    <!-- Wiring mistakes the start refuses (an event without a route, a hidden consumer); scanned only where a test names it. -->
+    <ProjectReference Include="..\Fixtures\MessagingMistakes\MessagingMistakes.csproj" />
   </ItemGroup>
 
 </Project>

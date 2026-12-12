@@ -141,7 +141,8 @@ public class IntegrationEventConsumerBaseTests
         var @event = new UserRegistered("ann") { OccurredAt = DateTimeOffset.UnixEpoch };
 
         var failure = await Capture(consumer.HandleAsync(@event, EnvelopeFor(@event), CancellationToken.None));
-        failure.Should().BeOfType<InvalidOperationException>().Which.Message.Should().Contain("tests.user.not-yet-known");
+        failure!.GetType().Name.Should().Be("NotAnsweredYetException", "Koto logs it at Warning, without a stack");
+        failure.Message.Should().Contain("tests.user.not-yet-known");
 
         dispatcher.NotYet = false;   // the prerequisite has arrived
         await consumer.HandleAsync(@event, EnvelopeFor(@event), CancellationToken.None);
@@ -154,6 +155,7 @@ public class IntegrationEventConsumerBaseTests
     }
 
     // A command that gave up on write conflicts did not answer: the event must come back, not be marked consumed.
+    // Logged at Warning without a stack (probe4-consumer 5), like "too early".
     [Fact]
     public async Task A_command_that_gave_up_on_conflicts_is_retried_not_marked_consumed()
     {
@@ -161,7 +163,8 @@ public class IntegrationEventConsumerBaseTests
         var @event = new UserRegistered("ann") { OccurredAt = DateTimeOffset.UnixEpoch };
 
         var failure = await Capture(consumer.HandleAsync(@event, EnvelopeFor(@event), CancellationToken.None));
-        failure.Should().BeOfType<InvalidOperationException>();
+        failure!.GetType().Name.Should().Be("NotAnsweredYetException");
+        failure.Message.Should().Contain("general.aggregate.conflict");
 
         consumer.GiveUpOnConflict = false;
         await consumer.HandleAsync(@event, EnvelopeFor(@event), CancellationToken.None);
@@ -271,9 +274,10 @@ public class IntegrationEventConsumerBaseTests
         consumer.SeenCorrelationId.Should().Be("corr-from-envelope");
     }
 
-    // reprobe-b N7: every failure of a consumer was logged twice, a Koto `warn` and Wolverine's `fail`. Wolverine logs it.
+    // reprobe-b N7: every failure of a consumer was logged twice, a Koto `warn` and Wolverine's `fail`. probe4-consumer 5:
+    // the consumer logs it once, at Error with the exception; Wolverine logs the attempt at Debug (ConsumerFailureLog).
     [Fact]
-    public async Task A_skipped_duplicate_is_information_and_a_failure_is_left_to_wolverines_log()
+    public async Task A_skipped_duplicate_is_information_and_a_failure_is_one_error_of_the_consumer()
     {
         var logger = new RecordingLogger<IntegrationEventConsumerBase<UserRegistered>>();
         var consumer = new WelcomeMailConsumer(Store(), logger) { ThrowOnConsume = true };
@@ -281,7 +285,9 @@ public class IntegrationEventConsumerBaseTests
 
         var act = () => consumer.HandleAsync(@event, EnvelopeFor(@event), CancellationToken.None);
         await act.Should().ThrowAsync<InvalidOperationException>();
-        logger.Entries.Should().OnlyContain(e => e.Level == LogLevel.Debug);
+        logger.Entries.Where(e => e.Level > LogLevel.Debug).Should().ContainSingle()
+            .Which.Level.Should().Be(LogLevel.Error);
+        logger.Entries.Clear();
 
         consumer.ThrowOnConsume = false;
         await consumer.HandleAsync(@event, EnvelopeFor(@event), CancellationToken.None);

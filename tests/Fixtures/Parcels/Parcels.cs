@@ -187,3 +187,33 @@ public sealed class ParcelRequestedConsumer(
 {
     protected override ICommandBase ToCommand(ParcelRequested requested) => new RequestParcelCommand(requested.Label);
 }
+
+// ── Consumers named freely, and one that waits for its prerequisite (review4) ──
+
+public sealed record ParcelGifted : IntegrationEvent
+{
+    public string Label { get; init; } = "";
+}
+
+/// <summary>Named like the example in the docs of the base class: no <c>Consumer</c> suffix.</summary>
+public sealed class GiftAParcel(
+    ICqrsDispatcher dispatcher, IProcessedMessageStore store, ILogger<IntegrationEventConsumerBase<ParcelGifted>> logger)
+    : IntegrationEventConsumerBase<ParcelGifted>(dispatcher, store, logger)
+{
+    protected override ICommandBase ToCommand(ParcelGifted gifted) => new RequestParcelCommand(gifted.Label);
+}
+
+public sealed record ParcelAwaited : IntegrationEvent
+{
+    public string Label { get; init; } = "";
+}
+
+/// <summary>"refuse-*" parcels are refused with <see cref="ParcelRejected"/>: here that means "too early".</summary>
+public sealed class ParcelAwaitedConsumer(
+    ICqrsDispatcher dispatcher, IProcessedMessageStore store, ILogger<IntegrationEventConsumerBase<ParcelAwaited>> logger)
+    : IntegrationEventConsumerBase<ParcelAwaited>(dispatcher, store, logger)
+{
+    protected override ICommandBase ToCommand(ParcelAwaited awaited) => new RequestParcelCommand(awaited.Label);
+
+    protected override bool IsTooEarly(IReadOnlyList<Error> errors) => errors.Any(e => e is ParcelRejected);
+}

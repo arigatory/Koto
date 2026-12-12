@@ -10,12 +10,13 @@ using Wolverine;
 
 namespace Koto.Messaging.Wolverine.Postgres.Tests;
 
-public sealed record PointsTransferred(Guid TransferId) : IntegrationEvent;
-
 // runtime I8, probe-b I6 (runs/8: received 55, processed_messages 54): two copies of one event on two replicas.
 [Collection(nameof(PostgresCollection))]
 public sealed class ParallelCopiesTests(PostgresContainerFixture fixture)
 {
+    // A test double, consumed directly: not a message of any host.
+    private sealed record PointsTransferred(Guid TransferId) : IntegrationEvent;
+
     private sealed record Record(Guid TransferId) : ICommand;
 
     /// <summary>The command pipeline of a replica: slow enough for the copies to meet.</summary>

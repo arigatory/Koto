@@ -60,8 +60,13 @@ command that raised the domain event.
 
 Work after the commit that stays in the service (a letter, a cache entry) is an integration event the service consumes
 itself. Its type stays out of the assemblies given to `PublishIntegrationEvents`: it goes to the local queue of its
-consumer and never to Kafka, even with a `Topic` constant. An event with neither a consumer nor a contract route is
-dropped without an error (Wolverine's rule for a message without a route).
+consumer and never to Kafka, even with a `Topic` constant.
+
+**Every integration event has a route.** Wolverine drops a published message without a route, without an error. So
+once the host has started, every integration event in the assemblies the service names — given to
+`UseKotoInProcessMessaging` / `UseKotoKafka` or to `AddKotoApplication` — must have a consumer in the service or a Kafka
+topic, or the start stops and names the event. An event type from an assembly nobody named is caught by the unit of
+work instead, when the command commits it.
 
 ## In-process handlers without Kafka
 
@@ -130,6 +135,10 @@ public sealed class PaymentProcessedConsumer(
 }
 ```
 
+**Names.** Wolverine finds a public class derived from `IntegrationEventConsumerBase<T>` or
+`IntegrationCommandConsumerBase<T>` in the scanned assemblies whatever its name — `CreditOnTransfer` as well as
+`PaymentProcessedConsumer`. A consumer that is not public is invisible to Wolverine, so it stops the start.
+
 **Idempotency.** The key is `(consumer type, EventId)`: two consumers of one event in one service run independently.
 Before the command the consumer **claims** the event atomically — of two parallel copies (two replicas after a
 rebalance, a producer that published twice) exactly one runs. The other waits for its outcome (up to 15 s) and is
@@ -172,8 +181,11 @@ host):
 builder.Services.AddKotoWolverine(o => o.AllowInMemoryProcessedMessageStore = true);
 ```
 
-**Logs and metrics.** Each message is logged at `Debug`, a skipped duplicate at `Information`, a refused command at `Warning`. A failed attempt of the
-consumer is logged once, by Wolverine, which retries it and moves it to the dead letter queue. Trouble with the
+**Logs and metrics.** Each message is logged at `Debug`, a skipped duplicate at `Information`, a refused command at
+`Warning`. A failed attempt is logged by the consumer: a command that has not answered yet ("too early", or it gave up
+on write conflicts) at `Warning` without a stack trace — routine, not an alert — and an exception at `Error` with it;
+Wolverine's own line for the attempt is `Debug`, and it logs the move to the dead letter queue at `Warning`. With
+`AddLoggingBehavior()` the command logs its own exception too, and EF Core logs a failed commit. Trouble with the
 deduplication state is `Warning` (a failed renewal or release) or `Error` (the mark could not be written). Metrics on
 the `Koto` meter: `koto.messages.consumed` (by consumer, event type, outcome) and `koto.messages.duplicates`.
 

@@ -40,8 +40,8 @@ public static class WolverineOptionsExtensions
     /// <summary>
     /// Kafka transport with topic auto-creation (<paramref name="partitions"/> partitions per created topic),
     /// an explicit consumer group for the service, correlation on every handler, and handler discovery in the listed assemblies
-    /// (Wolverine itself scans only the entry assembly; classes must be named
-    /// <c>*Handler</c>/<c>*Consumer</c>).
+    /// (Wolverine itself scans only the entry assembly; a hand-written handler class is named <c>*Handler</c>/<c>*Consumer</c>,
+    /// a class derived from a Koto consumer base is found whatever its name).
     /// <para>
     /// The consumer group is REQUIRED and must be unique per service (convention:
     /// the service name): without it two services can end up in the same group with different

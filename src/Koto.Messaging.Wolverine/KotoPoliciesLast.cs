@@ -17,6 +17,8 @@ internal sealed class KotoPoliciesLast(IServiceCollection registrations) : IAsyn
         // Wolverine handlers send commands; they do not touch storage (ADR-042). Checked while Wolverine builds its
         // handlers, before any listener starts; after the service's own middleware policies, so their classes count too.
         options.Policies.Add(new StorageInWolverineHandlersCheck(registrations));
+        // A consumer logs its own failed attempts; Wolverine's line for them is Debug.
+        options.Policies.Add(new ConsumerFailureLog());
 
         // Without a policy Wolverine moves a message to dead letter right after the first exception — and with
         // subscriptions to several sources the race "the prerequisite event has not been handled yet" is a normal

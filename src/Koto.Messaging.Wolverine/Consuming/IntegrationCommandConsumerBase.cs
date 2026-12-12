@@ -8,10 +8,10 @@ namespace Koto.Messaging.Wolverine.Consuming;
 /// <summary>
 /// Base class for integration command consumers: correlation from the incoming message and logging.
 /// An exception from <see cref="ExecuteAsync"/> goes to Wolverine's retry policy and the dead letter queue; Wolverine
-/// logs it.
+/// logs it. Wolverine finds a public class derived from this base whatever its name (<see cref="IWolverineHandler"/>).
 /// </summary>
 /// <typeparam name="TCommand">The integration command type to handle.</typeparam>
-public abstract class IntegrationCommandConsumerBase<TCommand>
+public abstract class IntegrationCommandConsumerBase<TCommand> : IWolverineHandler
     where TCommand : IIntegrationCommand
 {
     private static readonly string _commandType = typeof(TCommand).Name;

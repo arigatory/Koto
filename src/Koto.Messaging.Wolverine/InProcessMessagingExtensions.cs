@@ -37,6 +37,8 @@ public static class InProcessMessagingExtensions
 
         foreach (var assembly in handlerAssemblies)
             options.Discovery.IncludeAssembly(assembly);
+        // The assemblies the service named: their integration events must have a route (checked at start).
+        MessageRoutesCheck.Scanned(options.Services).Add(handlerAssemblies);
         // A class named *Handler with HandleAsync(TCommand) fits Wolverine's conventions: without this, Wolverine runs it
         // as its own handler, past validation, transaction and logging.
         options.Discovery.CustomizeHandlerDiscovery(types => types.Excludes.WithCondition(
@@ -65,6 +67,8 @@ public static class InProcessMessagingExtensions
         // so a service-wide rule for an exception type wins over it in any order, and the check that Wolverine handlers
         // do not touch storage (ADR-042), before any listener starts.
         options.Services.AddSingleton<IAsyncWolverineExtension, KotoPoliciesLast>();
+        // Once Wolverine knows its routes: every integration event of the scanned assemblies has one (owner decision 4).
+        options.Services.AddSingleton<IHostedService, MessageRoutesCheck>();
 
         return options;
     }
