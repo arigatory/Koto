@@ -1,0 +1,33 @@
+src/Koto.EventSourcing.Marten/MartenUnitOfWork.cs
+  s_8a9d58730c9fd3::t_700e54054e7ae1 236-237
+src/Koto.EventSourcing.Marten/RegisteredDocuments.cs
+  s_8a9d58730c9fd3::t_700e54054e7ae1 1-69
+tests/Koto.EventSourcing.Marten.Tests/SchemaOnStartupTests.cs
+  s_8a9d58730c9fd3::t_e8521421d77c20 13-15,17-24,139-151,153
+  s_8a9d58730c9fd3::t_d99385a7893fb4 16
+  s_8a9d58730c9fd3::t_a93146063bdb1a 152
+tests/Koto.EventSourcing.Marten.Tests/MartenUnitOfWorkTests.cs
+  s_8a9d58730c9fd3::t_5bdd1e62da95f3 58-60,74,200-222
+  s_8a9d58730c9fd3::t_b7caa597468eae 223
+src/Koto.EventSourcing.Marten/ServiceCollectionExtensions.cs
+  s_8a9d58730c9fd3::t_700e54054e7ae1 108-109
+  s_8a9d58730c9fd3::t_0e9ee19bb688bc 32-33
+src/Koto.EventSourcing.Marten/README.md
+  s_8a9d58730c9fd3::t_ea497ce0783603 95-98
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "637d03057c247218bd39045df06d335d8dac9577",
+  "prompts": {},
+  "sessions": {
+    "s_8a9d58730c9fd3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4df80c96-e568-4c3e-aaea-3efb6c28c79d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
