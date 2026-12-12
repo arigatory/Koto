@@ -1,0 +1,28 @@
+docs/migrations/0.4-to-0.5.md
+  s_b041a82ecf773b::t_58e9f706c6eb6f 502-503
+skills/koto/references/dotnet-service.md
+  s_b041a82ecf773b::t_47e5778526f036 160,233,254
+  s_b041a82ecf773b::t_5df419c95953d9 158
+skills/koto/references/sagas-and-outcomes.md
+  s_b041a82ecf773b::t_47e5778526f036 1-109
+skills/koto/SKILL.md
+  s_b041a82ecf773b::t_47e5778526f036 35-36,121,128
+docs/review-fixes/docs-integrator-r4.md
+  s_b041a82ecf773b::t_5303254cad3aa4 119-132
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "31c7530bf73b1b792ce3ba7e90484915071f0e9f",
+  "prompts": {},
+  "sessions": {
+    "s_b041a82ecf773b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f51e791e-a0a6-46d5-8e75-981c632390ff",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
