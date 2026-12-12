@@ -126,3 +126,33 @@ public sealed class OnCrateOpened : IDomainEventHandler<CrateOpened>
 {
     public Task<AppResult> HandleAsync(CrateOpened domainEvent, CancellationToken ct) => Task.FromResult(AppResult.Ok);
 }
+
+public sealed class OnShelfEvent : IDomainEventHandler<ShelfEvent>
+{
+    public Task<AppResult> HandleAsync(ShelfEvent domainEvent, CancellationToken ct) => Task.FromResult(AppResult.Ok);
+}
+
+/// <summary>A generic event derived from a handled base counts too.</summary>
+public sealed record ParcelTagged<TTag>(Guid Parcel, TTag Tag) : ParcelEvent(Parcel);
+
+/// <summary>And so does a derived event that says nobody handles it: the handler of the base looks like "any of these".</summary>
+[NoHandler]
+public sealed record ParcelMisplaced(Guid Parcel) : ParcelEvent(Parcel);
+
+/// <summary>A closed generic as the handled base.</summary>
+public record Measured<TUnit>(Guid Parcel) : DomainEvent;
+
+public sealed record MeasuredTwice<TUnit>(Guid Parcel) : Measured<TUnit>(Parcel);
+
+/// <summary>Derives from another closing of the generic: not from the handled one.</summary>
+public sealed record MeasuredByName(Guid Parcel) : Measured<string>(Parcel);
+
+public sealed class OnMeasuredInt : IDomainEventHandler<Measured<int>>
+{
+    public Task<AppResult> HandleAsync(Measured<int> domainEvent, CancellationToken ct) => Task.FromResult(AppResult.Ok);
+}
+
+public sealed class OnMeasuredByName : IDomainEventHandler<MeasuredByName>
+{
+    public Task<AppResult> HandleAsync(MeasuredByName domainEvent, CancellationToken ct) => Task.FromResult(AppResult.Ok);
+}

@@ -11,7 +11,7 @@ namespace Koto.Application;
 /// exact type of the event, so a handler of an abstract event type, of an interface, or of an event that other events
 /// derive from is refused too: it would not run for them.
 /// </summary>
-internal sealed class DomainEventHandlersCheck : IKotoStartupCheck
+internal sealed class DomainEventHandlersCheck(KotoApplicationSettings settings) : IKotoStartupCheck
 {
     public IEnumerable<string> FindProblems(KotoStartupContext context)
     {
@@ -50,33 +50,71 @@ internal sealed class DomainEventHandlersCheck : IKotoStartupCheck
         }
     }
 
-    private static IEnumerable<string> HandlersThatMissEvents(KotoStartupContext context, IReadOnlyList<Type> events) =>
-        from handler in context.Assemblies.SelectMany(AssemblyScanning.GetLoadableTypes).Distinct()
-        where handler is { IsAbstract: false, IsInterface: false, IsGenericTypeDefinition: false }
-        from contract in handler.GetInterfaces()
-        where contract.IsGenericType && contract.GetGenericTypeDefinition() == typeof(IDomainEventHandler<>)
-        let handled = contract.GetGenericArguments()[0]
-        orderby handler.FullName, handled.FullName
-        let problem = Missed(handler, handled, events)
+    private IEnumerable<string> HandlersThatMissEvents(KotoStartupContext context, IReadOnlyList<Type> events) =>
+        from pair in ScannedHandlers(context).Concat(RegisteredHandlers()).Distinct()
+        orderby pair.Handler.FullName, pair.Event.FullName
+        let problem = Missed(pair.Handler, pair.Event, events)
         where problem is not null
         select problem;
 
+    private static IEnumerable<(Type Handler, Type Event)> ScannedHandlers(KotoStartupContext context) =>
+        from handler in context.Assemblies.SelectMany(AssemblyScanning.GetLoadableTypes)
+        where handler is { IsAbstract: false, IsInterface: false, IsGenericTypeDefinition: false }
+        from contract in handler.GetInterfaces()
+        where contract.IsGenericType && contract.GetGenericTypeDefinition() == typeof(IDomainEventHandler<>)
+        select (handler, contract.GetGenericArguments()[0]);
+
+    // Registered by hand, in whatever assembly. A factory registration does not say its type and is not seen.
+    private IEnumerable<(Type Handler, Type Event)> RegisteredHandlers() =>
+        from registration in settings.Services ?? Enumerable.Empty<ServiceDescriptor>()
+        where !registration.IsKeyedService
+              && registration.ServiceType.IsConstructedGenericType
+              && registration.ServiceType.GetGenericTypeDefinition() == typeof(IDomainEventHandler<>)
+        let handler = registration.ImplementationType ?? registration.ImplementationInstance?.GetType()
+        where handler is not null
+        select (handler, registration.ServiceType.GetGenericArguments()[0]);
+
     private static string? Missed(Type handler, Type handled, IReadOnlyList<Type> events)
     {
+        var handles = $"{ServiceGraph.Name(handler)} handles {ServiceGraph.Name(handled)}";
         if (handled.IsInterface || handled.IsAbstract)
         {
-            return $"{handler.FullName} handles {handled.FullName}, {(handled.IsInterface ? "an interface" : "an abstract event")}: " +
+            return $"{handles}, {(handled.IsInterface ? "an interface" : "an abstract event")}: " +
                    "Koto finds the handlers of an event by its exact type, so this one would never run: handle each concrete event " +
                    "with its own IDomainEventHandler<TEvent>.";
         }
 
-        var derived = events.Where(t => t != handled && handled.IsAssignableFrom(t)).Select(t => t.FullName).ToArray();
-        return derived.Length == 0
-            ? null
-            : $"{handler.FullName} handles {handled.FullName}, and {string.Join(", ", derived)} " +
-              $"{(derived.Length == 1 ? "derives" : "derive")} from it: Koto finds the handlers of an event by its exact type, " +
-              $"so this one never runs for {(derived.Length == 1 ? "it" : "them")}: make {handled.Name} abstract and handle " +
-              "each concrete event with its own IDomainEventHandler<TEvent>; code they share goes into a service they call.";
+        var derived = events.Where(t => t != handled && DerivesFrom(t, handled)).Select(ServiceGraph.Name).ToArray();
+        if (derived.Length == 0)
+            return null;
+
+        var name = handled.Name.Split('`')[0];
+        return $"{handles}, and {string.Join(", ", derived)} {(derived.Length == 1 ? "derives" : "derive")} from it: " +
+               "Koto finds the handlers of an event by its exact type, so this one never runs for " +
+               $"{(derived.Length == 1 ? "it" : "them")}: make {name} abstract (if {name} is raised itself, give both an " +
+               "abstract base instead) and handle each concrete event with its own IDomainEventHandler<TEvent>; code they " +
+               "share goes into a service they call.";
+    }
+
+    private static bool DerivesFrom(Type type, Type handled)
+    {
+        if (handled.IsAssignableFrom(type))
+            return true;
+        if (!type.IsGenericTypeDefinition || !handled.IsConstructedGenericType)
+            return false;
+
+        // Moved<TUnit>'s base is Moved<TUnit>, not Moved<int>: it can be closed into an event derived from Moved<int>.
+        var definition = handled.GetGenericTypeDefinition();
+        for (var basis = type.BaseType; basis is not null; basis = basis.BaseType)
+        {
+            if (basis.IsGenericType && basis.GetGenericTypeDefinition() == definition
+                && basis.GetGenericArguments().Zip(handled.GetGenericArguments()).All(a => a.First.IsGenericParameter || a.First == a.Second))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static string? MarkedBase(Type eventType)

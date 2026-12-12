@@ -31,17 +31,15 @@ internal static class HandlerRegistrationValidator
             else if (handlers.Count > 1)
                 problems.Add($"{request.FullName}: {handlers.Count} handlers ({string.Join(", ", handlers.Select(h => h.Name))})");
 
-            foreach (var handler in handlers ?? [])
-            {
-                if (WritingQueryProblem(request, handler) is { } writes)
-                    problems.Add(writes);
-            }
-
             if (ResultWrapperProblem(request) is { } wrapper)
                 problems.Add(wrapper);
             else if (handlers is { Count: 1 } && NullableResultProblem(request, handlers[0]) is { } nullable)
                 problems.Add(nullable);
         }
+
+        // Driven by the handlers, not by the scanned requests: a query may be declared in a contracts project.
+        foreach (var (request, handlers) in handlersByRequest)
+            problems.AddRange(handlers.Select(h => WritingQueryProblem(request, h)).OfType<string>());
 
         return problems;
     }
