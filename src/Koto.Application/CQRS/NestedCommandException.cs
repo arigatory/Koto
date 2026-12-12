@@ -53,6 +53,9 @@ internal static class RunningCommand
     // The attempt of the command whose transaction is open in this flow: its domain event handlers run in it as well.
     private static readonly AsyncLocal<Attempt?> OpenTransaction = new();
 
+    /// <summary>Whether a command holds its transaction in this flow: a write here belongs to that command.</summary>
+    public static bool TransactionIsOpen => OpenTransaction.Value is not null;
+
     /// <summary>
     /// Marks the flow as holding the transaction of an attempt of <paramref name="command"/> until the calling async
     /// method returns; the attempt counts the calls to other systems made in it.
