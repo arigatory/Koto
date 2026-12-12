@@ -1,0 +1,38 @@
+src/Koto.Application/Persistence/IEventSourcedRepository.cs
+  s_7aec302a0f678f::t_5afbf8b3f5c9b3 34-35
+src/Koto.Infrastructure.EFCore/README.md
+  s_7aec302a0f678f::t_5afbf8b3f5c9b3 92-96,200-205
+  s_7aec302a0f678f::t_ae01c86f8c5216 206
+src/Koto.Application/Persistence/IRepository.cs
+  s_7aec302a0f678f::t_5afbf8b3f5c9b3 42-43
+docs/migrations/0.4-to-0.5.md
+  s_7aec302a0f678f::t_5afbf8b3f5c9b3 38-71,580-581
+adr/ADR-035-command-transaction-and-repeat-in-scope.md
+  s_7aec302a0f678f::t_5afbf8b3f5c9b3 153-163
+skills/koto/references/domain-as-spec.md
+  s_7aec302a0f678f::t_5afbf8b3f5c9b3 179
+src/Koto.Application/README.md
+  s_7aec302a0f678f::t_5afbf8b3f5c9b3 221-223,366-369
+  s_7aec302a0f678f::t_55726db8c52800 370
+src/Koto.Validation/README.md
+  s_7aec302a0f678f::t_5afbf8b3f5c9b3 145
+src/Koto.EventSourcing.Marten/README.md
+  s_7aec302a0f678f::t_5afbf8b3f5c9b3 150-154,220-225
+  s_7aec302a0f678f::t_97f7cd87dda9df 226
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "686caf4f7868b2f4fc128326bac54ac7c5811cc9",
+  "prompts": {},
+  "sessions": {
+    "s_7aec302a0f678f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "39bc28fb-acc4-4f4c-8cd8-d4e21b09f8e2",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
