@@ -23,6 +23,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Koto.Testing.Integration\Koto.Testing.Integration.csproj" />
+    <ProjectReference Include="..\Fixtures\Meetups\Meetups.csproj" />
   </ItemGroup>
 
 </Project>

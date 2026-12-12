@@ -8,6 +8,7 @@
 
   <ItemGroup>
     <PackageReference Include="AwesomeAssertions" Version="9.4.0" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.2" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.7" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
     <PackageReference Include="xunit" Version="2.9.3" />
@@ -19,8 +20,9 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\Shop.Application\Shop.Application.csproj" />
+    <ProjectReference Include="..\Shop.Api\Shop.Api.csproj" />
     <ProjectReference Include="..\..\..\src\Koto.Testing\Koto.Testing.csproj" />
+    <ProjectReference Include="..\..\..\src\Koto.Testing.Integration\Koto.Testing.Integration.csproj" />
   </ItemGroup>
 
 </Project>

@@ -82,6 +82,8 @@ Operations:
 | `shop.order.not-found` | 404 | `OrderNotFound` | `orderId`: Guid |
 | `shop.order.promo-codes-locked` | 422 | `PromoCodesLocked` | `maxUnknownPromoCodes`: int |
 | `shop.order.too-many-lines` | 422 | `OrderHasTooManyLines` | `maxLines`: int |
+| `shop.promo-code.not-found` | 404 | `PromoCodeNotFound` | `attemptsLeft`: int |
+| `shop.promo-code.rate-limited` | 429 | `TooManyPromoCodeGuesses` |  |
 
 ## Commands
 
@@ -96,9 +98,11 @@ Outcomes: `PromoCodeApplied`, `PromoCodeUnknown`.
 | Answer | HTTP | Field | Error | From |
 |---|---|---|---|---|
 | `general.value.is-required` | 400 | `orderId`, `code` | `ValueIsRequired` | binding |
+| `shop.promo-code.rate-limited` | 429 |  | `TooManyPromoCodeGuesses` | endpoint |
 | `shop.order.not-found` | 404 |  | `OrderNotFound` | handler |
 | `shop.order.already-cancelled` | 409 |  | `OrderAlreadyCancelled` | `Order.ApplyPromoCode` |
 | `shop.order.promo-codes-locked` | 422 |  | `PromoCodesLocked` | `Order.ApplyPromoCode` |
+| `shop.promo-code.not-found` | 404 |  | `PromoCodeNotFound` | endpoint |
 
 ### CancelOrderCommand
 

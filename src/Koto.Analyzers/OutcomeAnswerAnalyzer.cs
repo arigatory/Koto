@@ -13,8 +13,9 @@ namespace Koto.Analyzers;
 /// <c>CommandEndpoint&lt;TCommand, TOutcome, TResult&gt;</c> / <c>MappedCommandEndpoint&lt;TRequest, TCommand, TOutcome,
 /// TResult&gt;</c>, a lambda passed as the <c>answer:</c> of <c>ToHttpResult(Async)</c> / <c>ToActionResult(Async)</c>, or a
 /// method shaped like an answer (one parameter of an abstract outcome, an <c>AppResult&lt;T&gt;</c> back), does not name a
-/// concrete outcome in a type pattern (<c>X x =&gt;</c>, <c>case X</c>, <c>is X</c>; an abstract type between it and
-/// <c>TOutcome</c> names its outcomes too). <c>_</c> and <c>default</c> do not count. The outcomes are the concrete types
+/// concrete outcome in a type pattern (<c>X x =&gt;</c>, <c>case X</c>, <c>is X</c>, <c>X or Y</c>). <c>_</c>,
+/// <c>default</c> and an abstract outcome between it and <c>TOutcome</c> do not count: a new outcome under it is then an
+/// error to read, not an answer given silently. The outcomes are the concrete types
 /// derived from <c>TOutcome</c> in its assembly, so the same rule asks every concrete outcome to be <c>sealed</c> and to
 /// live in the assembly of its base.</description></item>
 /// <item><description><b>KOTO010</b> — an outcome is sent as the answer: <c>CommandEndpoint&lt;TCommand, TResult&gt;</c> or
@@ -43,7 +44,7 @@ public sealed class OutcomeAnswerAnalyzer : DiagnosticAnalyzer
         UnansweredId,
         "An outcome is not answered",
         messageFormat: "'{0}' does not answer '{1}': the command commits it and the client would get 500. " +
-                       "Name it in a pattern ('{1} … =>'); '_' and 'default' do not count.",
+                       "Name it in a pattern ('{1} … =>'); '_', 'default' and an abstract outcome do not count.",
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true,
@@ -161,7 +162,7 @@ public sealed class OutcomeAnswerAnalyzer : DiagnosticAnalyzer
 
         var named = Named(context.OperationBlocks);
         var where = method.Locations.FirstOrDefault();
-        foreach (var missing in Missing(answered, outcomesOf(answered), named))
+        foreach (var missing in Missing(outcomesOf(answered), named))
             context.ReportDiagnostic(Diagnostic.Create(Unanswered, where, $"{method.ContainingType.Name}.{method.Name}", missing.Name));
     }
 
@@ -203,7 +204,7 @@ public sealed class OutcomeAnswerAnalyzer : DiagnosticAnalyzer
         if (body is null) return;   // a method group or a delegate held in a variable: checked where it is declared
 
         var named = Named([body]);
-        foreach (var missing in Missing(answered, outcomesOf(answered), named))
+        foreach (var missing in Missing(outcomesOf(answered), named))
             context.ReportDiagnostic(Diagnostic.Create(Unanswered, answer.Syntax.GetLocation(), target.Name, missing.Name));
     }
 
@@ -246,11 +247,9 @@ public sealed class OutcomeAnswerAnalyzer : DiagnosticAnalyzer
         return named;
     }
 
-    // A concrete outcome is answered when a pattern names it, or names an abstract outcome between it and the base.
-    private static IEnumerable<INamedTypeSymbol> Missing(ITypeSymbol answered, ImmutableArray<INamedTypeSymbol> outcomes, List<ITypeSymbol> named) =>
-        outcomes.Where(concrete => !named.Any(type =>
-            Same(type, concrete)
-            || (type.IsAbstract && !Same(type, answered) && DerivesFrom(type, answered) && DerivesFrom(concrete, type))));
+    // A concrete outcome is answered only when a pattern names it: an abstract outcome between it and the base does not.
+    private static IEnumerable<INamedTypeSymbol> Missing(ImmutableArray<INamedTypeSymbol> outcomes, List<ITypeSymbol> named) =>
+        outcomes.Where(concrete => !named.Any(type => Same(type, concrete)));
 
     // The concrete types derived from (or equal to) an outcome, in the assembly that declares it.
     private static ImmutableArray<INamedTypeSymbol> ConcreteOutcomes(ITypeSymbol answered)

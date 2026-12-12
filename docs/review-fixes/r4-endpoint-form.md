@@ -197,3 +197,97 @@ public sealed class RegisterEndpoint(AttemptGuard guard) : CommandEndpoint<Regis
 - `dotnet test Koto.slnx` — 1240 пройдено, 1 пропущен, 0 упало (на базе 1180).
 - `python3 scripts/sync-snippets.py --check` — «out of date: nothing».
 - `python3 scripts/check-skill-names.py` — падает как на базе (см. «Расхождения»).
+
+## Решения владельца 5
+
+База — `fix/review-2026-12` @ `b55075a` (1291 тест зелёный). Пункты 7, 8, 9 (`owner-decisions-5.md`), развилки 1–3 выше
+закрыты ими.
+
+### 7. HTTP-проверка отказа, ошибки отказа Shop в домене
+
+- `Koto.Testing.Integration`: `response.Should().BeRefusalWith<TError>()` (`RefusalAssertions.cs`, 74 строки). Ответ не
+  успешен, первая ошибка конверта — с кодом `TError`; `Which` — эта ошибка как `JsonElement` (`code`, `message`, `field`,
+  `details`). Тело читается в буфер, повторное чтение в тесте работает. Сообщения: «…but it succeeded with 200.», «…but 500
+  has no envelope with errors.», «…but its first error is meetups.title.blank (400).». Статус проверка не сверяет: его
+  тест пишет строкой рядом (`response.StatusCode.Should().Be(…)`), как и раньше.
+- Код ошибки по типу берётся у `ErrorCatalog` (тот же разбор, что у каталога): `Koto.Testing.Integration` теперь ссылается
+  на `Koto.Testing` (и через него на AwesomeAssertions), `Koto.Testing` открывает `internal` для `Koto.Testing.Integration`.
+- `ErrorCatalog.ShouldBeCovered` засчитывает `BeRefusalWith<T>` (сборка `Koto.Testing.Integration` распознаётся по имени:
+  `Koto.Testing` на неё не ссылается). Текст отказа проверки называет и HTTP-вариант.
+- Shop: `PromoCodeNotFound` и `TooManyPromoCodeGuesses` переехали из Shop.Api в `Shop.Domain/Orders/PromoCodes.cs`
+  (поправка «в»); `PromoCodeErrors.cs` удалён. HTTP-тесты промокода (`PromoCodeEndpointTests`) переехали из
+  Shop.Behaviour.Tests в Shop.Tests — `ShouldBeCovered` читает одну сборку тестов, а общие сценарии Shop.Behaviour.Tests
+  гоняются и против Shop.WithoutKoto, где промокода нет. Shop.Tests получил ссылки на Shop.Api,
+  Microsoft.AspNetCore.Mvc.Testing и Koto.Testing.Integration. Сниппет `release-on-exception` теперь в samples/Shop.
+- Тесты: `RefusalAssertionsTests` (5: проходит и отдаёт ошибку, успех, другая первая ошибка, не конверт, засчитывается
+  покрытием), Shop `Every_error_is_named_by_a_test` зелёный с ошибками в домене.
+
+### 8. KOTO009 строго
+
+Абстрактный промежуточный исход больше не засчитывается за потомков: `Blocked => …` даёт KOTO009 на `AccountLocked` и
+`AccountDisabled`. Один ответ на несколько — `AccountLocked or AccountDisabled =>`. Сообщение: «Name it in a pattern
+('X … =>'); '_', 'default' and an abstract outcome do not count.» Тест `An_abstract_outcome_between_does_not_answer_its_descendants`;
+README Koto.Domain (строка KOTO009) и Koto.Api.FastEndpoints поправлены.
+
+### 9. Карта Shop видит эндпоинт
+
+`ArchitectureTests.The_domain_map_is_up_to_date` получил `typeof(ApplyPromoCodeEndpoint).Assembly`, карта
+перегенерирована: у `ApplyPromoCodeCommand` строки `TooManyPromoCodeGuesses` (429) и `PromoCodeNotFound` (404) с
+источником `endpoint`, обе ошибки — в каталоге ошибок. Сниппет README Koto.Testing синхронизирован.
+
+### Ломающие изменения (для `docs/migrations`)
+
+KOTO009 is stricter: an abstract outcome between the concrete ones and the base no longer answers its descendants.
+
+Before:
+```csharp
+protected override AppResult<TokenDto> Answer(SignInOutcome outcome) => outcome switch
+{
+    SignedIn signedIn => new TokenDto(signedIn.Token),
+    Blocked => new AccountIsBlocked(),            // covered AccountLocked and AccountDisabled
+    _ => throw Outcome.Unanswered(outcome),
+};
+```
+After:
+```csharp
+protected override AppResult<TokenDto> Answer(SignInOutcome outcome) => outcome switch
+{
+    SignedIn signedIn => new TokenDto(signedIn.Token),
+    AccountLocked or AccountDisabled => new AccountIsBlocked(),
+    _ => throw Outcome.Unanswered(outcome),
+};
+```
+
+New: an error only an endpoint answers is named by its HTTP test and counts for `ErrorCatalog.ShouldBeCovered`:
+```csharp
+response.Should().BeRefusalWith<PromoCodeNotFound>();   // using Koto.Testing.Integration;
+```
+`Koto.Testing.Integration` now depends on `Koto.Testing`.
+
+### Что поменять в скилле
+
+- `skills/koto/references/domain-as-spec.md:241` — строка теста карты (вручную, не сниппет):
+  ```csharp
+  [Fact] public void The_domain_map_is_up_to_date() => DomainMap.ShouldBeUpToDate("../docs/domain-map.md", [typeof(Order).Assembly, typeof(PlaceOrderHandler).Assembly, typeof(ApplyPromoCodeEndpoint).Assembly]);
+  ```
+  и после абзаца: «Give the map the API assembly too: then a command's answers include what its endpoint refuses with
+  (`CheckAsync`) and answers to each outcome (`Answer`), marked `endpoint`.»
+- там же, `:244` — «`ShouldBeCovered` counts an error named (by type or by code) in a test that runs, including an HTTP
+  refusal `response.Should().BeRefusalWith<T>()` (Koto.Testing.Integration). An error only an endpoint answers lives in the
+  domain with the others and is covered by its HTTP test.»
+- В разделе об исходах (тексты из «Что поменять в скилле» выше): «Name every concrete outcome; an abstract one between
+  them does not count (`AccountLocked or AccountDisabled =>`).» — вместо фразы о промежуточном типе, если она уже перенесена.
+
+### Развилки
+
+Новых нет. Одно решение по ходу: `BeRefusalWith<T>` не сверяет HTTP-статус с кодом (класс статуса выводит сам Koto
+из кода, отдельная проверка была бы второй) — статус тест пишет сам.
+
+### Проверки (решения 5)
+
+- `dotnet build Koto.slnx` — без предупреждений.
+- `dotnet test Koto.slnx` — 1297 пройдено, 1 пропущен, 0 упало (на базе 1291: +5 `RefusalAssertionsTests`, +1 KOTO009).
+- `python3 scripts/sync-snippets.py --check` — «out of date: nothing».
+- `python3 scripts/check-skill-names.py` — падает как на базе `b55075a`: `FakeRepository`, `FakeIntegrationEventPublisher`
+  в `skills/koto/references/dotnet-service.md:46` и `workflow.md:31` (скилл — зона интегратора).
+- `src` без README: +23 / −18 в существующих файлах и новый `RefusalAssertions.cs` (74).

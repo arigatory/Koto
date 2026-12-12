@@ -1,5 +1,6 @@
 using Koto.Testing.Architecture;
 using Koto.Testing.Catalog;
+using Shop.Api.Endpoints;
 using Shop.Application.Orders;
 using Shop.Domain.Orders;
 
@@ -25,7 +26,8 @@ public class ArchitectureTests
     #region snippet:domain-map
     [Fact]
     public void The_domain_map_is_up_to_date() =>
-        DomainMap.ShouldBeUpToDate("../docs/domain-map.md", [typeof(Order).Assembly, typeof(PlaceOrderHandler).Assembly]);
+        DomainMap.ShouldBeUpToDate("../docs/domain-map.md",
+            [typeof(Order).Assembly, typeof(PlaceOrderHandler).Assembly, typeof(ApplyPromoCodeEndpoint).Assembly]);
     #endregion
 
     #region snippet:behaviour-checks

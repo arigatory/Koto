@@ -129,7 +129,8 @@ public void Every_error_has_a_valid_and_unique_code() =>
 ```csharp
 [Fact]
 public void The_domain_map_is_up_to_date() =>
-    DomainMap.ShouldBeUpToDate("../docs/domain-map.md", [typeof(Order).Assembly, typeof(PlaceOrderHandler).Assembly]);
+    DomainMap.ShouldBeUpToDate("../docs/domain-map.md",
+        [typeof(Order).Assembly, typeof(PlaceOrderHandler).Assembly, typeof(ApplyPromoCodeEndpoint).Assembly]);
 ```
 <!-- /snippet -->
 
@@ -190,7 +191,8 @@ public void No_result_looks_like_the_envelope() =>
 <!-- /snippet -->
 
 - `ErrorCatalog.ShouldBeCovered(tests, assemblies…)` — every error of the catalog is named by a test in the test
-  assembly: `.Should().BeFailureWith<T>()`, `.Should().HaveError<T>()`, a scenario step `Fails<T>(…)`, or the same by
+  assembly: `.Should().BeFailureWith<T>()`, `.Should().HaveError<T>()`, a scenario step `Fails<T>(…)`, an HTTP refusal
+  `response.Should().BeRefusalWith<T>()` (Koto.Testing.Integration — for an error only an endpoint answers), or the same by
   code (`BeFailureWith("shop.order.not-found")`, `Fails(command, "…")`). Only code a test runs counts: a test method
   (xUnit, NUnit, MSTest, TUnit — not a skipped one) and what it calls in the test assembly; a helper nobody calls names
   nothing. An error no test names is a rule nobody has seen refuse. The failure lists them and the assertion to write.

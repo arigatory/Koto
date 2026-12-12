@@ -1,19 +1,19 @@
 using System.Net;
 using System.Net.Http.Json;
-using System.Text.Json;
 using AwesomeAssertions;
+using Koto.Testing.Integration;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Shop.Api.Endpoints;
 using Shop.Application.Orders;
 using Shop.Domain.Orders;
 
-namespace Shop.Behaviour.Tests;
+namespace Shop.Tests;
 
 /// <summary>
-/// A command with an outcome over HTTP (owner's decision A1 of round 4), in the shop built with Koto only: every ending
-/// of the command commits, the endpoint answers each outcome, and the steps around the command keep a limit by the
-/// client's address — a guess taken before the command goes back unless the code was unknown, also when the command throws.
+/// A command with an outcome over HTTP: every ending of the command commits, the endpoint answers each outcome, and the
+/// steps around the command keep a limit by the client's address — a guess taken before the command goes back unless the
+/// code was unknown, also when the command throws. The refusals only the endpoint answers are named here, over HTTP.
 /// </summary>
 public sealed class PromoCodeEndpointTests : IDisposable
 {
@@ -51,9 +51,6 @@ public sealed class PromoCodeEndpointTests : IDisposable
     private Task<HttpResponseMessage> Apply(Guid order, string code) =>
         _http.PostAsJsonAsync($"/orders/{order}/promo-code", new { code });
 
-    private static async Task<JsonElement> FirstError(HttpResponseMessage response) =>
-        JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.GetProperty("errors")[0];
-
     // The response is disposed right after the client has it: a guess given back comes a moment later.
     private async Task GuessesTakenAre(int expected)
     {
@@ -82,9 +79,8 @@ public sealed class PromoCodeEndpointTests : IDisposable
         var response = await Apply(order, "FREE");
 
         response.StatusCode.Should().Be(HttpStatusCode.NotFound);
-        var error = await FirstError(response);
-        error.GetProperty("code").GetString().Should().Be("shop.promo-code.not-found");
-        error.GetProperty("details").GetProperty("attemptsLeft").GetInt32().Should().Be(Order.MaxUnknownPromoCodes - 1);
+        response.Should().BeRefusalWith<PromoCodeNotFound>()
+            .Which.GetProperty("details").GetProperty("attemptsLeft").GetInt32().Should().Be(Order.MaxUnknownPromoCodes - 1);
         await GuessesTakenAre(1);
     }
 
@@ -97,7 +93,7 @@ public sealed class PromoCodeEndpointTests : IDisposable
         var refused = await Apply(await AnOrder(), "WELCOME10");
 
         refused.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
-        (await FirstError(refused)).GetProperty("code").GetString().Should().Be("shop.promo-code.rate-limited");
+        refused.Should().BeRefusalWith<TooManyPromoCodeGuesses>();
     }
 
     #region snippet:release-on-exception
