@@ -1,0 +1,25 @@
+samples/Bonus/Bonus.Worker/Load/TransferAcceptance.cs
+  s_57d749cbe9265c::t_6bbc66bfd90953 1-98
+samples/Bonus/load/transfer-common.sh
+  s_57d749cbe9265c::t_6c85a16bad33fb 1-47
+samples/Bonus/load/transfer-kill.sh
+  s_57d749cbe9265c::t_6c85a16bad33fb 1-26
+samples/Bonus/load/transfer-twice.sh
+  s_57d749cbe9265c::t_6c85a16bad33fb 1-8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "40ed9732a63a3a9a1598734030c472e2bac21cf8",
+  "prompts": {},
+  "sessions": {
+    "s_57d749cbe9265c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7fee11fa-3d6b-4738-a3ab-8d6b658a5d59",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
