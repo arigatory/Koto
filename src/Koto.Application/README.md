@@ -312,6 +312,7 @@ public sealed class MyUnitOfWork(MyStore store, DomainEventDispatcher domainEven
     public async Task CommitAsync(CancellationToken ct = default)
     {
         CommandTransaction.EnsureTheCommandCommits();   // the first line
+        WolverineHandlerFlow.EnsureACommandWrites(typeof(MyStore));   // not a Wolverine handler saving by itself
 
         await domainEvents.DispatchAsync(async token =>
         {

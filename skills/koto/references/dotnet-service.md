@@ -117,7 +117,7 @@ Registration:
 
 - **With Wolverine** (integration events, Kafka): `AddKotoEFCore<OrderDbContext>(o => o.UseNpgsql(conn))` — context, repositories, `IUnitOfWork`, the outbox; plus `UseKotoDurableOutbox(conn)` in `UseWolverine`.
 - **Without Wolverine:** `AddKotoEFCoreWithoutOutbox<OrderDbContext>(…)`; publishing an integration event throws at commit.
-- A unit of work of your own: `CommandTransaction.EnsureTheCommandCommits()` first in `CommitAsync`, then `DomainEventDispatcher.DispatchAsync` — recipe in the Koto.Application README, "A unit of work of your own".
+- A unit of work of your own: `CommandTransaction.EnsureTheCommandCommits()` first in `CommitAsync` (and `WolverineHandlerFlow.EnsureACommandWrites(typeof(MyStore))` before it saves), then `DomainEventDispatcher.DispatchAsync` — recipe in the Koto.Application README, "A unit of work of your own".
 
 One database transaction holds the whole handler and its domain event handlers: raw SQL commits, rolls back and repeats with the command; a read goes through the command's own `DbContext` (`db.Database.GetDbConnection()`). Change aggregates and return: `TransactionBehavior` commits. A failed commit rolls back and forgets the attempt.
 

@@ -96,7 +96,7 @@ Do not memorise these: build, start, run the tests, do what the message says.
 | Every domain event has an `IDomainEventHandler<T>` of its own type or `[NoHandler]` | start-up check |
 | An event that other events derive from has no handler of its own (make it `abstract`); a query handler takes no `IUnitOfWork` | start-up check |
 | Every integration event has a consumer in the service or a Kafka topic | start-up check; the commit throws on one without a route |
-| A Wolverine handler takes no storage, in any method or middleware — it sends a command | start-up check |
+| A Wolverine handler takes no storage — it sends a command | start-up check, an early hint; a save of a `KotoDbContext` or a Marten session in the handler throws |
 | A Wolverine handler can be built | `services.CompileWolverineHandlersOnStart()` in the test host |
 | `LockAsync` once, first, inside a command | exception |
 | A durable idempotency store when the service has consumers, outside `Development` | start-up check |
@@ -123,7 +123,7 @@ Where code written from memory of other libraries goes wrong.
 10. **One command, one transaction, one changed aggregate.** A second one: read it as an argument, or change it in an `IDomainEventHandler<TEvent>` — [the rules](references/domain-as-spec.md#a-rule-over-two-aggregates). A sequence of commands is the caller's. A command that writes nothing is a query (`IQuery<T>`; a `QueryEndpoint` may `Post`).
 11. **A value the handler needs, the handler parses** and binds: `return email.Errors.ForField(nameof(command.Email));`. A validator is for what never reaches the domain.
 12. **A command may run more than once** (a lost write race repeats it): an HTTP write or a message must be safe to repeat — a key from the operation, never `Guid.NewGuid()` per attempt. The transaction holds a pooled connection, so call other systems before or after the command, never inside; when the result must be recorded, it is a saga: [references/sagas-and-outcomes.md](references/sagas-and-outcomes.md). A short computation without network (a password hash) may stay inside.
-13. **One road.** Only the Koto unit of work commits. A domain event stays in the service; an integration event (versioned) leaves with the commit and needs a consumer or a Kafka topic — also work after the commit (a letter). Wolverine handlers and consumers send a command and never touch storage.
+13. **One road.** Only the Koto unit of work commits. A domain event stays in the service; an integration event (versioned) leaves with the commit and needs a consumer or a Kafka topic — also work after the commit (a letter). Wolverine handlers and consumers send a command and never touch storage: a save there throws and writes nothing, also behind a factory the start-up check does not follow — move the write into a command. Not caught behind a factory: another `DbContext`, raw SQL, a write in a constructor or in unawaited work (the table: Koto.Messaging.Wolverine README).
 14. **Tests name the rule:** `BeFailureWith<T>().Which…`, `HaveRaised<T>()`; stories: `Scenario`; load: `Concurrently.SendAsync`. Read and commit the diff of `docs/domain-map.md`.
 15. **Clients** read a 2xx body as the result (204: none), the envelope on 4xx/5xx: `errors[].code`, `details`, `message` at `field`.
 16. **License traps:** never MediatR v13+, MassTransit v9+, FluentAssertions v8+. FluentValidation v12 is fine.
