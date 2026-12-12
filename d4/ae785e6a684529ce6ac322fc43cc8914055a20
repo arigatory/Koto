@@ -1,0 +1,34 @@
+samples/Bonus/load/w6.sh
+  s_0ff96ce44f8127::t_7ad4f1d560a23b 3-4
+samples/Bonus/Bonus.Worker/Partner/PartnerSteps.cs
+  s_0ff96ce44f8127::t_e9315c6ceb09ab 68-71
+docs/review-fixes/r5-saga.md
+  s_0ff96ce44f8127::t_8ac619c6819214 104-107,131,175-177,214-215,243-248
+  s_0ff96ce44f8127::t_90242d8ed6fa2d 333-382
+samples/Bonus/Bonus.Worker/Program.cs
+  s_0ff96ce44f8127::t_e9315c6ceb09ab 23,46-47,57-62
+samples/Bonus/load/saga-check.py
+  s_0ff96ce44f8127::t_7ad4f1d560a23b 4,36,40-44,94
+samples/Bonus/load/saga-outage.sh
+  s_0ff96ce44f8127::t_7ad4f1d560a23b 4-5,10-11,116
+samples/Bonus/Bonus.Tests/BonusAndPartner.cs
+  s_0ff96ce44f8127::t_3c8c4f9c7b50c8 139-141,163
+samples/Bonus/README.md
+  s_0ff96ce44f8127::t_3bc190fead34ce 24-25,62,64-70
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d4ae785e6a684529ce6ac322fc43cc8914055a20",
+  "prompts": {},
+  "sessions": {
+    "s_0ff96ce44f8127": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "62159ede-d753-431a-88ca-07123a89a98c",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
