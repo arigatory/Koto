@@ -90,6 +90,10 @@ The standard resilience pipeline is applied automatically:
 While the circuit is open a call fails at once with `general.remote.upstream-unavailable`, without reaching the other
 service: in an outage that is expected, and whatever must happen anyway is repeated later by a job over the database.
 
+Every attempt writes a Polly line `Execution attempt` (category `Polly`), at `Information` also for each call the open
+circuit rejected, with its stack trace: an outage fills the log with them. To quiet them see [The retry lines of the HTTP
+client](https://github.com/arigatory/Koto/blob/main/src/Koto.Observability/README.md#the-retry-lines-of-the-http-client).
+
 A request that changes something is not repeated blindly: the server may have applied it before the
 connection broke, and a second POST would charge twice. Give it a key with `WithIdempotencyKey(key)`
 when the receiving service deduplicates by `Idempotency-Key`; the same key goes out on every attempt.
