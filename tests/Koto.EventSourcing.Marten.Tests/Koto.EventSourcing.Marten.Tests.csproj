@@ -36,6 +36,8 @@
     <ProjectReference Include="..\..\src\Koto.Messaging.Wolverine.Postgres\Koto.Messaging.Wolverine.Postgres.csproj" />
     <!-- An integration event the service forgot to route (owner decision 4 of round 4). -->
     <ProjectReference Include="..\Fixtures\ForgottenContracts\ForgottenContracts.csproj" />
+    <!-- A vault service with Wolverine handlers on the one road and past it (the sensor at the point of the write). -->
+    <ProjectReference Include="..\Fixtures\Vaults\Vaults.csproj" />
   </ItemGroup>
 
 </Project>

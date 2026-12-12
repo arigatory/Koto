@@ -101,6 +101,8 @@ public static class ServiceCollectionExtensions
         {
             opts.Connection(connectionString);
             opts.AutoCreateSchemaObjects = ownsTheSchema ? AutoCreate.CreateOrUpdate : AutoCreate.None;
+            // A Wolverine handler does not save a session: the command it sends does (ADR-042).
+            opts.Listeners.Add(WolverineHandlerSaves.Refused);
             configure?.Invoke(opts);
         });
         if (!ownsTheSchema)

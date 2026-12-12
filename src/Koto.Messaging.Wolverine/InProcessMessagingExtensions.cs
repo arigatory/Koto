@@ -22,6 +22,10 @@ public static class InProcessMessagingExtensions
     /// listed assemblies — they run through <c>ICqrsDispatcher</c> only. A Wolverine handler that takes storage (a
     /// <c>DbContext</c>, a Marten session or store, a data source, <c>IUnitOfWork</c>, a repository,
     /// <c>IIntegrationEventPublisher</c>, the container) in any of its methods stops the start: it sends a command instead.
+    /// The check reads the registrations, so it is an early hint; the guard is at the write. Every Wolverine handler of
+    /// the service marks its flow (<see cref="WolverineHandlerFlow"/>), and a <c>KotoDbContext</c> or a Marten session
+    /// saved in it outside the transaction of a command throws and writes nothing — also when a factory registration
+    /// hid the storage from the check.
     /// </para>
     /// <para>
     /// Durable queues keep their messages in the message store, so the service also needs one:
@@ -64,8 +68,9 @@ public static class InProcessMessagingExtensions
         options.MetadataRules.Add(new WolverineCorrelation.OutgoingRule());
 
         // After everything the service configures: the Koto retry policy (fast retries, delayed ones, then dead letter),
-        // so a service-wide rule for an exception type wins over it in any order, and the check that Wolverine handlers
-        // do not touch storage (ADR-042), before any listener starts.
+        // so a service-wide rule for an exception type wins over it in any order, the check that Wolverine handlers
+        // do not touch storage (ADR-042), before any listener starts, and the mark of a handler's flow, by which
+        // storage refuses a save the check could not foresee.
         options.Services.AddSingleton<IAsyncWolverineExtension, KotoPoliciesLast>();
         // Once Wolverine knows its routes: every integration event of the scanned assemblies has one (owner decision 4).
         options.Services.AddSingleton<IHostedService, MessageRoutesCheck>();

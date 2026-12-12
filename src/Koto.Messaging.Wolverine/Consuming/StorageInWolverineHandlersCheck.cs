@@ -23,7 +23,14 @@ namespace Koto.Messaging.Wolverine.Consuming;
 /// <c>Consume(s)</c> and the middleware methods <c>Before</c>, <c>Load</c>, <c>Validate</c>, <c>After</c>,
 /// <c>Finally</c>…, with injected parameters; so do the middleware classes the service adds to every handler. A policy of
 /// Wolverine, run while it builds its handlers, before any listener starts. The dependencies are followed through the
-/// registrations.
+/// registrations by type, keyed ones included (<c>[FromKeyedServices]</c>), and through <c>IEnumerable&lt;T&gt;</c>,
+/// <c>Lazy&lt;T&gt;</c> and <c>Func&lt;T&gt;</c> to <c>T</c>.
+/// <para>
+/// An early hint, not the guard: a service the container builds with a factory (<c>AddScoped&lt;IWriter&gt;(sp => …)</c>)
+/// shows nothing of what it takes, and the check does not see it. The guard is at the write:
+/// <see cref="WolverineHandlerFlow"/> makes a <c>KotoDbContext</c> or a Marten session refuse a save in the flow of a
+/// Wolverine handler outside the transaction of a command.
+/// </para>
 /// </remarks>
 internal sealed class StorageInWolverineHandlersCheck(IServiceCollection registrations) : IHandlerPolicy
 {
@@ -76,33 +83,36 @@ internal sealed class StorageInWolverineHandlersCheck(IServiceCollection registr
             .Where(m => m.DeclaringType != typeof(object) && !m.IsSpecialName)
             .SelectMany(m => m.GetParameters())
             .Concat(handler.GetConstructors().SelectMany(c => c.GetParameters()))
-            .Select(p => p.ParameterType)
             .ToList();
-        if (dependencies.FirstOrDefault(LocatesServices) is { } locator)
+        if (dependencies.Select(p => p.ParameterType).FirstOrDefault(LocatesServices) is { } locator)
             return Name(locator);
 
-        var seen = new HashSet<Type>();
+        var seen = new HashSet<(Type, object?)>();
         foreach (var dependency in dependencies)
         {
-            if (Find(dependency, seen, depth: 0) is { } path)
+            if (Find(dependency.ParameterType, KeyOf(dependency), seen, depth: 0) is { } path)
                 return path;
         }
 
         return null;
     }
 
-    private string? Find(Type type, HashSet<Type> seen, int depth)
+    // The path starts with the name of the type it was asked about.
+    private string? Find(Type type, object? key, HashSet<(Type, object?)> seen, int depth)
     {
         if (IsStorage(type))
             return Name(type);
-        if (depth >= MaxDepth || IsLibrary(type) || !seen.Add(type))
+        // IEnumerable<T>, Lazy<T>, Func<T>: what the handler gets is T, under the same key.
+        if (Unwrapped(type) is { } inner)
+            return Find(inner, key, seen, depth) is { } path ? Name(type) + path[Name(inner).Length..] : null;
+        if (depth >= MaxDepth || IsLibrary(type) || !seen.Add((type, key)))
             return null;
 
-        foreach (var implementation in Implementations(type))
+        foreach (var implementation in Implementations(type, key))
         {
             foreach (var parameter in implementation.GetConstructors().SelectMany(c => c.GetParameters()))
             {
-                if (Find(parameter.ParameterType, seen, depth + 1) is { } deeper)
+                if (Find(parameter.ParameterType, KeyOf(parameter), seen, depth + 1) is { } deeper)
                     return $"{Name(type)} → {deeper}";
             }
         }
@@ -110,17 +120,40 @@ internal sealed class StorageInWolverineHandlersCheck(IServiceCollection registr
         return null;
     }
 
-    private IEnumerable<Type> Implementations(Type service)
+    private static object? KeyOf(ParameterInfo parameter) => parameter.GetCustomAttribute<FromKeyedServicesAttribute>()?.Key;
+
+    private static Type? Unwrapped(Type type)
     {
-        if (!service.IsInterface && !service.IsAbstract)
-            return [service];
+        if (!type.IsConstructedGenericType)
+            return null;
+        var definition = type.GetGenericTypeDefinition();
+        return definition == typeof(IEnumerable<>) || definition == typeof(Lazy<>) || definition == typeof(Func<>)
+            ? type.GetGenericArguments()[0]
+            : null;
+    }
+
+    // The types the container builds for the service under the key (null: the registrations without a key). A
+    // registration with a factory or an instance names no type: the check does not see behind it.
+    private IEnumerable<Type> Implementations(Type service, object? key)
+    {
         var definition = service.IsConstructedGenericType ? service.GetGenericTypeDefinition() : null;
-        return registrations
-            .Where(d => !d.IsKeyedService && (d.ServiceType == service || d.ServiceType == definition))
-            .Select(d => d.ImplementationType)
+        var registered = registrations
+            .Where(d => d.ServiceType == service || d.ServiceType == definition)
+            .Select(d => Registered(d, key))
             .OfType<Type>()
             .Select(t => t.IsGenericTypeDefinition && service.IsConstructedGenericType ? Close(t, service) : t)
             .OfType<Type>();
+        return service.IsInterface || service.IsAbstract ? registered : registered.Prepend(service).Distinct();
+    }
+
+    // ImplementationType of a keyed registration throws: each kind has its own property.
+    private static Type? Registered(ServiceDescriptor descriptor, object? key)
+    {
+        if (!descriptor.IsKeyedService)
+            return key is null ? descriptor.ImplementationType : null;
+        return key is not null && (Equals(descriptor.ServiceKey, key) || Equals(descriptor.ServiceKey, KeyedService.AnyKey))
+            ? descriptor.KeyedImplementationType
+            : null;
     }
 
     private static Type? Close(Type open, Type service)

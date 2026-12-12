@@ -1,0 +1,395 @@
+# Раунд 5, поток Г (r5-sensor): датчик в точке записи
+
+Бриф: `/Users/ivan/source/koto/docs/koto-review-2026-12/fix5-briefs/write-sensor.md`, находка 3 ревью 5
+(`review5/reports/probe5-consumer.md` §4.1, `review5-runtime.md` мелочь 5), решение владельца в `owner-round5.md`.
+Ветка `fix/rv5-write-sensor` от `52b1e3b` (шов потока Б: `RunningCommand.TransactionIsOpen`).
+
+## Сделано
+
+Датчик получился, простой вариант не понадобился.
+
+1. **Флаг потока** — `Koto.Application.WolverineHandlerFlow` (новый файл `src/Koto.Application/Pipeline/WolverineHandlerFlow.cs`),
+   три метода: `Enter(Type message)`, `Leave()`, `EnsureACommandWrites(Type storage)`. Публичный, потому что у
+   Koto.Application нет `InternalsVisibleTo`, а зовут его три пакета.
+2. **Вход и выход** — `Koto.Messaging.Wolverine/Middleware/WolverineHandlerFlowFrame.cs`: политика
+   `WolverineHandlerFlowPolicy` (internal) ставит первым кадром в код каждого хендлера
+   `Enter(typeof(TMessage)); try { … } finally { Leave(); }`. Политику добавляет `KotoPoliciesLast` — после политик
+   самого сервиса, поэтому его middleware оказывается внутри отметки.
+3. **Проверка в хранилище**:
+   - `KotoDbContext.SaveChanges(bool)` и `SaveChangesAsync(bool, CancellationToken)` — первой строкой, до `PrepareSave()`;
+   - Marten — слушатель `WolverineHandlerSaves` (internal, `BeforeSaveChangesAsync`) на уровне хранилища
+     (`opts.Listeners` в `AddKotoMarten`): действует на любую сессию, в том числе открытую хендлером из `IDocumentStore`.
+4. **Стартовая проверка видит больше** (`StorageInWolverineHandlersCheck`): ключевые регистрации по типу
+   (`[FromKeyedServices]` у параметра хендлера и у параметра конструктора сервиса, `KeyedService.AnyKey`),
+   `IEnumerable<T>`, `Lazy<T>`, `Func<T>` разворачиваются до `T` (ключ сохраняется). Фабрику она по-прежнему не видит —
+   это теперь работа датчика.
+
+Правило датчика, одна строка: исключение, если в потоке идёт хендлер Wolverine и **нет** открытой транзакции команды,
+которую этот хендлер отправил.
+
+```csharp
+public static void EnsureACommandWrites(Type storage)
+{
+    if (Current.Value is not { Running: true } run)          // не хендлер Wolverine: одно чтение AsyncLocal
+        return;
+    if (RunningCommand.TransactionIsOpen && !run.InsideACommand) // команда, отправленная хендлером, пишет
+        return;
+    throw new InvalidOperationException(…);
+}
+```
+
+Текст исключения (EF; у Marten вместо `LedgerDb` — `IDocumentSession`):
+
+```
+Koto: LedgerDb was saved while Wolverine handled WriteThroughAFactory, outside the transaction of a command, and
+nothing was written. Only the Koto unit of work commits (ADR-042): a Wolverine handler sends a command through
+ICqrsDispatcher, and the command's handler makes the write; a consumer of an integration event derives from
+IntegrationEventConsumerBase<TEvent> and returns the command from ToCommandAsync.
+```
+
+### Как флаг входит в поток и как выходит
+
+Код, который Wolverine сгенерировал для хендлера (снято с `HandlerChain.SourceCode`, сокращено):
+
+```csharp
+public override async Task HandleAsync(MessageContext context, CancellationToken cancellation)
+{
+    await using var serviceScope = _serviceScopeFactory.CreateAsyncScope();
+    var cqrsDispatcher = …GetRequiredService<Koto.Application.ICqrsDispatcher>(serviceScope.ServiceProvider);
+    var shipRequested = (ShipRequested)context.Envelope.Message;
+    Koto.Application.WolverineHandlerFlow.Enter(typeof(ShipRequested));
+    try
+    {
+        Koto.Messaging.Wolverine.Middleware.CorrelationIdMiddleware.Before(context.Envelope);
+        // middleware сервиса, Before/Load/Validate класса хендлера, new Handler(...)
+        await SendsACommand.Handle(shipRequested, cqrsDispatcher, cancellation).ConfigureAwait(false);
+        // After/Finally, каскадные сообщения
+    }
+    finally
+    {
+        Koto.Application.WolverineHandlerFlow.Leave();
+    }
+}
+```
+
+- **Вход.** `Enter` пишет в `AsyncLocal<Run?>` объект `Run` (тип сообщения, внешний хендлер, «вызван изнутри команды»).
+  Кадр синхронный, запись происходит в самом методе хендлера: всё, что он ждёт, отметку видит; тот, кто его вызвал, — нет.
+- **Выход.** `Leave` в `finally` (исключение хендлера тоже) делает две вещи: возвращает в поток внешний хендлер
+  (вложенный `InvokeAsync`) и **гасит сам объект** (`Run.Running = false`, `volatile`). Второе — главное: таймер,
+  очередь, фоновая задача, которые захватили `ExecutionContext` во время хендлера, держат погашенный `Run` и хендлером
+  больше не считаются. Просто убрать значение из `AsyncLocal` для этого мало — копия контекста осталась бы «в хендлере»
+  навсегда.
+- **Следующее сообщение.** `HandleAsync` вызывается из асинхронных методов Wolverine (`Executor`), запись в `AsyncLocal`
+  наружу из них не выходит; для синхронного хендлера (`Task.CompletedTask`) значение возвращает `Leave`.
+- **Хендлер, вызванный изнутри команды** (`IMessageBus.InvokeAsync` из хендлера команды). Транзакция команды в потоке
+  открыта, но у такого хендлера свой scope и своё соединение, его запись в транзакцию команды не входит. `Enter`
+  запоминает `RunningCommand.TransactionIsOpen` на входе (`InsideACommand`), и запись такого хендлера — исключение
+  с добавкой «This handler was invoked from inside a command…». Отправить команду он не может: команда не отправляет
+  команд (`NestedCommandException`).
+
+### Дорога → что происходит
+
+| Дорога | Поток отмечен | Транзакция команды | Запись |
+|---|---|---|---|
+| HTTP-эндпоинт → команда | нет | открыта | проходит; датчик — одно чтение `AsyncLocal` |
+| Задача Koto.Scheduling → команда | нет | открыта | проходит |
+| Код вне хендлера Wolverine сохраняет сам (тест, сидирование, hosted service) | нет | нет | проходит, как раньше: датчик про хендлеры Wolverine |
+| Консьюмер Koto → `ToCommandAsync` → команда | да | открыта на время команды | проходит, отметка о потреблении в той же транзакции |
+| Обычный хендлер Wolverine → `ICqrsDispatcher.SendAsync` | да | открыта на время команды | проходит |
+| Две команды подряд из одного хендлера | да | своя у каждой | обе проходят |
+| Сброс outbox Wolverine внутри коммита единицы работы | да | открыта | проходит (EF: `SaveChangesAsync` в `CommitAsync`; Marten: сохранение сессии) |
+| Сообщение, которое коммит положил в локальную очередь → его консьюмер → команда | своя отметка | своя | проходит |
+| Хендлер сохраняет сам (фабрика, ключевая фабрика, `IEnumerable` поверх фабрики) | да | нет | **исключение, строки нет** |
+| Хендлер сохраняет после своей команды | да | уже закрыта | **исключение**; запись команды остаётся |
+| Консьюмер пишет в `ToCommandAsync` | да | ещё нет | **исключение**; команда не отправлена, событие не отмечено |
+| Middleware сервиса, `Before`/`After` класса хендлера, конструктор хендлера | да | нет | **исключение** |
+| Хендлер, вызванный `InvokeAsync` изнутри команды, сохраняет в своём scope | да (`InsideACommand`) | открыта чужая | **исключение** |
+| Отложенный повтор (`ScheduleRetry`) | своя отметка на попытку | — | как у первой попытки: команда пишет, сам хендлер — исключение |
+| Работа, которую хендлер запустил и не дождался: во время хендлера | да (захваченный поток) | нет | **исключение** |
+| …она же после конца хендлера | нет (`Run` погашен) | нет | проходит — датчик этого не видит |
+
+После исключения сообщение идёт по политике ошибок сервиса как любое другое: политика Koto повторяет и отправляет
+в dead letter, отдельного правила для датчика нет.
+
+## Критерии приёмки
+
+| № | Критерий | Доказательство |
+|---|---|---|
+| 1 | Сохранение `KotoDbContext` / сессии Marten в потоке хендлера Wolverine без транзакции команды — исключение, ничего не записано, текст называет дорогу | EF: `tests/Koto.Infrastructure.EFCore.Tests/OneRoad/WolverineHandlerWritesTests.cs`; Marten: `tests/Koto.EventSourcing.Marten.Tests/WolverineHandlerWritesTests.cs`. Хелпер `TheSensorStopped` проверяет текст («was saved while Wolverine handled {Message}, outside the transaction of a command», «nothing was written», «a Wolverine handler sends a command through ICqrsDispatcher», «the command's handler makes the write») и что сообщение не в `MessageSucceeded`; каждый тест затем читает базу |
+| 1 | Три обхода из пробы, EF и Marten: старт проходит, запись — исключение, строки нет | `A_handler_that_saves_through_a_service_registered_with_a_factory_writes_nothing` (EF: `SaveChanges` и `SaveChangesAsync`), `…through_a_keyed_service…` (Marten: сессия, открытая из `IDocumentStore`), `…through_IEnumerable…`. См. «Решил сам» 1 — почему формы спрятаны за фабрику |
+| 1 | Без датчика красные | до датчика (EF): `Failed: 10, Passed: 7, Total: 17`; мутации в конце раздела |
+| 2 | Разрешённые дороги зелёные | в обоих файлах: `A_consumer_sends_its_command_and_the_mark_commits_with_it`, `A_wolverine_handler_sends_a_command_through_the_dispatcher`, `A_wolverine_handler_sends_two_commands_in_a_row…`, `A_command_of_a_request_saves_as_before`, `A_scheduled_job_sends_its_command` (задача вызвана как её вызывает Quartz — `ExecuteAsync` в scope; сам Quartz в тесте не поднят), `The_outbox_is_flushed_inside_the_commit_and_the_consumer_it_feeds_sends_its_command` |
+| 2 | Запись в `ToCommandAsync` консьюмера — исключение | `A_consumer_that_saves_in_ToCommandAsync_writes_nothing_and_consumes_nothing` (нет ни записи, ни агрегата команды, ни отметки в `koto.consumed_messages`) |
+| 3 | Флаг не протекает: следующее сообщение, локальные очереди из коммита, отложенные повторы, чистый поток после выхода | на хранилище: `The_next_message_of_the_queue_meets_a_clean_flow` (одна последовательная очередь: команда, запись, команда, запись), `The_outbox_is_flushed_inside_the_commit…`, `A_delayed_retry_runs_in_a_flow_of_its_own` (обе ветки), `After_the_handler_returns_the_callers_flow_saves_as_before`. Механизм, без Docker (`tests/Koto.Messaging.Wolverine.Tests/WolverineHandlerFlowTests.cs`): `Work_that_captured_the_flow_of_a_handler_saves_once_the_handler_is_over` (хендлер завершился и хендлер упал), `The_flow_that_invoked_a_handler_saves_after_it`, `What_Wolverine_does_after_a_handler_that_threw_is_not_in_its_flow`, `The_handler_of_a_message_a_command_handed_to_Wolverine_is_not_inside_that_command` (publish и schedule изнутри открытой транзакции), `Leaving_restores_the_flow_as_it_was`, `Leaving_a_handler_invoked_from_another_one_returns_to_that_one` |
+| 4 | Путь HTTP-команды не дорожает | код: вне хендлера `EnsureACommandWrites` — `if (Current.Value is not { Running: true } run) return;`, `Enter` вызывает только сгенерированный код хендлера Wolverine. Тест `Outside_a_handler_the_check_allocates_nothing_and_writes_nothing_into_the_flow`: 10 000 вызовов, `GC.GetAllocatedBytesForCurrentThread()` не изменился (0 байт), `ExecutionContext.Capture()` — тот же объект (запись в `AsyncLocal` заменила бы его) |
+| 5 | Стартовая проверка: ключевые регистрации, `IEnumerable<>`, `Lazy<>`, `Func<>` | `tests/Koto.Messaging.Wolverine.Postgres.Tests/OneRoad/StorageInWolverineHandlersTests.cs`, семь новых строк `A_wolverine_handler_that_takes_storage_stops_the_start` (ключ у параметра хендлера; `IEnumerable<ParcelDb>`; `Lazy<ParcelDb>`; `Func<ParcelDb>`; ключ у параметра конструктора сервиса; `[FromKeyedServices] IEnumerable<IParcelWriter>`; `Lazy<IEnumerable<ParcelService>>`) и `A_wolverine_handler_that_takes_a_keyed_service_without_storage_starts` (тот же интерфейс под другим ключом — старт проходит). Точные формы пробы: `The_forms_of_the_probe_the_registrations_show_stop_the_start` в файлах EF и Marten. До правки: `Failed: 7, Passed: 14, Total: 21` |
+| 5 | Текст README: что ловит проверка, что датчик, чего не видит никто | раздел «Тексты» ниже |
+| 6 | Публичный API минимален, настроек «выключить» нет | один публичный тип `WolverineHandlerFlow` (три метода) в Koto.Application; в Koto.Messaging.Wolverine, EFCore и Marten публичного API не прибавилось; опций нет |
+| 7 | Ложных срабатываний на законных дорогах нет | полные тесты своих пакетов зелёные (ниже): существующие консьюмеры, outbox, саги через `ToCommandAsync`, Marten с Wolverine |
+
+Проверки перед `done`:
+
+```
+dotnet build Koto.slnx                         0 Warning(s), 0 Error(s)
+scripts/test-fast.sh --all                     все проекты Passed (16 сборок)
+dotnet test tests/Koto.Application.Tests                    Passed 205
+dotnet test tests/Koto.Infrastructure.EFCore.Tests          Passed 86
+dotnet test tests/Koto.EventSourcing.Marten.Tests           Passed 68
+dotnet test tests/Koto.Messaging.Wolverine.Tests            Passed 68
+dotnet test tests/Koto.Messaging.Wolverine.Postgres.Tests   Passed 83
+dotnet test tests/Koto.Testing.Integration.Tests            Passed 17
+python3 scripts/sync-snippets.py --check       out of date: nothing
+python3 scripts/check-skill-names.py           329 references, all known
+```
+
+Полный `dotnet test Koto.slnx`, нагрузку и `kill -9` не запускал (правило брифа).
+
+### Мутации
+
+Каждая — одна правка в исправлении, прогон файла тестов, откат.
+
+| Мутация | Файл тестов | Что упало |
+|---|---|---|
+| политика отметки не добавлена (`KotoPoliciesLast`) | `WolverineHandlerFlowTests` | 13 из 17 |
+| кадр в конце кода хендлера, а не первым | то же | `A_middleware_the_service_added_first_runs_in_the_flow_of_the_handler` |
+| кадр не зовёт `Leave` | то же | `Work_that_captured_the_flow_of_a_handler_saves_once_the_handler_is_over` (обе строки) |
+| `Leave` после кода хендлера, без `try/finally` | то же | `Work_that_captured…(theHandlerFails: True)` |
+| `Leave` не гасит `Run` | то же | `Work_that_captured…` (обе строки) |
+| `Leave` не возвращает внешний хендлер | то же | `Leaving_a_handler_invoked_from_another_one_returns_to_that_one` |
+| `InsideACommand` всегда `false` | то же | `A_handler_invoked_from_inside_a_command_does_not_save` |
+| условие `InsideACommand` перевёрнуто | то же | 3 теста: `The_command_a_handler_sends_saves…`, `A_handler_invoked_from_inside_a_command…`, `The_handler_of_a_message_a_command_handed_to_Wolverine…` |
+| нет проверки в `KotoDbContext.SaveChanges(bool)` | EF `WolverineHandlerWritesTests` | `A_handler_that_saves_through_a_service_registered_with_a_factory…(sync: True)` |
+| нет проверки в `KotoDbContext.SaveChangesAsync` | то же | 9 из 19 |
+| слушатель Marten не добавлен | Marten `WolverineHandlerWritesTests` | 8 из 17 |
+| проверка не разворачивает `IEnumerable<>` | `StorageInWolverineHandlersTests` | 3 строки |
+| …`Lazy<>` | то же | 2 строки |
+| …`Func<>` | то же | 1 строка |
+| ключевые регистрации не читаются | то же | 3 строки |
+| ключ не сравнивается (любой ключ подходит) | то же | `A_wolverine_handler_that_takes_a_keyed_service_without_storage_starts` |
+| ключ параметра конструктора сервиса не читается | то же | строка `ShipsThroughAServiceWithAKeyedWriter` |
+| обёртка теряет ключ | то же | строка `WritesThroughEveryKeyedWriter` |
+| `InsideACommand` всегда `false`; `Leave` не гасит `Run`; кадр не зовёт `Leave` | EF и Marten `WolverineHandlerWritesTests` | ничего — см. ниже |
+
+Честно о трёх группах тестов:
+
+- Правило «хендлер, вызванный изнутри команды, не пишет» проверено на уровне флага
+  (`A_handler_invoked_from_inside_a_command_does_not_save`), на настоящем хранилище теста нет: проверка в хранилище —
+  тот же вызов `EnsureACommandWrites`, а инлайн-вызов с отказом ждёт cooldown Koto 4 с.
+- Тесты «не протекает» на хранилище (`After_the_handler_returns…`, `The_next_message…`, `A_delayed_retry…`) падают
+  без датчика целиком, но мутации выхода (`Leave` не вызван, `Run` не погашен) их не роняют: вызов хендлера в Wolverine
+  идёт через асинхронные методы, и запись в `AsyncLocal` наружу не выходит сама. Это сторожа критерия 3 на настоящем
+  хранилище; сам механизм выхода доказывают тесты без Docker, которые эти мутации роняют.
+- `The_handler_of_a_message_a_command_handed_to_Wolverine_is_not_inside_that_command` сторожит шов с потоком Б
+  (`TransactionIsOpen` не уезжает в очередь или таймер, который Wolverine завёл внутри транзакции); мутацией моего кода
+  ловится только грубой (перевёрнутое условие).
+- `The_handler_is_built_inside_the_mark_and_the_services_it_takes_before_it` закрепляет границу датчика, а не
+  исправление: если Wolverine поменяет порядок, тест скажет, что строку README пора править.
+
+## Решил сам
+
+1. **Формы обходов в тестах датчика спрятаны за фабрику.** Критерий 5 закрывает две из трёх форм пробы уже на старте
+   (ключевая регистрация по типу, `IEnumerable<Db>`), поэтому «старт проходит» для них больше не правда. Тесты датчика
+   берут то, чего стартовая проверка не видит по условию брифа: фабрика, ключевая фабрика, `IEnumerable` поверх
+   фабрики; у Marten ключевой сервис открывает свою сессию из `IDocumentStore`. Точные формы пробы стали тестом
+   «останавливают старт» (EF и Marten).
+2. **Имя и форма.** `WolverineHandlerFlow` — «поток хендлера Wolverine»; `EnsureACommandWrites` называет правило
+   (пишет команда). Исключение — `InvalidOperationException`, как у остальных нарушений одной дороги, нового типа нет.
+3. **Кадр кодогенерации, а не класс middleware.** Middleware Wolverine — публичный класс с `Before`/`Finally`; кадр
+   internal, стоит первым и даёт настоящий `try/finally`. Публичного типа в Koto.Messaging.Wolverine не прибавилось.
+4. **`InsideACommand`** (хендлер, вызванный изнутри команды, не пишет): без него `InvokeAsync` из хендлера команды был бы
+   обходом — транзакция в потоке открыта, а запись идёт мимо неё, в чужом соединении.
+5. **Гашение `Run` при выходе** — защита от захваченного `ExecutionContext`; `Enter` не цепляет погашенный внешний
+   `Run`, иначе повторяющееся по таймеру сообщение растило бы цепочку объектов.
+6. **Marten — слушатель хранилища**, не сессии scope: обход «открыл свою сессию из `IDocumentStore`» (review4-runtime 5)
+   закрывается тем же местом. Marten пропускает сохранение без изменений вместе со слушателями — отказывать там не в чем.
+7. **Стартовая проверка не идёт за фабрикой и за готовым экземпляром** (`ImplementationFactory`,
+   `ImplementationInstance`) — по брифу. Конкретный класс, у которого есть регистрация на другой тип
+   (`AddScoped<Base, Derived>`), теперь тоже читается.
+8. **Тестовые хосты включают `AlwaysUseServiceLocationFor<IAccountWriter>()`**: Wolverine 6 сам отказывается
+   генерировать код для сервиса из фабрики (первое сообщение — `InvalidServiceLocationException`), и сервис, который
+   на это наткнулся, добавляет именно эту строку (review5-runtime, мелочь 5). После неё его не останавливало ничего.
+9. **Тесты.** Падающие случаи публикуются и ждутся отслеживаемой сессией, а не `InvokeAsync`: инлайн-вызов берёт первое
+   правило с инлайн-повтором, то есть cooldown Koto (4 с на случай), даже при правиле сервиса `MoveToErrorQueue`.
+   Фикстуры `tests/Fixtures/Ledger` (EF) и `tests/Fixtures/Vaults` (Marten) — отдельные сборки, чтобы хосты других тестов
+   не находили их хендлеры.
+10. **Исключение датчика идёт по общей политике ошибок** (повторы Koto, затем dead letter). Отдельное правило «сразу
+    в dead letter» — новый механизм ради ошибки программиста; не стал.
+
+## Ломающие изменения
+
+**1. A Wolverine handler that saves storage itself throws at the save.**
+
+```csharp
+// before: the factory hid the DbContext from the start-up check; the service started and the handler
+// wrote past the unit of work (no transaction of a command, no domain events, no retry on a conflict)
+services.AddScoped<IAccountWriter>(sp => new AccountWriter(sp.GetRequiredService<LedgerDb>()));
+
+public static Task Handle(AccountRequested message, IAccountWriter writer) =>
+    writer.OpenAsync(message.AccountId, message.Owner);        // db.SaveChangesAsync() inside
+
+// after: the same code throws InvalidOperationException at SaveChangesAsync, nothing is written:
+// "Koto: LedgerDb was saved while Wolverine handled AccountRequested, outside the transaction of a command…"
+// The write belongs to a command:
+public static Task Handle(AccountRequested message, ICqrsDispatcher dispatcher, CancellationToken ct) =>
+    dispatcher.SendAsync(new OpenAccount(message.AccountId, message.Owner), ct);
+```
+
+The same holds for a Marten session of `AddKotoMarten` (the scope's `IDocumentSession` or one opened from
+`IDocumentStore`), for a consumer that writes in `ToCommandAsync`, for a middleware of the service, and for a Wolverine
+handler invoked with `IMessageBus.InvokeAsync` from inside a command.
+
+Consequence, not covered by a test of its own: anything of Wolverine that saves a `KotoDbContext` or a session of the
+Koto store in the flow of a handler — `[Transactional]` / `AutoApplyTransactions`, a Wolverine saga stored there — throws
+at the save as well. ADR-042 already took those roads away; until now some of them got through.
+
+**2. The start-up check reads keyed registrations and wrappers.**
+
+```csharp
+// before: both started
+services.AddKeyedScoped<IAccountWriter, AccountWriter>("ledger");          // AccountWriter(LedgerDb db)
+public static Task Handle(Note note, [FromKeyedServices("ledger")] IAccountWriter writer) => …;
+public static Task Handle(Note note, IEnumerable<LedgerDb> contexts) => …;  // also Lazy<LedgerDb>, Func<LedgerDb>
+
+// after: the host does not start
+// "…WritesThroughAKeyedService takes IAccountWriter → LedgerDb"
+// "…SavesEveryContext takes IEnumerable<LedgerDb>"
+```
+
+**3. New public type** `Koto.Application.WolverineHandlerFlow` (`Enter`, `Leave`, `EnsureACommandWrites`). Addition
+only; a hand-written `IUnitOfWork` or storage of the service may call `EnsureACommandWrites(typeof(MyStorage))` before
+it saves to get the same refusal.
+
+## Тексты для README, скилла, руководства миграции
+
+**`src/Koto.Messaging.Wolverine/README.md`, раздел «One road (ADR-042)»** — третий пункт списка и абзац после него:
+
+```markdown
+- refuses the write itself. Every Wolverine handler of the service marks its flow, and a `KotoDbContext` or a Marten
+  session of `AddKotoMarten` saved in that flow outside the transaction of a command throws
+  `InvalidOperationException` before anything is written: "LedgerDb was saved while Wolverine handled AccountRequested,
+  outside the transaction of a command…". The command the handler sends through `ICqrsDispatcher` saves as usual.
+
+The start-up check is the early hint, the refusal at the write is the guard:
+
+| What the Wolverine handler does | Start-up check | At the write |
+|---|---|---|
+| Takes storage by type: directly, through a service, a keyed service (`[FromKeyedServices]`), `IEnumerable<T>`, `Lazy<T>`, `Func<T>` | stops the start | — |
+| Saves a `KotoDbContext` or a session of `AddKotoMarten` it reached through a registration with a factory (`AddScoped<IWriter>(sp => …)`) — in `Handle`, in a middleware, in `ToCommandAsync`, after its command | not seen | throws, nothing is written |
+| Opens a session from an `IDocumentStore` a factory hid and saves it | not seen | throws, nothing is written |
+| Behind a factory, writes with a `DbContext` that does not derive from `KotoDbContext`, a Marten store not added with `AddKotoMarten`, raw Npgsql or Dapper, `ExecuteUpdate` / `ExecuteDelete` / raw SQL | not seen | not seen |
+| Behind a factory, saves while a service it takes is being built (a constructor, the factory itself), or in work it started and did not await, after it returned | not seen | not seen |
+
+The last two rows are what nobody checks: keep writes in command handlers.
+```
+
+**`src/Koto.Infrastructure.EFCore/README.md`**, к описанию `KotoDbContext`:
+
+```markdown
+A `KotoDbContext` is not saved by a Wolverine handler. `SaveChanges` / `SaveChangesAsync` in the flow of one, outside
+the transaction of a command it sent, throws before anything is written (ADR-042): the handler sends a command through
+`ICqrsDispatcher`, and the command's handler makes the write. Requests, scheduled jobs and tests are not Wolverine
+handlers: for them the check is one read and costs nothing.
+```
+
+**`src/Koto.EventSourcing.Marten/README.md`**, к `AddKotoMarten`:
+
+```markdown
+A session of the store is not saved by a Wolverine handler: `SaveChangesAsync` in the flow of one, outside the
+transaction of a command it sent, throws before Marten writes (ADR-042) — the scope's `IDocumentSession` and a session
+the handler opened from `IDocumentStore` alike. The handler sends a command through `ICqrsDispatcher`.
+```
+
+**`skills/koto/SKILL.md`**, правило 13 «One road», добавить предложение:
+
+```markdown
+A Wolverine handler that saves a `KotoDbContext` or a Marten session itself throws at the save (nothing is written),
+even when a factory registration hid the storage from the start-up check: move the write into a command.
+```
+
+**`docs/migrations/0.4-to-0.5.md`**, «From 0.5.0-preview.9 to preview.10», два пункта:
+
+```markdown
+- **A Wolverine handler that saves storage itself throws at the save.** The start-up check follows registrations and did
+  not see a service built by a factory, so `AddScoped<IAccountWriter>(sp => new AccountWriter(sp.GetRequiredService<AppDb>()))`
+  let a handler write past the unit of work. Now `SaveChanges` / `SaveChangesAsync` of a `KotoDbContext` and the save of
+  a Marten session, in the flow of a Wolverine handler and outside the transaction of a command, throw
+  `InvalidOperationException` and write nothing. Send a command through `ICqrsDispatcher`; a consumer returns it from
+  `ToCommandAsync` and does not write there.
+- **The storage check also reads keyed registrations and `IEnumerable<T>`, `Lazy<T>`, `Func<T>`.**
+  `Handle(Note note, [FromKeyedServices("ledger")] IAccountWriter writer)` and `Handle(Note note, IEnumerable<AppDb> contexts)`
+  started on preview.9 and stop the start now.
+```
+
+**`PackageReleaseNotes`** (`src/Directory.Build.props`), одна строка: `A Wolverine handler that saves a KotoDbContext or
+a Marten session outside a command throws at the save; the storage check reads keyed registrations and
+IEnumerable/Lazy/Func.`
+
+## Чужие файлы
+
+1. **`Koto.slnx`** (поток А) — две новые фикстуры в папку `/tests/Fixtures/`. Сейчас они собираются транзитивно
+   (ссылки из тестовых проектов), сборка и тесты проходят; в решении их нет.
+
+   ```xml
+       <Project Path="tests/Fixtures/Ledger/Ledger.csproj" />
+       <Project Path="tests/Fixtures/Vaults/Vaults.csproj" />
+   ```
+
+2. **`CLAUDE.md`** (поток документации), раздел «События», после пункта «Одна дорога (ADR-042)»:
+
+   > Датчик в точке записи: сохранение `KotoDbContext` или сессии Marten в потоке хендлера Wolverine вне транзакции
+   > команды — исключение, ничего не записано (`WolverineHandlerFlow`, Koto.Application). Стартовая проверка — ранняя
+   > подсказка: читает регистрации по типу, ключевые и `IEnumerable<>`/`Lazy<>`/`Func<>`, фабрику не видит.
+
+3. **`adr/ADR-042-one-road.md`** — ревизия 2026-12-12:
+
+   > Стартовая проверка хранилища в хендлерах Wolverine читает регистрации и не видит сервис, собранный фабрикой
+   > (ревью 5, находка 3). Сторож перенесён в точку записи: каждый хендлер Wolverine отмечает свой поток
+   > (`WolverineHandlerFlow`), `KotoDbContext` и сессия Marten отказываются сохраняться в нём вне транзакции команды.
+   > Проверка остаётся ранней подсказкой. Датчик не видит: `DbContext` не от `KotoDbContext`, сырой Npgsql и Dapper,
+   > `ExecuteUpdate`/сырой SQL, запись при сборке сервиса и в работе, которую хендлер не дождался.
+
+4. **`PLAN.md`**, история `0.5.0-preview.10`: «Датчик в точке записи: сохранение `KotoDbContext` и сессии Marten
+   в потоке хендлера Wolverine вне транзакции команды — исключение; стартовая проверка читает ключевые регистрации
+   и `IEnumerable`/`Lazy`/`Func` (ревью 5, находка 3).»
+
+5. **Поток Б, `RunningCommand` — предложение, не блокер.** `TransactionIsOpen` остаётся истиной в копии потока,
+   захваченной внутри транзакции (таймер, фоновая задача): `OpenTransaction` хранит `Attempt`, который никто не гасит.
+   Мои тесты утечки в Wolverine 6.66.1 не нашли (`The_handler_of_a_message_a_command_handed_to_Wolverine…`,
+   `The_outbox_is_flushed_inside_the_commit…`), но для датчика такая утечка означала бы ложный отказ
+   (`InsideACommand`), а для `CountOutgoingCall` — счёт чужих вызовов. Лекарство то же, что у `Run`:
+
+   ```csharp
+   // RunningCommand
+   public static bool TransactionIsOpen => OpenTransaction.Value is { Ended: false };
+   internal sealed class Attempt(Type command) { …; public volatile bool Ended; }
+   // TransactionBehavior.RunOnceAsync: в finally, там же, где отчёт о долгой транзакции
+   attempt.Ended = true;
+   ```
+
+6. **`src/Koto.Testing/Fakes/InMemoryUnitOfWork.cs`** (не мой пакет; по коду, тестом не проверял). `CommitAsync`
+   хранилища в памяти датчика не знает: хендлер Wolverine, который через фабрику добрался до единицы работы в памяти
+   и закоммитил её, в тесте пройдёт, а на EF и Marten получит исключение. Паритет — одна строка после
+   `CommandTransaction.EnsureTheCommandCommits();`:
+
+   ```csharp
+   WolverineHandlerFlow.EnsureACommandWrites(typeof(InMemoryUnitOfWork));
+   ```
+
+## Не сделано и почему
+
+- **Фабричную регистрацию стартовая проверка не видит** — по брифу; её ловит датчик.
+- **Чего датчик не видит** (всё это в таблице README выше):
+  - `DbContext`, который не наследует `KotoDbContext`; хранилище Marten, добавленное не через `AddKotoMarten`; сырой
+    Npgsql, Dapper;
+  - `ExecuteUpdate` / `ExecuteDelete` / `ExecuteSql…` на `KotoDbContext` и сырой SQL на соединении сессии: это не
+    `SaveChanges`;
+  - запись при сборке сервиса, который берёт хендлер (конструктор сервиса, фабрика контейнера): Wolverine собирает
+    сервисы до первой строки кода хендлера, раньше отметки. Сам класс хендлера собирается внутри отметки. Закреплено
+    тестом `The_handler_is_built_inside_the_mark_and_the_services_it_takes_before_it`. Поставить кадр раньше сборки
+    сервисов кодогенерация JasperFx не даёт: недостающие кадры-создатели она вставляет в начало метода;
+  - работу, которую хендлер запустил и не дождался, после его конца; поток с намеренно подавленным
+    `ExecutionContext`.
+- **Тест на `[Transactional]` / саги Wolverine поверх хранилища Koto** не писал: следствие правила, отдельной дороги
+  в Koto для них нет (ADR-042).
+- **`tests/Koto.Testing.Integration.Tests` и `src/Koto.Testing.Integration`** не менял: `CompileWolverineHandlersOnStart`
+  собирает код хендлеров вместе с новым кадром без правок, существующие 17 тестов зелёные.
