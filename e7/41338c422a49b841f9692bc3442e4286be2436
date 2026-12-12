@@ -1,0 +1,29 @@
+tests/Fixtures/EventRules/Events.cs
+  s_cc1f8b6bb44f82::t_ae72949e56796b 69-87
+src/Koto.Application/DomainEvents/IDomainEventHandler.cs
+  s_cc1f8b6bb44f82::t_c4d65808dbd128 23-24,27
+src/Koto.Application/DomainEvents/DomainEventHandlersCheck.cs
+  s_cc1f8b6bb44f82::t_c4d65808dbd128 10-11,20-22,50-58
+  s_cc1f8b6bb44f82::t_54d3deb7efe463 59-60
+  s_cc1f8b6bb44f82::t_9b9b629fa6d118 61
+tests/Koto.Application.Tests/KotoStartupChecksTests.cs
+  s_cc1f8b6bb44f82::t_ae72949e56796b 293-315
+tests/Koto.Analyzers.Tests/HandlerDependencyTests.cs
+  s_cc1f8b6bb44f82::t_54d3deb7efe463 16
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e741338c422a49b841f9692bc3442e4286be2436",
+  "prompts": {},
+  "sessions": {
+    "s_cc1f8b6bb44f82": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "be50ac69-835a-4291-b262-02cfc05ab2ed",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
