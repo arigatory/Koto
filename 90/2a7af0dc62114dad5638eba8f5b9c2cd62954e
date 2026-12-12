@@ -1,0 +1,19 @@
+src/Koto.Application/CQRS/CqrsDispatcher.cs
+  s_21ef8194a1d2a9::t_4daca6c4334a35 43,55,67,71-73,76,80,90-91,93-94,101,136,138,141-142,155,169
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "902a7af0dc62114dad5638eba8f5b9c2cd62954e",
+  "prompts": {},
+  "sessions": {
+    "s_21ef8194a1d2a9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2f7ca1cf-8eae-44ce-a82d-3f7431aae936",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
