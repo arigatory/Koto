@@ -138,7 +138,7 @@ public sealed class PaymentProcessedConsumer(
 
 **A call to another system.** When the event asks for something another system keeps (a hold in a wallet) and the
 service stores the outcome, the call goes in `ToCommandAsync`, before the command and outside its transaction, with
-the event's id as the idempotency key; the command records the outcome:
+the intent's id as the idempotency key; the command records the outcome:
 
 ```csharp
 protected override async ValueTask<ICommandBase> ToCommandAsync(HoldRequested requested, CancellationToken ct)
@@ -154,6 +154,14 @@ The claim is renewed while the call runs. A retry after a crash calls again, so 
 in `ToCommandAsync` commits: a command sent from it instead of returned makes its commit throw, because the message of
 a consumer commits once, with the mark "consumed". A client of `AddServiceHttpClient` can be a constructor parameter
 of the consumer: `UseKotoInProcessMessaging` lets Wolverine resolve it from the container, whichever is registered first.
+
+An intent waits at most its deadline. Close it twice: the consumer refuses when the deadline has passed, and a scheduled
+job (`BatchJobBase` of Koto.Scheduling) sends the same refusal for every intent older than the deadline — it closes the
+intents whose message died in the dead letter queue. A hold that comes after the refusal is recorded and released, like
+after a cancellation. Alert on the dead letter queue: a scheduled job reads `IMessageStore.DeadLetters` and logs an
+error per new message type. Every join of one meetup changes the meetup: 20 joins at once accept 36 of 100 with 5
+attempts and refuse the rest with `general.aggregate.conflict`; `LockAsync([meetupId])` as the first line of the join
+and of its confirmation makes it 100 of 100 — the joins wait for each other instead of repeating (measured, saga-probe).
 
 **Names.** Wolverine finds a public class derived from `IntegrationEventConsumerBase<T>` or
 `IntegrationCommandConsumerBase<T>` in the scanned assemblies whatever its name — `CreditOnTransfer` as well as
@@ -271,6 +279,10 @@ everything over at start. During a deployment with overlap two Solo nodes run to
 handled twice — Koto's consumers skip the copy by their claim and mark, a plain Wolverine handler must be idempotent.
 With several replicas lower `opts.Durability.StaleNodeTimeout` only with care: a small value ejects a node that merely
 paused.
+
+After a crash a redelivered message waits for the claim of the dead copy: 29 s in Solo, measured (a crash before the
+consumer took the event: 5 s; in Balanced the node's messages move after `StaleNodeTimeout`: 64–81 s). A message whose
+command had committed is skipped without calling `ToCommandAsync`.
 
 ## Upgrading from 0.5.0-preview.9
 

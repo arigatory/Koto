@@ -308,7 +308,9 @@ After a crash Wolverine (`Balanced`, the default) takes over a dead node's messa
 One replica: `opts.Durability.Mode = DurabilityMode.Solo` takes them over at start; during a deployment with overlap two
 Solo nodes run together for a while and a message may be handled twice — Koto's consumers are ready for that, a plain
 Wolverine handler must be idempotent. Several replicas: lower `StaleNodeTimeout` with care — a small value ejects a node
-that only paused.
+that only paused. Measured after `kill -9` (saga probe): a consumer's message waits for the claim of the dead copy, 29 s
+in Solo (5 s if the process died before the consumer took it; 64–81 s in Balanced); a message whose command had
+committed is skipped without calling `ToCommandAsync`.
 
 Marten: `AddKotoMarten(cs, opts => opts.Schema.For<Receipt>())` (every stored document type) + `UseKotoInProcessMessaging`,
 **no** `UseKotoDurableOutbox`; `DaemonMode.HotCold` with several replicas. Outside `Development` it checks the schema on
@@ -341,13 +343,15 @@ protected override async ValueTask<ICommandBase> ToCommandAsync(HoldRequested re
 }
 ```
 
-- **A deadline** shorter than the retry window; a scheduled job (`BatchJobBase<TItem>`) sends the same refusal for
-  intents older than it — it closes one whose message died. Another job reads `IMessageStore.DeadLetters` and logs an
-  `Error` for an alert.
+- **A deadline**, closed twice: the consumer refuses once it has passed, and a scheduled job (`BatchJobBase<TItem>`)
+  sends the same refusal for every intent older than it — it closes those whose message died in the dead letter queue.
+  A hold that comes after the refusal is recorded and released, like after a cancellation. Another job reads
+  `IMessageStore.DeadLetters` and logs an `Error` per new message type for an alert.
 - **Ids from the client** (`meetupId` in the body): a retry after a lost answer gets `409 general.aggregate.already-exists`,
   not a second meetup and deposit. An operation that creates nothing (a transfer) is an aggregate itself, its id from the client.
-- **Confirmations are commands on the aggregate**: of 20 parallel joins of one meetup the probe accepted 9, 11 answered
-  409 (3 attempts). For a crowded meetup the participation is its own aggregate.
+- **Every join and confirmation changes the meetup**: 20 joins at once accepted 36 of 100 with 5 attempts (the rest 409);
+  `LockAsync([meetupId])` as the first line of the join and of its confirmation made it 100 of 100 — they wait for each
+  other instead of repeating.
 - Not a call by the caller before the command (a crash between leaves a hold nobody knows of), not an endpoint step,
   not a Wolverine `Saga` (a second road to storage).
 
