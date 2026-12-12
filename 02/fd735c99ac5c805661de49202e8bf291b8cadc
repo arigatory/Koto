@@ -1,0 +1,35 @@
+scripts/sync-snippets.py
+  s_854fdb1326b3e2::t_a32c7666ab7fc1 20,40
+skills/koto/references/sagas-and-outcomes.md
+  s_854fdb1326b3e2::t_a32c7666ab7fc1 8,272-275
+src/Koto.Api.FastEndpoints/README.md
+  s_854fdb1326b3e2::t_a32c7666ab7fc1 293-308
+src/Koto.Application/README.md
+  s_854fdb1326b3e2::t_a32c7666ab7fc1 53-55,253-256
+.gitignore
+  s_854fdb1326b3e2::t_a32c7666ab7fc1 60-63
+src/Koto.Testing/README.md
+  s_854fdb1326b3e2::t_a32c7666ab7fc1 23
+skills/koto/references/domain-as-spec.md
+  s_854fdb1326b3e2::t_a32c7666ab7fc1 161,169,194,196-199,201-204,211-333
+  s_854fdb1326b3e2::t_28e8215ca42dc5 334
+docs/migrations/0.4-to-0.5.md
+  s_854fdb1326b3e2::t_a32c7666ab7fc1 130-131,1207-1208,1215-1239,1311-1319
+  s_854fdb1326b3e2::t_b9c1c21ba13cef 1320
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "02fd735c99ac5c805661de49202e8bf291b8cadc",
+  "prompts": {},
+  "sessions": {
+    "s_854fdb1326b3e2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "072f86cc-a135-4df3-98d3-c22dc3786ec3",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
