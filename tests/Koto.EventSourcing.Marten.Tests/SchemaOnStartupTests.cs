@@ -10,6 +10,18 @@ using Testcontainers.PostgreSql;
 
 namespace Koto.EventSourcing.Marten.Tests;
 
+/// <summary>Stores a document type the service never registered with Marten.</summary>
+public sealed record WriteUnregisteredNote(string Id) : ICommand;
+
+public sealed class WriteUnregisteredNoteHandler(global::Marten.IDocumentSession session) : ICommandHandler<WriteUnregisteredNote>
+{
+    public Task<AppResult> HandleAsync(WriteUnregisteredNote command, CancellationToken ct = default)
+    {
+        session.Store(new UnregisteredNote(command.Id));
+        return Task.FromResult(AppResult.Ok);
+    }
+}
+
 /// <summary>
 /// Owner's decision 4 of round 3 (review3-runtime I13): outside Development Marten does not change the schema; a
 /// service whose database was not migrated stops at start, not at its first request. An application that owns its
@@ -122,6 +134,21 @@ public sealed class SchemaOnStartupTests : IAsyncLifetime
 
         using var host = await StartAsync(Environments.Development, connectionString);
         await OpenAccountAsync(host);
+        await host.StopAsync();
+    }
+
+    // review4-runtime 7: the schema applied on start covers the registered types only. A document type registered
+    // nowhere used to fail with 42P01 at the first request in production; the commit names it and the line to add.
+    [Fact]
+    public async Task Outside_development_a_document_type_that_was_not_registered_is_named_at_its_first_commit()
+    {
+        var connectionString = await FreshDatabaseAsync();
+        using var host = await StartAsync(Environments.Production, connectionString, applyChanges: true);
+        await using var scope = host.Services.CreateAsyncScope();
+
+        var send = () => scope.ServiceProvider.GetRequiredService<ICqrsDispatcher>().SendAsync(new WriteUnregisteredNote("n1"));
+
+        (await send.Should().ThrowAsync<InvalidOperationException>()).WithMessage("*opts.Schema.For<UnregisteredNote>()*");
         await host.StopAsync();
     }
 }

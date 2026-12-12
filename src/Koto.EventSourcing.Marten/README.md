@@ -92,7 +92,10 @@ Defaults worth knowing:
   - The application owns its schema: one line, `builder.Services.AddKotoMarten(connectionString).ApplyAllDatabaseChangesOnStartup();`.
 
   The event types of the domain's event-sourced aggregates (the aggregates the application's handlers name) are
-  registered up front, so both the check and the migration see the event store. The library's own tables — Wolverine's
+  registered up front, so both the check and the migration see the event store. **Register every document type** the
+  service stores (`opts => opts.Schema.For<Receipt>()`; projections register theirs): the check and the migration see
+  only registered types. A commit that writes a type registered nowhere throws in every environment and names the line
+  to add — in Development Marten would create its table on the fly, and in production the table would be missing. The library's own tables — Wolverine's
   (envelopes, nodes) and `koto.consumed_messages` — create themselves when the host starts,
   in every environment, so the database user in production needs the right to create tables; migrations
   manage only the schema of the domain. A test host runs in `Development`
@@ -136,13 +139,18 @@ attempt back and runs the command again in the same scope, and after the last at
 `general.aggregate.conflict` (409).
 
 The unit of work is a database transaction on the session, held while the handler runs: SQL the handler runs on
-`session.Connection` commits and rolls back with the command. Each commit takes a fresh Wolverine outbox, so the
-integration events of a failed attempt never leave with a later commit of the scope.
+`session.Connection` commits and rolls back with the command. A commit that fails — a domain event handler refuses or
+throws, a conflict, an integration event without a route — rolls the transaction back and forgets the attempt, as
+`RollbackAsync` does, so the next command of the scope (or a later `CommitAsync`) writes nothing of it. Each commit
+takes a fresh Wolverine outbox, so the integration events of a failed attempt never leave with a later commit of the
+scope.
 
 ## Integration events
 
 Publish them through `IIntegrationEventPublisher`; `MartenUnitOfWork` writes them in the commit's transaction and
-Wolverine sends them after it. A failed command (rollback) sends nothing:
+Wolverine sends them after it. A failed command (rollback) sends nothing. An event that nothing receives — no Kafka
+topic (`PublishIntegrationEvents`), no consumer of the service — is not dropped: the commit rolls back with an
+exception that names the event and the line to add:
 
 ```csharp
 accounts.Append(account);

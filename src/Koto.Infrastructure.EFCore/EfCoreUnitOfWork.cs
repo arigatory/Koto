@@ -22,12 +22,13 @@ namespace Koto.Infrastructure.EFCore;
 ///   the changes of the command in its queries too;</item>
 ///   <item>lets every <see cref="ICommitParticipant"/> write (the mark of a consumed integration event);</item>
 ///   <item>writes the integration events handed over by <see cref="IIntegrationEventPublisher"/> into Wolverine's outbox
-///   and commits; Wolverine sends them after the commit.</item>
+///   and commits; Wolverine sends them after the commit. An event without a route (no Kafka topic, no consumer of the
+///   service) is not dropped: the commit rolls back with an exception that names it.</item>
 /// </list>
 /// <para>
-/// A refusal of a domain event handler (<see cref="DomainEventRefusedException"/>) or any failure rolls everything back.
-/// <see cref="RollbackAsync"/> rolls the transaction back and forgets everything the attempt left in memory: tracked
-/// changes and queued integration events (each commit takes a fresh outbox, so a failed one leaves nothing for the next
+/// A refusal of a domain event handler (<see cref="DomainEventRefusedException"/>) or any failure rolls everything back:
+/// a failed <see cref="CommitAsync"/> does what <see cref="RollbackAsync"/> does. <see cref="RollbackAsync"/> rolls the
+/// transaction back and forgets everything the attempt left in memory: tracked changes and queued integration events (each commit takes a fresh outbox, so a failed one leaves nothing for the next
 /// commit of the scope). A lost race surfaces as <see cref="DBConcurrencyException"/>, which <c>TransactionBehavior</c>
 /// turns into a repeat of the command in the same scope.
 /// </para>
@@ -96,13 +97,15 @@ public class EfCoreUnitOfWork<TContext> : IUnitOfWork, IIntegrationEventOutbox
         }
         catch (Exception failure)
         {
-            // The transaction is over either way; RollbackAsync forgets what the attempt left in memory.
-            await EndTransactionAsync().ConfigureAwait(false);
-            if (FindConflict(failure) is { } conflict)
+            // A failed commit is a rollback: the transaction ends and the context forgets the attempt, so a later commit
+            // of the scope writes nothing of it, whether or not RollbackAsync follows.
+            var conflict = FindConflict(failure);
+            var aggregates = conflict?.Entries.Select(e => e.Metadata.DisplayName()).Distinct().ToList();
+            await RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+            if (conflict is not null)
             {
-                var aggregates = conflict.Entries.Select(e => e.Metadata.DisplayName()).Distinct();
                 throw new DBConcurrencyException(
-                    $"Another request changed {string.Join(", ", aggregates)} at the same time; the changes were not saved.", conflict);
+                    $"Another request changed {string.Join(", ", aggregates!)} at the same time; the changes were not saved.", conflict);
             }
 
             throw;
@@ -152,7 +155,7 @@ public class EfCoreUnitOfWork<TContext> : IUnitOfWork, IIntegrationEventOutbox
         var outbox = new DbContextOutbox(_wolverine, []);
         outbox.Enroll(_context);
         foreach (var integrationEvent in integrationEvents)
-            await outbox.PublishAsync(integrationEvent).ConfigureAwait(false);
+            await IntegrationEventRoutes.SendAsync(outbox, integrationEvent).ConfigureAwait(false);
         integrationEvents.Clear();
         await outbox.SaveChangesAndFlushMessagesAsync(ct).ConfigureAwait(false);
     }

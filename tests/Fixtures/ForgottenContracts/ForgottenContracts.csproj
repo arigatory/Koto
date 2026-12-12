@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Test fixture: a contracts assembly the service forgot to route — nobody gives it to PublishIntegrationEvents or to a
+       start-up check, so its events reach the outbox with no route at all (owner's decision 4 of round 4). -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\Koto.Application\Koto.Application.csproj" />
+  </ItemGroup>
+
+</Project>

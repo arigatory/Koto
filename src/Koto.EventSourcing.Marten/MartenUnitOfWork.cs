@@ -16,9 +16,26 @@ namespace Koto.EventSourcing.Marten;
 public sealed class MartenAggregateTracker
 {
     private readonly List<Staged> _staged = [];
+    private bool _guarding;
+    private bool _queued;
+    private bool _written;
 
-    internal void Track(IEventSourcedAggregate aggregate, Type type, Guid stream, long version)
+    internal void Track(IDocumentSession session, IEventSourcedAggregate aggregate, Type type, Guid stream, long version)
     {
+        if (!_guarding)
+        {
+            // A save of the session past the unit of work would not write the staged events: it throws instead.
+            session.Listeners.Add(new SaveGuard(this));
+            _guarding = true;
+        }
+
+        if (!_queued)
+        {
+            // Marten skips a save without work, listeners and all: one statement makes the guard run.
+            session.QueueSqlCommand("SELECT 1");
+            _queued = true;
+        }
+
         if (!_staged.Exists(s => ReferenceEquals(s.Aggregate, aggregate)))
             _staged.Add(new Staged(aggregate, type, stream, version));
     }
@@ -44,6 +61,7 @@ public sealed class MartenAggregateTracker
     // Starts or appends to the stream of every staged aggregate, at the version it was loaded at.
     internal void WriteTo(IDocumentSession session)
     {
+        _written = true;
         foreach (var staged in _staged)
         {
             var events = staged.Aggregate.UncommittedEvents.Cast<object>().ToArray();
@@ -61,11 +79,43 @@ public sealed class MartenAggregateTracker
     {
         foreach (var staged in _staged)
             staged.Aggregate.ClearUncommittedEvents();
-        _staged.Clear();
+        Reset();
     }
 
     /// <summary>Drops the staging without clearing events (rollback: the events were not saved).</summary>
-    internal void Reset() => _staged.Clear();
+    internal void Reset()
+    {
+        _staged.Clear();
+        _queued = false;
+        _written = false;
+    }
+
+    // The staged aggregates whose events only the commit of the unit of work writes.
+    private void RefuseASaveOfTheSession()
+    {
+        if (_written)
+            return;
+        var unwritten = _staged.Where(s => s.Aggregate.UncommittedEvents.Count > 0).ToList();
+        if (unwritten.Count == 0)
+            return;
+
+        var aggregates = string.Join(", ", unwritten.Select(s => s.Type.Name).Distinct());
+        var events = string.Join(", ", unwritten.SelectMany(s => s.Aggregate.UncommittedEvents).Select(e => e.GetType().Name).Distinct());
+        throw new InvalidOperationException(
+            $"Koto: {aggregates} staged with IEventSourcedRepository.Append hold events ({events}) that only the unit of " +
+            "work writes, and IDocumentSession.SaveChangesAsync would lose them. Commit through IUnitOfWork.CommitAsync() " +
+            "(the command pipeline does it for you): it hands the events to their handlers and writes the streams and the " +
+            "session's documents in one transaction.");
+    }
+
+    internal sealed class SaveGuard(MartenAggregateTracker tracker) : DocumentSessionListenerBase
+    {
+        public override Task BeforeSaveChangesAsync(IDocumentSession session, CancellationToken token)
+        {
+            tracker.RefuseASaveOfTheSession();
+            return Task.CompletedTask;
+        }
+    }
 
     private sealed class Staged(IEventSourcedAggregate aggregate, Type type, Guid stream, long version)
     {
@@ -96,7 +146,8 @@ public sealed class MartenAggregateTracker
 /// <para>
 /// Integration events handed over by <c>IIntegrationEventPublisher</c> go into a Wolverine outbox over the same
 /// session (<see cref="IMartenOutbox"/>, registered by <c>AddKotoMarten</c>): written in the commit's transaction, sent
-/// after it, dropped by <see cref="RollbackAsync"/> (ADR-030). Each commit takes a fresh outbox, so the envelopes of a
+/// after it, dropped by <see cref="RollbackAsync"/> (ADR-030). An event without a route (no Kafka topic, no consumer of
+/// the service) is not dropped: the commit rolls back with an exception that names it. Each commit takes a fresh outbox, so the envelopes of a
 /// commit that failed are never sent by a later commit of the scope. A stream changed by another command since it was
 /// loaded makes <see cref="CommitAsync"/> throw <see cref="System.Data.DBConcurrencyException"/>.
 /// </para>
@@ -151,9 +202,16 @@ public sealed class MartenUnitOfWork : IUnitOfWork, IIntegrationEventOutbox
     }
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// A commit that fails rolls the transaction back and forgets the attempt, as <see cref="RollbackAsync"/> does: a
+    /// refusal or an exception of a domain event handler, handlers that never stop, an integration event without a
+    /// route, a conflict. The SQL the attempt ran on <c>session.Connection</c> never commits with a later command of the
+    /// scope, and the connection goes back to the pool.
+    /// </remarks>
     public async Task CommitAsync(CancellationToken ct = default)
     {
         var listenersBefore = _session.Listeners.Count;
+        var saving = false;
         try
         {
             await _domainEvents.DispatchAsync(_ => Task.FromResult(_tracker.TakeRaised()), ct).ConfigureAwait(false);
@@ -171,9 +229,11 @@ public sealed class MartenUnitOfWork : IUnitOfWork, IIntegrationEventOutbox
                 // after SaveChanges. Its listener leaves the session with the commit, whatever the outcome.
                 var outbox = new MartenOutbox(runtime, _session);
                 foreach (var integrationEvent in _integrationEvents)
-                    await outbox.PublishAsync(integrationEvent).ConfigureAwait(false);
+                    await IntegrationEventRoutes.SendAsync(outbox, integrationEvent).ConfigureAwait(false);
                 _integrationEvents.Clear();
             }
+
+            RegisteredDocuments.Check(_session);
 
             // Marten commits only when there is work: the SQL the handler ran itself and the participants' writes too.
             if (_active || _participants.Length > 0)
@@ -181,15 +241,34 @@ public sealed class MartenUnitOfWork : IUnitOfWork, IIntegrationEventOutbox
             if (_participants.Length > 0)
                 Participant();
 
+            saving = true;
             await MartenConflicts.SaveAsync(() => _session.SaveChangesAsync(ct)).ConfigureAwait(false);
+            _active = false;
             _tracker.ClearAll();
+        }
+        catch
+        {
+            // A save that failed was rolled back by Marten. A failure before the save left the transaction open: end it
+            // here, or the next commit of the scope would commit what this attempt wrote on session.Connection.
+            RemoveListeners(listenersBefore);
+            if (saving)
+                _active = false;
+            await RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+            throw;
         }
         finally
         {
-            // Marten ends the transaction itself: committed, or rolled back when the save failed.
-            _active = false;
-            while (_session.Listeners.Count > listenersBefore)
-                _session.Listeners.RemoveAt(_session.Listeners.Count - 1);
+            RemoveListeners(listenersBefore);
+        }
+    }
+
+    // The outbox of the commit listens to the session for this commit only; the guard of the staged aggregates stays.
+    private void RemoveListeners(int keep)
+    {
+        for (var i = _session.Listeners.Count - 1; i >= keep; i--)
+        {
+            if (_session.Listeners[i] is not MartenAggregateTracker.SaveGuard)
+                _session.Listeners.RemoveAt(i);
         }
     }
 

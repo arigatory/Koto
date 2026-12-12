@@ -130,6 +130,21 @@ public sealed class OpenAndAnnounceCommandHandler(
     }
 }
 
+/// <summary>Opens an account and publishes an event of a contracts assembly nobody routed.</summary>
+public sealed record OpenAndIssueReceiptCommand(Guid AccountId) : ICommand;
+
+public sealed class OpenAndIssueReceiptCommandHandler(
+    IEventSourcedRepository<Account, AccountId> accounts, IIntegrationEventPublisher publisher)
+    : ICommandHandler<OpenAndIssueReceiptCommand>
+{
+    public async Task<AppResult> HandleAsync(OpenAndIssueReceiptCommand command, CancellationToken ct = default)
+    {
+        accounts.Append(Account.Open(command.AccountId));
+        await publisher.PublishAsync(new ForgottenContracts.ReceiptIssuedV1 { OccurredAt = DateTimeOffset.UnixEpoch }, ct);
+        return Koto.Domain.Result.Ok;
+    }
+}
+
 /// <summary>
 /// A Marten service with Wolverine. Marten and the Wolverine outbox share Weasel, their database library (Koto
 /// 0.5.0-preview.4 failed at start with Weasel 9 next to Weasel 8). One road (ADR-042, review3-runtime blockers 1 and
@@ -318,6 +333,24 @@ public sealed class MartenWithWolverineTests : IAsyncLifetime
             await Task.Delay(100);
         await Task.Delay(TimeSpan.FromSeconds(2));
         AccountAnnouncedHandler.Count(label).Should().Be(1);
+    }
+
+    // Owner's decision 4 of round 4: Wolverine's publish drops a message without a route in silence. The commit sends,
+    // so an event nobody receives rolls the command back with an exception that says what to do.
+    [Fact]
+    public async Task An_integration_event_without_a_route_rolls_the_command_back_and_says_what_to_do()
+    {
+        var id = Guid.NewGuid();
+
+        var act = () => SendAsync(new OpenAndIssueReceiptCommand(id));
+
+        (await act.Should().ThrowAsync<InvalidOperationException>())
+            .WithMessage("*ReceiptIssuedV1 has no route*")
+            .WithMessage("*PublishIntegrationEvents(typeof(ReceiptIssuedV1).Assembly)*")
+            .WithInnerException<Wolverine.Runtime.Routing.IndeterminateRoutesException>();
+        await using var scope = _host.Services.CreateAsyncScope();
+        (await scope.ServiceProvider.GetRequiredService<IEventSourcedRepository<Account, AccountId>>().GetByIdAsync(new AccountId(id)))
+            .Should().BeNull();
     }
 
     private async Task<AppResult> SendAsync(ICommand command)

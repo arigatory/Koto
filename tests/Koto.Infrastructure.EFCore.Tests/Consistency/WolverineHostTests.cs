@@ -74,6 +74,20 @@ public sealed class AnnounceTheCrate(IUnitOfWork unitOfWork) : IDomainEventHandl
 
 public sealed record SealCrate(CrateId Id, string Label) : ICommand;
 
+/// <summary>Seals a crate and publishes an event of a contracts assembly nobody routed.</summary>
+public sealed record SealAndIssueReceipt(CrateId Id) : ICommand;
+
+public sealed class SealAndIssueReceiptHandler(IRepository<Crate, CrateId> crates, IUnitOfWork unitOfWork)
+    : ICommandHandler<SealAndIssueReceipt>
+{
+    public Task<AppResult> HandleAsync(SealAndIssueReceipt command, CancellationToken ct = default)
+    {
+        crates.Add(Crate.Seal(command.Id, "receipt"));
+        ((IIntegrationEventOutbox)unitOfWork).Enqueue(new ForgottenContracts.ReceiptIssuedV1 { OccurredAt = DateTimeOffset.UnixEpoch });
+        return Task.FromResult(AppResult.Ok);
+    }
+}
+
 public sealed class SealCrateHandler(IRepository<Crate, CrateId> crates) : ICommandHandler<SealCrate>
 {
     public Task<AppResult> HandleAsync(SealCrate command, CancellationToken ct = default)
@@ -110,6 +124,7 @@ public sealed class WolverineHostTests : IAsyncLifetime
                 services.AddKotoEFCore<CrateDb>(o => o.UseNpgsql(_postgres.GetConnectionString()));
                 services.AddKotoApplication(o => { o.AddTransactionBehavior(); o.ValidateHandlers = false; });
                 services.AddTransient<ICommandHandler<SealCrate>, SealCrateHandler>();
+                services.AddTransient<ICommandHandler<SealAndIssueReceipt>, SealAndIssueReceiptHandler>();
                 services.AddTransient<IDomainEventHandler<CrateSealedDomainEvent>, AnnounceTheCrate>();
             })
             .StartAsync();
@@ -189,5 +204,22 @@ public sealed class WolverineHostTests : IAsyncLifetime
         (await CrateExists(id)).Should().BeFalse();
         await Task.Delay(500);
         CrateAnnouncedHandler.Deliveries.Should().NotContainKey(id.Value);
+    }
+
+    // Owner's decision 4 of round 4: Wolverine's publish drops a message without a route in silence. The commit sends,
+    // so an event nobody receives rolls the command back with an exception that says what to do.
+    [Fact]
+    public async Task An_integration_event_without_a_route_rolls_the_command_back_and_says_what_to_do()
+    {
+        var id = CrateId.New();
+        await using var scope = _host.Services.CreateAsyncScope();
+
+        var act = () => scope.ServiceProvider.GetRequiredService<ICqrsDispatcher>().SendAsync(new SealAndIssueReceipt(id));
+
+        (await act.Should().ThrowAsync<InvalidOperationException>())
+            .WithMessage("*ReceiptIssuedV1 has no route*")
+            .WithMessage("*PublishIntegrationEvents(typeof(ReceiptIssuedV1).Assembly)*")
+            .WithInnerException<Wolverine.Runtime.Routing.IndeterminateRoutesException>();
+        (await CrateExists(id)).Should().BeFalse();
     }
 }
