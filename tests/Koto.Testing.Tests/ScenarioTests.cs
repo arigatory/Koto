@@ -18,10 +18,10 @@ public class ScenarioTests
 {
     private static readonly DateTimeOffset Noon = new(2026, 12, 10, 12, 0, 0, TimeSpan.Zero);
 
-    private sealed class FakeMeetups : FakeRepository<Meetup, MeetupId>, IMeetupRepository
+    private sealed class InMemoryMeetups(InMemoryUnitOfWork unitOfWork) : InMemoryRepository<Meetup, MeetupId>(unitOfWork), IMeetupRepository
     {
         public Task<bool> IsSlotTakenAsync(DateTimeOffset startsAt, CancellationToken ct = default) =>
-            Task.FromResult(All.Any(meetup => meetup.StartsAt == startsAt));
+            Task.FromResult(Where(meetup => meetup.StartsAt == startsAt).Any());
     }
 
     private sealed class Clock(DateTimeOffset now) : TimeProvider
@@ -33,9 +33,10 @@ public class ScenarioTests
     {
         var assembly = typeof(JoinMeetupHandler).Assembly;
         var services = new ServiceCollection()
-            .AddSingleton<IMeetupRepository, FakeMeetups>()
+            .AddKotoInMemoryPersistence()
+            .AddScoped<IMeetupRepository, InMemoryMeetups>()
             .AddSingleton<TimeProvider>(new Clock(Noon))
-            .AddKotoApplication(behaviors => behaviors.AddValidationBehavior(), assembly)
+            .AddKotoApplication(behaviors => behaviors.AddValidationBehavior().AddTransactionBehavior(), assembly)
             .AddKotoValidation(assembly);
         return new Scenario(services.BuildServiceProvider());
     }

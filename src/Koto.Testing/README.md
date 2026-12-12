@@ -20,8 +20,7 @@ dotnet add package Koto.Testing --prerelease
 | `ErrorCatalog` | `ShouldBeValid(assemblies)` — every error constructs, every code is well-formed and unique; `ShouldBeCovered(tests, assemblies)` — every error is named by a test; `EnrichmentShouldBeComplete(assemblies)` — no handler answers the short form of an error that has a fuller one; `Scan(assemblies)` lists them |
 | `DomainMap` | The domain as a specification in Markdown: what each operation refuses with and raises, what each command answers and with which HTTP status — generated from the code and kept current by a test |
 | `Scenario` | A story of commands and queries played through the real pipeline, each outcome checked on the spot |
-| `FakeRepository<TAgg, TId>` / `FakeIntegrationEventPublisher` | In-memory stand-ins for handler tests |
-| `InMemoryUnitOfWork` / `InMemoryRepository<TAgg, TId>` / `AddKotoInMemoryPersistence()` | In-memory storage that behaves like a database: each unit of work reads its own copy of an aggregate, writes land on commit, a commit runs the `IDomainEventHandler<T>`s of the raised events first (registered through `AddKotoInMemoryPersistence`, ADR-040), a rollback leaves nothing, and a commit over a change committed first throws `DBConcurrencyException` — like EF Core, so `TransactionBehavior` repeats the command. For scenarios and tests |
+| `InMemoryUnitOfWork` / `InMemoryRepository<TAgg, TId>` / `AddKotoInMemoryPersistence()` | In-memory storage that behaves like a database: each unit of work reads its own copy of an aggregate, writes land on commit, a commit runs the `IDomainEventHandler<T>`s of the raised events first (registered through `AddKotoInMemoryPersistence`, ADR-040), a rollback leaves nothing, and a commit over a change committed first throws `DBConcurrencyException` — like EF Core, so `TransactionBehavior` repeats the command. The unit of work is also the outbox (`IIntegrationEventPublisher`): an integration event leaves with the commit into `InMemoryStore.Published`, and a refused command publishes nothing. For handler tests, scenarios and prototypes |
 
 Namespaces: `Koto.Testing.Assertions`, `.Aggregates`, `.Architecture`, `.Catalog`, `.Fakes`, `.Scenarios`.
 
@@ -138,7 +137,8 @@ The test writes `docs/domain-map.md` from the code. It is a specification, not a
 
 - every operation of an aggregate or a value object with the errors it **refuses** with, in the order the code
   checks them, and the events it **raises**; the numbers its rules use (`CancellationWindow` = 30 minutes);
-- the entities inside aggregates (`Loan` inside `Book`) with their rules;
+- the entities inside aggregates (`Loan` inside `Book`) with their rules and numbers (`LoanPeriod` = 14 days) —
+  a number shows wherever it lives: on an aggregate, an entity, a value object or a fact;
 - the domain services and facts — the other public types of the domain with rules of their own or handed to an
   operation, such as a fact from outside (`ReaderStanding(ReaderId Reader, …)`, built from its constructor) or a rule
   over two aggregates — with their conditions (`HasUnpaidFines` → `bool`) and what they refuse;
@@ -148,9 +148,10 @@ The test writes `docs/domain-map.md` from the code. It is a specification, not a
   HTTP status, the request field it is bound to, and where it comes from (binding, the validator, the handler or
   `Order.Cancel`). A command's table starts with the fields binding requires; `ForField` binds the result it is
   called on; an answer is listed once. An error the handler enriches is shown in its fuller form;
-- what a command's domain events set off in its transaction: each event's handlers (`IDomainEventHandler<T>`), the
-  aggregates they change, the events they raise in turn and the integration events they publish. A handler's
-  refusal is the command's answer, so it is in the command's table.
+- what a command's domain events set off in its transaction: each event's handlers (`IDomainEventHandler<T>`) in the
+  order they run (by full name), the aggregates they change, the events they raise in turn and the integration events they publish. A handler's
+  refusal is the command's answer, so it is in the command's table. Koto calls the handlers of an event's own
+  type only, and so does the map: an `IDomainEventHandler<DomainEvent>` is on no event.
 
 The map does not show the conditions of a refusal (the `if` before it): a changed condition shows up in the diff of
 the code, a changed number in the numbers of the rules.
@@ -237,22 +238,97 @@ internal sealed class Clock(DateTimeOffset now) : TimeProvider
 - When a step goes differently, the test fails with the whole story so far: every step and how it ended.
 - `new Scenario(serviceProvider)` resolves `ICqrsDispatcher` per step; `new Scenario(dispatcher)` uses the one given.
 
-## A handler with fakes
+## A handler over storage in memory
 
+A handler gets a repository over an `InMemoryUnitOfWork`; the test commits like the transaction would and reads the
+result back through another unit of work, as the next request would. Only the repository's own queries are written
+by hand:
+
+<!-- snippet:koto/in-memory-repository -->
 ```csharp
-sealed class FakeOrders : FakeRepository<Order, OrderId>, IOrderRepository;
-
-var orders = new FakeOrders();
-orders.Add(order);
-
-var result = await new CancelOrderHandler(orders, clock).HandleAsync(new CancelOrderCommand(order.Id.Value, "Changed my mind"));
-
-result.Should().BeSuccess();
+internal sealed class InMemoryOrders(InMemoryUnitOfWork unitOfWork) : InMemoryRepository<Order, OrderId>(unitOfWork), IOrderRepository
+{
+    public Task<PagedList<Order>> FindAsync(bool? cancelled, int page, int pageSize, CancellationToken ct = default)
+    {
+        var found = Where(order => cancelled is null || order.IsCancelled == cancelled).OrderByDescending(order => order.PlacedAt).ToList();
+        return Task.FromResult(new PagedList<Order>([.. found.Skip((page - 1) * pageSize).Take(pageSize)], page, pageSize, found.Count));
+    }
+}
 ```
+<!-- /snippet -->
 
-`FakeIntegrationEventPublisher` captures what was published: `publisher.GetPublishedEvent<OrderPlacedV1>()`.
+<!-- snippet:koto/handler-test -->
+```csharp
+public class CancelOrderTests
+{
+    private static readonly DateTimeOffset Noon = new(2026, 11, 29, 12, 0, 0, TimeSpan.Zero);
+
+    private readonly InMemoryStore _store = new();
+
+    [Fact]
+    public async Task Cancels_the_order()
+    {
+        var order = await AnOrderPlacedAtNoon();
+        var request = new InMemoryUnitOfWork(_store);
+
+        var result = await CancelAt(Noon.AddMinutes(5), request).HandleAsync(new CancelOrderCommand(order.Value, "Changed my mind"));
+        await request.CommitAsync();
+
+        result.Should().BeSuccess();
+        request.CommittedEvents.Should().ContainSingle().Which.Should().BeOfType<OrderCancelledDomainEvent>();
+        (await Stored(order)).IsCancelled.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Says_which_rule_was_broken()
+    {
+        var order = await AnOrderPlacedAtNoon();
+
+        var result = await CancelAt(Noon.AddHours(1), new InMemoryUnitOfWork(_store)).HandleAsync(new CancelOrderCommand(order.Value, "Too late"));
+
+        result.Should().BeFailureWith<CancellationWindowClosed>();
+    }
+
+    [Fact]
+    public async Task Refuses_an_unknown_order()
+    {
+        var unknown = Guid.NewGuid();
+
+        var result = await CancelAt(Noon, new InMemoryUnitOfWork(_store)).HandleAsync(new CancelOrderCommand(unknown, "Whatever"));
+
+        result.Should().BeFailureWith<OrderNotFound>().Which.OrderId.Should().Be(unknown);
+    }
+
+    private static CancelOrderHandler CancelAt(DateTimeOffset now, InMemoryUnitOfWork request) =>
+        new(new InMemoryOrders(request), new Clock(now));
+
+    private async Task<OrderId> AnOrderPlacedAtNoon()
+    {
+        var placing = new InMemoryUnitOfWork(_store);
+        var order = Order.Place(CustomerId.New(), [OrderLine.Create("Green tea", quantity: 2).Value], Noon).Value;
+        new InMemoryOrders(placing).Add(order);
+        await placing.CommitAsync();
+        return order.Id;
+    }
+
+    private async Task<Order> Stored(OrderId id) =>
+        (await new InMemoryOrders(new InMemoryUnitOfWork(_store)).GetByIdAsync(id))!;
+}
+```
+<!-- /snippet -->
+
+`new InMemoryUnitOfWork(store)` runs no domain event handlers: it lists the events in `CommittedEvents`. To run them
+and their integration events too, register `AddKotoInMemoryPersistence()` and play the commands as a `Scenario`; what
+the commits published is in `InMemoryStore.Published`.
 
 ## Upgrading
+
+Also from preview.9 to preview.10: `FakeRepository<TAgg, TId>` and `FakeIntegrationEventPublisher` are gone — they had no unit of
+work, so a test on them never ran the domain event handlers and kept the integration events of a refused command.
+Derive the repository from `InMemoryRepository<TAgg, TId>` over an `InMemoryUnitOfWork` (its own queries use
+`Where`); `AddKotoInMemoryPersistence()` registers the publisher, and the published events are in
+`InMemoryStore.Published`. The domain map lists the handlers of an event in the order they run and only those of its
+own type, and shows the numbers of entities and facts: commit the rewritten `docs/domain-map.md`.
 
 From 0.5.0-preview.9 to preview.10: the domain map has a new shape — operations list their refusals and events, domain
 services and facts have a section, the error table has the API's HTTP status (`*.rate-limited` 429, `*.upstream-*`

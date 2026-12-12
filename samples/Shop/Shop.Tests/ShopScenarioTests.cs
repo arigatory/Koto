@@ -20,20 +20,21 @@ public class ShopScenarioTests
     private static readonly DateTimeOffset Noon = new(2026, 11, 29, 12, 0, 0, TimeSpan.Zero);
 
     private readonly Clock _clock = new(Noon);
-    private readonly FakeIntegrationEventPublisher _published = new();
+    private readonly InMemoryStore _store = new();
     private readonly Scenario _shop;
 
     public ShopScenarioTests()
     {
         var useCases = typeof(PlaceOrderHandler).Assembly;
-        // The wiring of Shop.Api: validation before the transaction, storage in memory behind a real unit of work.
+        // The wiring of Shop.Api: validation before the transaction, storage in memory behind a real unit of work, which
+        // is also the outbox: an integration event leaves with the commit into _store.Published.
         var services = new ServiceCollection()
             .AddKotoApplication(behaviors => behaviors.AddValidationBehavior().AddTransactionBehavior(), useCases)
             .AddKotoValidation(useCases)
+            .AddSingleton(_store)
             .AddKotoInMemoryPersistence()
-            .AddScoped<ICustomerRepository, Customers>()
-            .AddScoped<IOrderRepository, Orders>()
-            .AddSingleton<IIntegrationEventPublisher>(_published)
+            .AddScoped<ICustomerRepository, InMemoryCustomers>()
+            .AddScoped<IOrderRepository, InMemoryOrders>()
             .AddSingleton<TimeProvider>(_clock);
         _shop = new Scenario(services.BuildServiceProvider());
     }
@@ -69,6 +70,7 @@ public class ShopScenarioTests
         _clock.Advance(Order.CancellationWindow + TimeSpan.FromMinutes(1));
 
         await _shop.Fails<OrderAlreadyCancelled>(new CancelOrderCommand(order, "Again, later"));
+        _store.Published.Should().ContainSingle("a refused cancellation announces nothing");
     }
 
     [Fact]
@@ -90,7 +92,8 @@ public class ShopScenarioTests
         await _shop.Fails<CustomerHasTooManyOpenOrders>(new PlaceOrderCommand(ann, [new("Black tea", 1)]));
 
         await _shop.Succeeds(new CancelOrderCommand(orders[0], "Changed my mind"));
-        _published.GetPublishedEvent<OrderCancelledIntegrationEvent>().OrderId.Should().Be(orders[0]);
+        _store.Published.Should().ContainSingle().Which.Should().BeOfType<OrderCancelledIntegrationEvent>()
+            .Which.OrderId.Should().Be(orders[0]);
         await _shop.Succeeds(new PlaceOrderCommand(ann, [new("Black tea", 1)]));
     }
 
@@ -113,21 +116,6 @@ public class ShopScenarioTests
         await _shop.Fails(new FindOrdersQuery(null, Page: 0, PageSize: 20), "validation.greater-than-or-equal.failed");
     }
 
-    private sealed class Orders(InMemoryUnitOfWork unitOfWork) : InMemoryRepository<Order, OrderId>(unitOfWork), IOrderRepository
-    {
-        public Task<PagedList<Order>> FindAsync(bool? cancelled, int page, int pageSize, CancellationToken ct = default)
-        {
-            var found = Where(order => cancelled is null || order.IsCancelled == cancelled).OrderByDescending(order => order.PlacedAt).ToList();
-            return Task.FromResult(new PagedList<Order>([.. found.Skip((page - 1) * pageSize).Take(pageSize)], page, pageSize, found.Count));
-        }
-    }
-
-    private sealed class Customers(InMemoryUnitOfWork unitOfWork)
-        : InMemoryRepository<Customer, CustomerId>(unitOfWork), ICustomerRepository
-    {
-        public Task<bool> IsRegisteredAsync(Email email, CancellationToken ct = default) =>
-            Task.FromResult(Where(customer => customer.Email == email).Any());
-    }
 }
 
 // The time a test sets: the handlers read it from TimeProvider, and a story moves it on.
