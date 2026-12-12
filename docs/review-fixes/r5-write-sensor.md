@@ -80,8 +80,10 @@ public override async Task HandleAsync(MessageContext context, CancellationToken
   задача, которые захватили `ExecutionContext` во время хендлера, держат погашенный `Run` и хендлером больше не
   считаются. Просто убрать значение из `AsyncLocal` для этого мало — копия контекста осталась бы «в хендлере» навсегда.
 - **Проверка смотрит сквозь погашенные прогоны** (`Going`): от прогона в потоке идёт вверх по `Outer` до первого
-  идущего. Вложенный хендлер закончился — идёт внешний; все закончились — потока хендлера нет. `Enter` ставит новый
-  прогон на ближайший идущий, погашенные за собой не тянет.
+  идущего. Вложенный хендлер закончился — идёт внешний; все закончились — потока хендлера нет.
+- **Прогон держит только идущие** (перепроверка 2). `Enter` ставит новый прогон на ближайший идущий и по дороге
+  отпускает погашенные по всей цепочке вверх: каждому идущему прогону `Outer` переставляется на ближайший идущий над
+  ним. Прогон держит не больше прогонов, чем шло в момент его входа; истории сообщений он не держит.
 - **Не выключатель** (ревью, В1 и перепроверка). Прогон хендлера лежит в локальной переменной сгенерированного кода,
   коду хендлера он недоступен. Всё, что код может, — завести свои прогоны поверх (`Enter`) и погасить их (`Leave`),
   в любом порядке и в любом потоке; прогон хендлера при этом остаётся идущим и остаётся в цепочке, и проверка его
@@ -135,16 +137,16 @@ public override async Task HandleAsync(MessageContext context, CancellationToken
 | 6 | Публичный API минимален, настроек «выключить» нет | один публичный тип `WolverineHandlerFlow` (три метода и непрозрачный `Run`) в Koto.Application; в Koto.Messaging.Wolverine, EFCore и Marten публичного API не прибавилось; опций нет. `Leave` не выключатель: `Leaving_a_run_that_is_not_the_handlers_does_not_take_the_handler_out_of_its_flow`, `Two_runs_left_out_of_order_do_not_take_the_handler_out_of_its_flow`, `A_handler_cannot_leave_its_own_flow` (четыре последовательности), на хранилище — `A_handler_that_leaves_a_run_of_its_own_before_it_saves_writes_nothing` (EF и Marten) |
 | 7 | Ложных срабатываний на законных дорогах нет | полные тесты своих пакетов зелёные (ниже): существующие консьюмеры, outbox, саги через `ToCommandAsync`, Marten с Wolverine |
 
-Проверки (после перепроверки, на дереве, слитом с `fix/review-2026-12` `e8e8c2a`: сага и поток Б):
+Проверки (после перепроверки 2, на дереве, слитом с `fix/review-2026-12` `d472776`):
 
 ```
 dotnet build Koto.slnx                         0 Warning(s), 0 Error(s)
-scripts/test-fast.sh --all                     все проекты Passed (17 сборок)
+scripts/test-fast.sh --all                     все проекты Passed (17 сборок), восемь прогонов подряд
 dotnet test tests/Koto.Application.Tests                    Passed 235
 dotnet test tests/Koto.Testing.Tests                        Passed 172, Skipped 1 (был пропущен и до меня)
 dotnet test tests/Koto.Infrastructure.EFCore.Tests          Passed 89
 dotnet test tests/Koto.EventSourcing.Marten.Tests           Passed 73
-dotnet test tests/Koto.Messaging.Wolverine.Tests            Passed 88
+dotnet test tests/Koto.Messaging.Wolverine.Tests            Passed 95
 dotnet test tests/Koto.Messaging.Wolverine.Postgres.Tests   Passed 92
 dotnet test tests/Koto.Testing.Integration.Tests            Passed 17
 dotnet test samples/Bonus/Bonus.Tests                       Passed 138 (с Integration)
@@ -160,7 +162,7 @@ python3 scripts/check-skill-names.py           329 references, all known
 
 | Мутация | Файл тестов | Что упало |
 |---|---|---|
-| политика отметки не добавлена (`KotoPoliciesLast`) | `WolverineHandlerFlowTests` | 17 из 24 |
+| политика отметки не добавлена (`KotoPoliciesLast`) | `WolverineHandlerFlowTests` | 17 из 29 |
 | кадр в конце кода хендлера, а не первым | то же | `A_middleware_the_service_added_first_runs_in_the_flow_of_the_handler` |
 | кадр не зовёт `Leave` | то же | `Work_that_captured_the_flow_of_a_handler_saves_once_the_handler_is_over` (обе строки) |
 | `Leave` после кода хендлера, без `try/finally` | то же | `Work_that_captured…(theHandlerFails: True)` |
@@ -169,6 +171,9 @@ python3 scripts/check-skill-names.py           329 references, all known
 | проверка не смотрит сквозь погашенные прогоны (форма до перепроверки) | то же; EF; Marten | `Two_runs_left_out_of_order…`, `A_handler_cannot_leave_its_own_flow` (3 строки из 4), `Leaving_a_handler_invoked_from_another_one…`, `Leaving_a_run_that_is_not_the_handlers…`; по одному `A_handler_that_leaves_a_run…` |
 | `Enter` не помнит прогон, на который встал | `WolverineHandlerFlowTests` | те же 7 |
 | `Enter` тянет за собой погашенный прогон | то же | `A_run_that_is_over_is_not_kept_by_the_next_one` |
+| `Enter` не отпускает погашенные (до перепроверки 2) | то же | `Runs_that_overlap_are_not_kept` (3 строки), `The_handlers_of_a_poller_are_not_kept` (2 строки) |
+| `Enter` отпускает на один уровень (форма ревьюера) | то же | `Runs_that_overlap_are_not_kept` (перекрытие 2 и 5), `The_handlers_of_a_poller_are_not_kept` (2 строки) |
+| `Enter` при сжатии пропускает идущий прогон | то же | `A_handler_cannot_leave_its_own_flow`, `Two_runs_left_out_of_order…` |
 | `InsideACommand` всегда `false` | то же | `A_handler_invoked_from_inside_a_command_does_not_save` |
 | условие `InsideACommand` перевёрнуто | то же | 3 теста: `The_command_a_handler_sends_saves…`, `A_handler_invoked_from_inside_a_command…`, `The_handler_of_a_message_a_command_handed_to_Wolverine…` |
 | нет проверки в `KotoDbContext.SaveChanges(bool)` | EF `WolverineHandlerWritesTests` | `A_handler_that_saves_through_a_service_registered_with_a_factory…(sync: True)` |
@@ -487,3 +492,57 @@ IEnumerable/Lazy/Func.`
 против `SaveChangesAsync` на 133-й строке, `MartenUnitOfWork.cs:308`, `InMemoryUnitOfWork.cs:219` и моя строка сразу
 за ней), поэтому до датчика коммит единицы работы в `ToCommandAsync` не доходит. Исключение Б точнее (называет
 консьюмера), моё закрывает то, чего Б не видит, — сохранение без единицы работы. Оба теста на слитом дереве зелёные.
+
+## Перепроверка 2
+
+Раздел «Перепроверка 2» того же ревью: В1-повтор закрыт, осталась В1-цепочка.
+
+**В1-цепочка.** Прогон, вошедший в потоке, захваченном у ещё идущего прогона, держал его через `Outer` навсегда, тот —
+предыдущий, и так по прогону на сообщение. Проба ревьюера воспроизводится: 9 999 живых из 10 000.
+
+**Форма ревьюера закрывает не всё.** `outer.Outer = Going(outer.Outer)` сжимает один уровень, и этого хватает, только
+когда перекрывается ровно один прогон. Если в момент входа идут два хендлера и больше, `Outer` второго сверху больше
+никто не трогает, и цепочка растёт так же. Проверил его правку на своих тестах: перекрытие 1 — зелёный, 2 и 5 —
+красные (`found 9998`, `found 9995`), оба теста на хосте красные (`found 300`, `found 299`).
+
+**Что сделано.** `Enter` сжимает всю цепочку идущих прогонов, а не один уровень:
+
+```csharp
+var outer = Going(Current.Value);
+for (var run = outer; run is not null; run = run.Outer)
+    run.Outer = Going(run.Outer);          // каждый идущий — на ближайший идущий над ним
+return Current.Value = new Run(message, outer, RunningCommand.TransactionIsOpen);
+```
+
+Свойство: прогон держит только те прогоны, что шли в момент его входа, то есть не больше, чем хендлеров идёт
+одновременно. От числа обработанных сообщений это не зависит. Семантика прежняя: погашенный прогон снова не пойдёт,
+поэтому «ближайший идущий» тот же. Два потока, сжимающие одну цепочку одновременно, оба пишут прогон выше по цепочке —
+`Going` этого достаточно. Цена: цикл длиной в число идущих над новым прогоном хендлеров, обычно 0 или 1.
+
+Граница свойства, честно: прогон, который уже кончился, свою цепочку больше не сжимает. Поток, который его захватил,
+держит и те прогоны, что шли при его последнем сжатии, пока сам жив. Это тоже не больше одновременно идущих, но при
+всплеске (исчерпанный пул потоков, сотни хендлеров разом) столько и останется до конца этого потока.
+
+Тесты (`WolverineHandlerFlowTests`):
+
+| Тест | Что проверяет | Без правки | С формой ревьюера |
+|---|---|---|---|
+| `Runs_that_overlap_are_not_kept(1)` | проба ревьюера `Overlapping_runs_are_not_kept`, 10 000 прогонов, без хоста | 9 999 живых | зелёный |
+| `Runs_that_overlap_are_not_kept(2)`, `(5)` | то же, когда одновременно идут 2 и 5 прогонов | 9 998, 9 995 | красные |
+| `The_handlers_of_a_poller_are_not_kept(1)`, `(2)` | проба ревьюера `In_a_host` на настоящем Wolverine: хендлер запускает следующее сообщение `Task.Run(() => bus.InvokeAsync(next))` и не ждёт; 300 сообщений | 300, 299 | красные |
+
+Тест на хосте считает живые прогоны через слабые ссылки, без отражения. Прогон хендлера тест взять не может, поэтому
+каждый хендлер заводит свой прогон поверх: он держится той же цепочкой. Перекрытие в нём точное: хендлер запускает
+следующее сообщение, когда хендлер на `Overlap` позади закончился целиком. Первая версия полагалась на время, и под
+нагрузкой `scripts/test-fast.sh --all` мигала (18–36 живых при пороге 10, один раз 299): пул потоков отставал, шли разом
+почти все хендлеры, и цепочка законно держала их. После правки теста — восемь прогонов `test-fast.sh --all` подряд
+зелёные.
+
+**Нужен ли такой же тест через `await` и вложенный `InvokeAsync`.** Нет, проверил пробой и удалил её: хендлер 300 раз
+подряд делает `await bus.InvokeAsync(inner)`, внутренний вкладывает ещё три уровня. Без правки в `Enter` проба зелёная:
+живых погашенных прогонов нет. Причина — запись `AsyncLocal` из ожидаемого метода в поток внешнего хендлера не
+возвращается, каждый вложенный прогон встаёт на внешний, а не на предыдущий вложенный. Цепочку строит только вход в
+потоке, захваченном изнутри прогона, который кончится позже: `Task.Run`, таймер, `InvokeAsync` без ожидания. Тест,
+который не бывает красным, в набор не добавлял.
+
+**Слияние `fix/review-2026-12` (`d472776`)** — без конфликтов, коммит `86aa23b`.

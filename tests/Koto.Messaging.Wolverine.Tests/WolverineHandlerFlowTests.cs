@@ -96,6 +96,72 @@ public static class LeavesThenSaves
     }
 }
 
+public sealed record Poll(string Label, int Of, int Left, int Overlap);
+
+/// <summary>
+/// A poller written by hand (the second recheck of round 5): a handler that starts the next message without awaiting
+/// it and goes on until <see cref="Poll.Overlap"/> more have started. Every handler enters in a flow captured from
+/// one that still goes, and that one ends afterwards. Exactly <see cref="Poll.Overlap"/> handlers go when the next
+/// one enters, whatever the load: a handler starts the next message once the handler that far behind it is over.
+/// </summary>
+public static class Polls
+{
+    private static readonly ConcurrentDictionary<string, Round> Rounds = new();
+
+    public sealed class Round(IHost host)
+    {
+        private readonly ConcurrentDictionary<int, TaskCompletionSource> _started = new();
+        private readonly ConcurrentDictionary<int, TaskCompletionSource> _finished = new();
+
+        public IHost Host { get; } = host;
+
+        /// <summary>The runs the handlers entered themselves and left: a test cannot hold the run of a handler.</summary>
+        public ConcurrentQueue<WeakReference> Over { get; } = new();
+
+        /// <summary>How many of <see cref="Over"/> the flow of the last handler still held.</summary>
+        public TaskCompletionSource<int> Kept { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource Started(int left) =>
+            _started.GetOrAdd(left, _ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+
+        /// <summary>Wolverine is done with the message, and so is the flow that started it.</summary>
+        public TaskCompletionSource Finished(int left) =>
+            _finished.GetOrAdd(left, _ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+    }
+
+    public static Round Begin(string label, IHost host) => Rounds[label] = new Round(host);
+
+    public static async Task Handle(Poll message)
+    {
+        var round = Rounds[message.Label];
+        // A run of its own on top of the handler's: it is kept, or let go, together with the handler's.
+        var own = WolverineHandlerFlow.Enter(typeof(Poll));
+        round.Started(message.Left).TrySetResult();
+        if (message.Left + message.Overlap < message.Of)
+            await round.Finished(message.Left + message.Overlap).Task;
+        if (message.Left == 0)
+        {
+            // The handlers that still go wait for this count. What is over and still alive is held by this flow.
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+            round.Kept.TrySetResult(round.Over.Count(run => run.IsAlive));
+            WolverineHandlerFlow.Leave(own);
+            return;
+        }
+
+        _ = Task.Run(async () =>
+        {
+            await using (var scope = round.Host.Services.CreateAsyncScope())
+                await scope.ServiceProvider.GetRequiredService<IMessageBus>().InvokeAsync(message with { Left = message.Left - 1 });
+            round.Finished(message.Left - 1).TrySetResult();
+        });
+        await Task.WhenAny(round.Started(message.Left - message.Overlap).Task, round.Kept.Task);
+        WolverineHandlerFlow.Leave(own);
+        round.Over.Enqueue(new WeakReference(own));
+    }
+}
+
 public sealed record SaveLater(string Label);
 
 public static class SavesAfterAnAwait
@@ -678,5 +744,65 @@ public class WolverineHandlerFlowTests
         var first = WolverineHandlerFlow.Enter(typeof(SaveNow));
         WolverineHandlerFlow.Leave(first);
         return (new WeakReference(first), WolverineHandlerFlow.Enter(typeof(SaveLater)));
+    }
+
+    // The second recheck of round 5: a run that enters in a flow captured from one that still goes, which ends
+    // afterwards. One run is never kept for long; a chain of them was, a run for a message, for as long as the service
+    // lived. What a run holds is the runs that went when it entered, however many of them overlap.
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(5)]
+    public void Runs_that_overlap_are_not_kept(int overlap)
+    {
+        var (over, going) = Overlapping(10_000, overlap);
+
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+
+        over.Count(run => run.IsAlive).Should().BeLessThan(10, "the runs that are over must not pile up");
+        foreach (var run in going)
+            WolverineHandlerFlow.Leave(run);
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static (List<WeakReference> Over, Queue<WolverineHandlerFlow.Run> Going) Overlapping(int runs, int overlap)
+    {
+        var over = new List<WeakReference>();
+        var going = new Queue<WolverineHandlerFlow.Run>();
+        var flow = ExecutionContext.Capture()!;
+        for (var i = 0; i < runs; i++)
+        {
+            ExecutionContext.Run(flow, _ =>
+            {
+                going.Enqueue(WolverineHandlerFlow.Enter(typeof(SaveNow)));
+                flow = ExecutionContext.Capture()!;
+            }, null);
+            if (going.Count <= overlap)
+                continue;
+
+            var ended = going.Dequeue();
+            WolverineHandlerFlow.Leave(ended);
+            over.Add(new WeakReference(ended));
+        }
+
+        return (over, going);
+    }
+
+    // The same through Wolverine: every handler starts the next message and does not await it.
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task The_handlers_of_a_poller_are_not_kept(int overlap)
+    {
+        using var host = await StartAsync(null, typeof(Polls));
+        var label = Label();
+        var round = Polls.Begin(label, host);
+
+        await InvokeAsync(host, new Poll(label, 300, 300, overlap));
+
+        (await round.Kept.Task.WaitAsync(TimeSpan.FromSeconds(60))).Should().BeLessThan(10);
+        await host.StopAsync();
     }
 }

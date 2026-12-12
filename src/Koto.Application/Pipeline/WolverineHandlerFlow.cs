@@ -31,9 +31,17 @@ public static class WolverineHandlerFlow
     {
         ArgumentNullException.ThrowIfNull(message);
         // On top of the run that goes in this flow: a handler invoked inline from another one
-        // (IMessageBus.InvokeAsync) is inside that one. The runs that are over are left behind: a flow that captured
-        // one (a timer that fires the next attempt, and that one the next) would otherwise grow a chain of them.
-        return Current.Value = new Run(message, Going(Current.Value), RunningCommand.TransactionIsOpen);
+        // (IMessageBus.InvokeAsync) is inside that one.
+        var outer = Going(Current.Value);
+        // The runs that are over are let go here, all the way up: each run that goes is put on the nearest one that
+        // goes too. So a run holds only the runs that went when it entered, and never a history: a flow that
+        // captured a handler (a timer that fires the next attempt, a poller that starts the next message and does
+        // not await it) would otherwise grow a chain of them, a run for a message, for as long as the service lives.
+        // A run that is over does not go again, so the nearest run that goes stays the same; two flows that do this
+        // at once both write a run that is above, which is all Going needs.
+        for (var run = outer; run is not null; run = run.Outer)
+            run.Outer = Going(run.Outer);
+        return Current.Value = new Run(message, outer, RunningCommand.TransactionIsOpen);
     }
 
     /// <summary>
@@ -103,8 +111,11 @@ public static class WolverineHandlerFlow
 
         internal Type Message { get; }
 
-        /// <summary>The run that went in the flow when this one was entered: the handler that invoked this one inline.</summary>
-        internal Run? Outer { get; }
+        /// <summary>
+        /// The run that went in the flow when this one was entered (the handler that invoked this one inline), or,
+        /// once that one is over, a run above it: <see cref="Enter"/> moves it past the runs that are over.
+        /// </summary>
+        internal Run? Outer { get; set; }
 
         /// <summary>
         /// A command held its transaction when the handler started: the handler was invoked from inside it. A command
