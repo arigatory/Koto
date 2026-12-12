@@ -19,13 +19,17 @@ public static class ServiceCollectionExtensions
     /// <see cref="EfCoreUnitOfWork{TContext}"/> is the only thing that commits (ADR-042): domain events go to their
     /// handlers inside its transaction, integration events through Wolverine's outbox with its commit. Wolverine handlers
     /// do not take the context (a startup check of <c>Koto.Messaging.Wolverine</c> refuses them): they send a command.
+    /// A statement that lost a race for a row (a deadlock, a serialization failure, a lock timeout, a row changed by
+    /// another command) is logged by EF Core at <c>Debug</c> without the exception: <c>TransactionBehavior</c> repeats
+    /// the command or answers it with 409. Every other database error keeps EF Core's level. The same holds for
+    /// <see cref="AddKotoEFCoreWithoutOutbox{TContext}"/>.
     /// </remarks>
     public static IServiceCollection AddKotoEFCore<TContext>(
         this IServiceCollection services,
         Action<DbContextOptionsBuilder> configure)
         where TContext : KotoDbContext
     {
-        services.AddDbContextWithWolverineIntegration<TContext>(configure);
+        services.AddDbContextWithWolverineIntegration<TContext>(o => configure(o.QuietenLostRaces()));
         AddRepositories<TContext>(services);
         // The repositories and the unit of work of one handler must share one context instance: Wolverine resolves
         // it from the handler's scope instead of building its own in generated code.
@@ -49,7 +53,7 @@ public static class ServiceCollectionExtensions
         Action<DbContextOptionsBuilder> configure)
         where TContext : KotoDbContext
     {
-        services.AddDbContext<TContext>(configure);
+        services.AddDbContext<TContext>(o => configure(o.QuietenLostRaces()));
         AddRepositories<TContext>(services);
         AddUnitOfWork<TContext>(services);
         return services;

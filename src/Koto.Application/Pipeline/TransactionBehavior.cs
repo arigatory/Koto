@@ -37,7 +37,13 @@ namespace Koto.Application;
 /// <para>
 /// Every attempt records how long it held the transaction (<c>koto.transaction.duration</c>); one that held it longer
 /// than <see cref="TransactionBehaviorOptions.SlowTransactionThreshold"/> is logged at <c>Warning</c>: its connection
-/// was taken from the pool all that time, usually by a call to another system inside the command.
+/// was taken from the pool all that time, usually by a call to another system inside the command. An attempt that
+/// ended in a lost race for a row (a deadlock, a serialization failure, a lock timeout, a row changed by another
+/// command) waited for that row instead, and its warning says so (event 1103, not 1102).
+/// </para>
+/// <para>
+/// Between attempts the behavior waits a random 5–25 ms times the number of the attempt that lost (jitter), so
+/// competing requests do not meet again at once.
 /// </para>
 /// <para>
 /// A repeat is visible but not loud: the request stays one request in <c>koto.requests</c>; each lost race adds an
@@ -121,6 +127,7 @@ public sealed class TransactionBehavior<TRequest, TResponse> : IPipelineBehavior
         await _uow.BeginTransactionAsync(ct).ConfigureAwait(false);
         var startedAt = Stopwatch.GetTimestamp();
         var outcome = TransactionTelemetry.RolledBack;
+        Exception? failure = null;
         try
         {
             var response = await next().ConfigureAwait(false);
@@ -137,6 +144,7 @@ public sealed class TransactionBehavior<TRequest, TResponse> : IPipelineBehavior
         }
         catch (Exception cause)
         {
+            failure = cause;
             await RollbackKeepingTheCauseAsync(cause).ConfigureAwait(false);
             throw;
         }
@@ -145,8 +153,46 @@ public sealed class TransactionBehavior<TRequest, TResponse> : IPipelineBehavior
             var held = Stopwatch.GetElapsedTime(startedAt);
             TransactionTelemetry.Held(typeof(TRequest), held, outcome);
             if (_slowTransaction >= TimeSpan.Zero && held > _slowTransaction)
-                TransactionBehaviorLog.Slow(_logger, Name, (long)held.TotalMilliseconds, (long)_slowTransaction.TotalMilliseconds);
+                ReportSlow(held, failure);
         }
+    }
+
+    // An attempt that lost a race for a row spent its time waiting for that row (a deadlock costs the database's
+    // deadlock_timeout, 1 s on PostgreSQL): the warning says so instead of suspecting a call to another system.
+    private void ReportSlow(TimeSpan held, Exception? failure)
+    {
+        var elapsed = (long)held.TotalMilliseconds;
+        var threshold = (long)_slowTransaction.TotalMilliseconds;
+        if (failure is not null && LostRowRace(failure) is { } race)
+            TransactionBehaviorLog.WaitedForARow(_logger, Name, elapsed, threshold, race);
+        else
+            TransactionBehaviorLog.Slow(_logger, Name, elapsed, threshold);
+    }
+
+    // What the database said when the attempt lost a race for a row; null for any other failure.
+    private static string? LostRowRace(Exception exception)
+    {
+        for (Exception? current = exception; current is not null; current = current.InnerException)
+        {
+            if (IsA(current, "System.Data.DBConcurrencyException"))
+                return "changed by another command";
+            if (IsA(current, "System.Data.Common.DbException"))
+            {
+                switch (current.GetType().GetProperty("SqlState")?.GetValue(current) as string)
+                {
+                    case "40P01":
+                        return "deadlock";
+                    case "40001":
+                        return "serialization failure";
+                    case "55P03":
+                        return "lock timeout";
+                    case "23505":
+                        return "the same key written by another command";
+                }
+            }
+        }
+
+        return null;
     }
 
     // The exception that broke the command is what the caller needs to see; a rollback that fails as well
@@ -261,6 +307,13 @@ internal static partial class TransactionBehaviorLog
                   "busy all that time. A call to another system belongs before or after the command, or the command is an " +
                   "INonTransactionalCommand")]
     public static partial void Slow(ILogger logger, string request, long elapsedMs, long thresholdMs);
+
+    // A slow attempt that ended in a lost race: the time went into waiting for a row another command held.
+    [LoggerMessage(EventId = 1103, Level = LogLevel.Warning,
+        Message = "{Request} held its transaction for {ElapsedMs} ms, longer than {ThresholdMs} ms, and lost the race ({Race}): " +
+                  "it waited for a row lock. Commands that change the same aggregates at the same time wait for each other's " +
+                  "rows; a deadlock costs the database's deadlock_timeout")]
+    public static partial void WaitedForARow(ILogger logger, string request, long elapsedMs, long thresholdMs, string race);
 }
 
 /// <summary>Settings of <see cref="TransactionBehavior{TRequest,TResponse}"/>; registered by <c>AddTransactionBehavior(maxAttempts)</c>.</summary>
