@@ -64,6 +64,7 @@ if (mode == "run")
 }
 
 var host = builder.Build();
+if (mode == "transfer") { await TransferAcceptance.RunAsync(host, args); return; }   // load/transfer-*.sh
 
 if (mode == "setup")
 {

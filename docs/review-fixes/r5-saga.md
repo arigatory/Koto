@@ -198,6 +198,9 @@ For the saga recipe (facts in the sample's final names):
 > - **Nothing waits in silence.** Once a run the job writes one `Error` line with the number of operations that have
 >   waited past the deadline, in any waiting state.
 > - **Every outcome command is idempotent by the aggregate's state**: the consumer and the job may send the same one.
+> - **Dead letters of the saga's steps are not replayed.** During an outage the step messages run out of retries and
+>   land in the dead letter queue; the job makes the same step for everything that still waits, so there is nothing to
+>   replay.
 
 Migration guide: nothing.
 
@@ -234,6 +237,27 @@ Migration guide: nothing.
 - Метка «обязательное сообщение» и любые правки библиотеки — вне задания; что нашлось, записано в «Находки».
 - HTTP-эндпоинтов у примера нет (воркер без API): `GET` по id намерения показан запросами `GetWithdrawalQuery` /
   `GetTopUpQuery`, статус — строкой в DTO.
+
+## Слияние с интеграционной веткой
+
+`fix/review-2026-12` (`00f1003`, потоки В и Д) влита в ветку. Конфликты решены, как описано выше:
+`TransferAndWithdrawalTests.cs` удалён, `docs/domain-map.md` перегенерирован, в `TransferTests.cs` добавлена
+регистрация `ITopUpRepository`. Строки про `bonus` в `scripts/sync-snippets.py` в интеграции ещё нет, своей копии у меня
+не было — её добавит поток Е. Ответ оркестратора на вопрос про «команды нет»: библиотеку не меняем, консьюмер бросает
+исключение; предложение уходит владельцу. В README примера и в тексты для Е добавлена строка: мёртвые письма шагов саги
+после простоя повторять не нужно.
+
+Проверки на слитой голове: сборка `Koto.slnx` без предупреждений; `Bonus.Tests` — 118 зелёных (111 моих и 7 тестов
+перевода потока Д); `sync-snippets.py --check` и `check-skill-names.py` чистые; дымовые прогоны `load/w6.sh` (230
+операций, сумма сошлась) и `load/transfer-twice.sh 200` прошли — новые стартовые проверки потока В и ответ двойника на
+повторный `Add` (поток Д) примеру не мешают. `scripts/test-fast.sh --all`: первый прогон красный из-за одного теста вне
+моей зоны, повторный зелёный (см. ниже).
+
+Нестабильный тест не из моих файлов: `Koto.Api.FastEndpoints.Tests.StrictBindingEndpointTests
+.A_command_with_nothing_in_the_body_takes_the_json_header_and_no_body` один раз упал с `JsonSerializerOptions instance
+is read-only` в `KotoJson.UseStrictBinding` (`KotoFastEndpointsConfig.cs:106`) — похоже на гонку: общие настройки JSON
+FastEndpoints правит второй тестовый хост, когда первый ими уже пользовался. Восемь повторов проекта подряд зелёные.
+Слияние этот пакет не трогает.
 
 ## Ревью
 

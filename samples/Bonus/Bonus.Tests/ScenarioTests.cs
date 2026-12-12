@@ -87,46 +87,6 @@ public sealed class ScenarioTests
     }
 
     [Fact]
-    public async Task A_transfer_moves_the_points_and_the_sum_stays()
-    {
-        await Open();
-        await _bonus.Succeeds(new TransferPointsCommand(Guid.NewGuid(), _ann, _bob, 30));
-
-        (await _bonus.Succeeds(new TotalBalanceQuery())).Should().Be(200);
-    }
-
-    [Fact]
-    public async Task A_transfer_is_made_once_under_its_id()
-    {
-        await Open();
-        var transfer = new TransferPointsCommand(Guid.NewGuid(), _ann, _bob, 30);
-        await _bonus.Succeeds(transfer);
-
-        await _bonus.Fails<TransferAlreadyMade>(transfer);
-    }
-
-    [Fact]
-    public async Task A_transfer_to_a_frozen_account_is_refused_and_the_sender_keeps_the_points()
-    {
-        await Open();
-        await _bonus.Succeeds(new FreezeAccountCommand(_bob));
-
-        await _bonus.Fails<FrozenAccountCannotReceive>(new TransferPointsCommand(Guid.NewGuid(), _ann, _bob, 30));
-        await _bonus.Fails<FrozenAccountCannotSend>(new TransferPointsCommand(Guid.NewGuid(), _bob, _ann, 30));
-        await _bonus.Succeeds(new UnfreezeAccountCommand(_bob));
-        await _bonus.Fails<NotEnoughPoints>(new TransferPointsCommand(Guid.NewGuid(), _ann, _bob, 101));   // the balance is untouched
-        await _bonus.Succeeds(new TransferPointsCommand(Guid.NewGuid(), _ann, _bob, 100));
-    }
-
-    [Fact]
-    public async Task A_transfer_from_an_unknown_account_is_refused()
-    {
-        await Open();
-
-        await _bonus.Fails<AccountNotFound>(new TransferPointsCommand(Guid.NewGuid(), Guid.NewGuid(), _bob, 30));
-    }
-
-    [Fact]
     public async Task A_withdrawal_is_requested_once_and_answered_by_its_id()
     {
         await Open();

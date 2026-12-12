@@ -56,6 +56,8 @@ Operations:
 - `Make(TransferId id, AccountId from, AccountId to, Points points, DateTimeOffset now)` → `Result<Transfer>`
   - refuses: `TransferToTheSameAccount`
   - raises: `TransferMadeDomainEvent`
+- `AcceptRepeat(AccountId from, AccountId to, int points)` → `Result` — The same request again is fine: it was already done. The same id for another request is refused.
+  - refuses: `TransferAlreadyMadeDifferently`
 
 ### TransferNotice
 
@@ -124,7 +126,7 @@ Operations:
 | `bonus.points.not-positive` | 422 | `PointsMustBePositive` | `count`: int |
 | `bonus.top-up.already-requested-differently` | 409 | `TopUpAlreadyRequestedDifferently` | `topUpId`: Guid |
 | `bonus.top-up.not-found` | 404 | `TopUpNotFound` | `topUpId`: Guid |
-| `bonus.transfer.already-made` | 409 | `TransferAlreadyMade` | `transferId`: Guid |
+| `bonus.transfer.already-made-differently` | 409 | `TransferAlreadyMadeDifferently` | `transferId`: Guid |
 | `bonus.transfer.same-account` | 422 | `TransferToTheSameAccount` | `accountId`: Guid |
 | `bonus.withdrawal.already-credited` | 409 | `WithdrawalAlreadyCredited` | `withdrawalId`: Guid |
 | `bonus.withdrawal.already-requested-differently` | 409 | `WithdrawalAlreadyRequestedDifferently` | `withdrawalId`: Guid |
@@ -307,7 +309,7 @@ In the same transaction:
 
 `TransferPointsCommand(Guid TransferId, Guid From, Guid To, int Points)`
 
-Calls `Points.Create`, `Transfer.Make`. Raises `TransferMadeDomainEvent`.
+Calls `Transfer.AcceptRepeat`, `Points.Create`, `Transfer.Make`. Raises `TransferMadeDomainEvent`.
 
 In the same transaction:
 
@@ -318,7 +320,7 @@ In the same transaction:
 | Answer | HTTP | Field | Error | From |
 |---|---|---|---|---|
 | `general.value.is-required` | 400 | `transferId`, `from`, `to`, `points` | `ValueIsRequired` | binding |
-| `bonus.transfer.already-made` | 409 |  | `TransferAlreadyMade` | handler |
+| `bonus.transfer.already-made-differently` | 409 |  | `TransferAlreadyMadeDifferently` | `Transfer.AcceptRepeat` |
 | `bonus.points.not-positive` | 422 | `points` | `PointsMustBePositive` | `Points.Create` |
 | `bonus.transfer.same-account` | 422 |  | `TransferToTheSameAccount` | `Transfer.Make` |
 | `bonus.account.not-found` | 404 |  | `AccountNotFound` | `CreditTheRecipient` |

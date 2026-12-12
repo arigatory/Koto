@@ -55,3 +55,7 @@ retries of a message; the worker is killed during the outage and started again. 
 `snapshots.log`: ours, theirs, sum. The script exits with a non-zero code when a snapshot is above the initial sum, the
 end differs from it, a key differs between the two sides, or an operation is still waiting — dead letters are counted
 and never replayed.
+
+**Dead letters after an outage.** While the partner is down, the messages of the saga's steps (`PartnerCreditRequested`,
+`PartnerHoldRequested`) run out of retries and land in the dead letter queue. Do not replay them: the job makes the same
+step for everything that still waits.

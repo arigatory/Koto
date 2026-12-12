@@ -5,7 +5,7 @@ namespace Koto.Application;
 
 /// <summary>
 /// Finds commands and queries that are wired incorrectly among scanned types: no handler, more than one,
-/// a result wrapper declared as the result type, or a nullable result.
+/// a result wrapper declared as the result type, a nullable result, or a query handler that takes the unit of work.
 /// </summary>
 internal static class HandlerRegistrationValidator
 {
@@ -37,7 +37,28 @@ internal static class HandlerRegistrationValidator
                 problems.Add(nullable);
         }
 
+        // Driven by the handlers, not by the scanned requests: a query may be declared in a contracts project.
+        foreach (var (request, handlers) in handlersByRequest)
+            problems.AddRange(handlers.Select(h => WritingQueryProblem(request, h)).OfType<string>());
+
         return problems;
+    }
+
+    // A query handler with the unit of work can write and commit by itself: no transaction, no repeat after a conflict.
+    private static string? WritingQueryProblem(Type request, Type handler)
+    {
+        if (!typeof(IQueryBase).IsAssignableFrom(request))
+            return null;
+
+        var unitOfWork = handler.GetConstructors()
+            .SelectMany(c => c.GetParameters())
+            .Select(p => p.ParameterType)
+            .FirstOrDefault(typeof(IUnitOfWork).IsAssignableFrom);
+        return unitOfWork is null
+            ? null
+            : $"{request.FullName}: {handler.Name} takes {unitOfWork.Name}, and a query that writes is a command: declare " +
+              "the request as ICommand<TValue> with an ICommandHandler (AddTransactionBehavior() commits it), or remove " +
+              "the parameter if the query only reads.";
     }
 
     // IQuery<OrderDto?> compiles, but AppResult never carries null: "nothing there" is an error of the catalog.
