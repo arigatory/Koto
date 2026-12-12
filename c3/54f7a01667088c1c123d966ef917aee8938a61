@@ -1,0 +1,27 @@
+docs/review-fixes/r5-write-sensor.md
+  s_9d938f29a11459::t_c234f1ddfe7703 83-86
+  s_9d938f29a11459::t_664fc05a1ab164 140,144,149,165,174-176,495-548
+tests/Koto.Messaging.Wolverine.Tests/WolverineHandlerFlowTests.cs
+  s_9d938f29a11459::t_d2527efe9b30d1 100-103,106-113,115-125,130-139,142-143,145-154,158-164,748-802,804-807
+  s_9d938f29a11459::t_7397739d33b1df 99,114,126-129,155-157,803
+  s_9d938f29a11459::t_0d254157a4e2b3 104-105,140-141,144
+src/Koto.Application/Pipeline/WolverineHandlerFlow.cs
+  s_9d938f29a11459::t_4f76d4e097a4e5 36-43,114-117
+  s_9d938f29a11459::t_5e33f08e4a31e4 34-35,44,118
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c354f7a01667088c1c123d966ef917aee8938a61",
+  "prompts": {},
+  "sessions": {
+    "s_9d938f29a11459": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "50c9ea20-ea15-45a1-9e70-f590e257eb0c",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
