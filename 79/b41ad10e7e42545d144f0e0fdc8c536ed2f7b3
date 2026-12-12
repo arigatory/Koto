@@ -1,0 +1,26 @@
+src/Koto.Messaging.Wolverine/README.md
+  s_b041a82ecf773b::t_ae08c3d30ac41d 141,158-165,283-285
+  s_b041a82ecf773b::t_76f912cd573d88 286
+skills/koto/references/dotnet-service.md
+  s_b041a82ecf773b::t_ae08c3d30ac41d 311-313,346-349,352-354
+docs/migrations/0.4-to-0.5.md
+  s_b041a82ecf773b::t_ae08c3d30ac41d 495-501,862
+docs/review-fixes/docs-integrator-r4.md
+  s_b041a82ecf773b::t_16f51dd2b5222a 100-118
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "79b41ad10e7e42545d144f0e0fdc8c536ed2f7b3",
+  "prompts": {},
+  "sessions": {
+    "s_b041a82ecf773b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f51e791e-a0a6-46d5-8e75-981c632390ff",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
