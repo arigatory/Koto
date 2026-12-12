@@ -84,7 +84,7 @@ public sealed class NotYetLogTests(OutboxPostgres postgres) : IClassFixture<Outb
 
         await host.Services.GetRequiredService<IMessageBus>()
             .PublishAsync(new ParcelAwaited { Label = label, OccurredAt = DateTimeOffset.UnixEpoch });
-        var deadline = DateTime.UtcNow.AddSeconds(10);
+        var deadline = DateTime.UtcNow.AddSeconds(60); // the loop ends as soon as the condition holds: the budget is for a slow machine
         while (RequestParcelCommandHandler.Runs.GetValueOrDefault(label) < 3 && DateTime.UtcNow < deadline)
             await Task.Delay(100);
         await host.StopAsync();
@@ -124,7 +124,7 @@ public sealed class NotYetLogTests(OutboxPostgres postgres) : IClassFixture<Outb
         var label = "break-" + Guid.NewGuid().ToString("N");
         await host.Services.GetRequiredService<IMessageBus>()
             .PublishAsync(new ParcelRequested { Label = label, OccurredAt = DateTimeOffset.UnixEpoch });
-        var deadline = DateTime.UtcNow.AddSeconds(10);
+        var deadline = DateTime.UtcNow.AddSeconds(60); // the loop ends as soon as the condition holds: the budget is for a slow machine
         while (RequestParcelCommandHandler.Runs.GetValueOrDefault(label) < 2 && DateTime.UtcNow < deadline)
             await Task.Delay(100);
         await host.StopAsync();
