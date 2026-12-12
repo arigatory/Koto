@@ -286,6 +286,9 @@ step with no command to return (the other system's answer is unknown): a schedul
 service discards the message (below). A hand-written Wolverine handler throws; a silent
 `return` loses the message for good.
 
+`OnException` in the examples below needs `using Wolverine.ErrorHandling;`, `HandlerChain` needs
+`using Wolverine.Runtime.Handlers;`.
+
 A handler that calls an outside system (SMTP, a cache) gives itself a longer tail with Wolverine's rule for one
 handler; it is read before the policy above, the other handlers keep it:
 

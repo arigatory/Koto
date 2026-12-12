@@ -173,7 +173,8 @@ public sealed class CreditAtThePartner(ICqrsDispatcher dispatcher, IProcessedMes
 ```
 <!-- /snippet -->
 
-**No dead letters after an outage** — a rule of the service in `UseWolverine`:
+**No dead letters after an outage** — a rule of the service in `UseWolverine` (`OnException` needs
+`using Wolverine.ErrorHandling;`):
 
 <!-- snippet:bonus/saga-discard -->
 ```csharp
