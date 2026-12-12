@@ -119,8 +119,11 @@ public sealed class LockTests : IAsyncLifetime
         results.Should().HaveCount(2000).And.OnlyContain(r => r.IsSuccess);
         // One run per payment: not a single write conflict and not a single deadlock, so no repeat of that kind. The
         // only repeat allowed is the lock's own: on a slow machine an attempt may wait longer than two seconds (55P03).
+        // A wrong order of the locks is not mistaken for a slow machine while PostgreSQL's deadlock_timeout (1 s by
+        // default) is shorter than the lock's two seconds: the deadlock answers 40P01 first.
         var longWaits = PayLockedHandler.LongWaits.Count - longWaitsBefore;
         (PayLockedHandler.Runs.Count - runsBefore).Should().Be(2000 + longWaits);
+        longWaits.Should().BeLessThan(200, "a slow machine ends a few waits, not every tenth: GitHub's runner ended 6 of 2000 with 32 at once");
         var total = 0;
         foreach (var till in tills)
             total += await BalanceAsync(till);
