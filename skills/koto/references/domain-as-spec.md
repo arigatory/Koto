@@ -179,10 +179,7 @@ more commands change at once, in every command that changes both; the other is g
 repeats the command. A lock waits at most 2 s, then the attempt repeats. EF Core on PostgreSQL, Marten,
 `InMemoryRepository` (it really locks).
 
-**The second id is known only after reading the first** (the recipient is stored in the sender): read the id alone with a
-query of your repository that tracks nothing, `LockAsync([from, linked])`, then load both; if the reference differs
-now, `throw new DBConcurrencyException(…)` and the command repeats. If a domain event handler finds the second aggregate,
-move that lookup into the command the same way, or make the second change an integration event.
+When the second id is known only after reading the first aggregate: "Locking two aggregates" in the Koto.Application README.
 
 ### A transfer: two aggregates that change together
 
@@ -195,50 +192,22 @@ same id with the same data on every retry: after a timeout, a lost answer, a res
 
 <!-- snippet:bonus/transfer -->
 ```csharp
-/// <summary>Points moved from one account to another. Its id comes from the client, so a repeat is recognised.</summary>
-public sealed class Transfer : AggregateRoot<TransferId>
+public static Result<Transfer> Make(TransferId id, AccountId from, AccountId to, Points points, DateTimeOffset now)
 {
-    private Transfer(TransferId id, AccountId from, AccountId to, int points, DateTimeOffset madeAt) : base(id)
-    {
-        From = from;
-        To = to;
-        Points = points;
-        MadeAt = madeAt;
-    }
+    if (from == to) return new TransferToTheSameAccount(from);
 
-    private Transfer() { }
-
-    public AccountId From { get; private set; } = null!;
-    public AccountId To { get; private set; } = null!;
-    public int Points { get; private set; }
-    public DateTimeOffset MadeAt { get; private set; }
-
-    public static Result<Transfer> Make(TransferId id, AccountId from, AccountId to, Points points, DateTimeOffset now)
-    {
-        if (from == to) return new TransferToTheSameAccount(from);
-
-        var transfer = new Transfer(id, from, to, points.Count, madeAt: now);
-        transfer.AddDomainEvent(new TransferMadeDomainEvent(id, from, to, points, now));
-        return transfer;
-    }
-
-    /// <summary>The same request again is fine: it was already done. The same id for another request is refused.</summary>
-    public Result AcceptRepeat(AccountId from, AccountId to, int points)
-    {
-        if (From != from || To != to || Points != points) return new TransferAlreadyMadeDifferently(Id);
-
-        return Result.Ok;
-    }
+    var transfer = new Transfer(id, from, to, points.Count, madeAt: now);
+    transfer.AddDomainEvent(new TransferMadeDomainEvent(id, from, to, points, now));
+    return transfer;
 }
 
-public sealed record TransferMadeDomainEvent(TransferId TransferId, AccountId From, AccountId To, Points Points, DateTimeOffset MadeAt)
-    : DomainEvent;
+/// <summary>The same request again is fine: it was already done. The same id for another request is refused.</summary>
+public Result AcceptRepeat(AccountId from, AccountId to, int points)
+{
+    if (From != from || To != to || Points != points) return new TransferAlreadyMadeDifferently(Id);
 
-public sealed record TransferAlreadyMadeDifferently(TransferId TransferId)
-    : Error("bonus.transfer.already-made-differently", "Another transfer has already been made under this id.");
-
-public sealed record TransferToTheSameAccount(AccountId AccountId)
-    : Error("bonus.transfer.same-account", "Points cannot move to the account they come from.");
+    return Result.Ok;
+}
 ```
 <!-- /snippet -->
 
@@ -298,15 +267,10 @@ public sealed class CreditTheRecipient(IAccountRepository accounts) : IDomainEve
 ```
 <!-- /snippet -->
 
-**What a repeat answers.** The same id with the same sender, recipient and points: success, the same answer as the first
-time, and nothing changes — even if an account has been frozen or emptied since. The same id with other data:
-`bonus.transfer.already-made-differently` (409). A refused transfer is not stored, so sending it again judges it afresh.
-
-**Why `LockAsync`, and why first.** It locks both accounts in the order of their ids until the commit, so transfers over
-the same accounts wait in turn instead of conflicting or deadlocking, and a second copy of the request waits and then
-reads the stored transfer. What makes a transfer happen once is its id: it is the primary key. Two commands with one id
-that share no account do not wait for each other; the second insert breaks the key, the command is repeated and answers
-by the stored transfer: success for the same data, `bonus.transfer.already-made-differently` for other data.
+**What a repeat answers.** The same id with the same data: success, and nothing changes, even if an account has been
+frozen or emptied since; with other data: `bonus.transfer.already-made-differently` (409). A refused transfer is not
+stored, so sending it again judges it afresh. **The id is what makes it happen once** (the primary key); `LockAsync` first
+makes transfers over the same accounts wait in turn, so a second copy of the request reads the stored one.
 
 ## Tests: the rules as sentences
 

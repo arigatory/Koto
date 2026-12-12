@@ -75,19 +75,15 @@ HTTP 409  { "success": false, "result": null, "errors": [ { "code": "shop.order.
 | code contains `.already-` or ends with `.conflict` (`general.aggregate.conflict` after the command repeats ran out) | 409 |
 | code ends with `.unauthorized` / `.forbidden` | 401 / 403 |
 | code ends with `.rate-limited` / `.upstream-unavailable` / `.upstream-timeout` / `.upstream-failed` | 429 / 503 / 504 / 502 |
-| Koto's own codes, by the whole code: `general.method.not-allowed`, `general.media-type.unsupported`, `general.server.internal-error` / `general.server.failed`, `general.server.unavailable`, `general.response.empty` / `general.remote.unknown-error` (a domain's `*.not-allowed` stays 422) | 405, 415, 500, 503, 502 |
 | code starts with `general.` or `validation.` — a request not understood; a `field` does not change the status | 400 |
 | anything else — a business rule said no | 422 (`FallbackStatusCode`) |
-| an exception mapped with `Map<TException>(e => error)` | the status of that error's code |
-| a request aborted by the client | 499, no body |
-| an answer no endpoint wrote (401, 403, unknown route, 405, 415, 429, 500, 503) | its own status and code; another 4xx `general.request.refused`, 5xx `general.server.failed` (`details.status`) |
-| any other exception (`UseKotoApi` / `UseKotoErrorResponses`) | 500 |
 
+Exceptions, aborted requests, answers no endpoint wrote and the library's own codes: the Koto.Api.AspNetCore README.
 Configure with `AddKotoApi(o => o.Map(...))` / `AddKotoAspNetCore(o => o.Map(...))`. Map an exception only when a client can act on it.
 
 ## 6. Clients
 
-- Branch on the status: 2xx is the result (204: none), 4xx/5xx the envelope — switch on `errors[].code`, read `details`, show `message` at the input named by `field`, the rest globally. One helper: `if (res.ok) return res.status === 204 ? undefined : res.json(); throw toEnvelope(await res.json().catch(() => null), res.status)` — a body that is not an envelope (a proxy's page) becomes an error from the status.
+- Branch on the status: 2xx is the result (204: none), 4xx/5xx the envelope — switch on `errors[].code`, read `details`, show `message` at the input named by `field`, the rest globally.
 - Another Koto service: `ServiceHttpClient.ReadResultAsync<T>(Http.GetAsync(…, ct), ct)` → `Result<T>` ([dotnet-service.md](dotnet-service.md#calling-another-service)).
 
 ## 7. Tests
@@ -98,5 +94,8 @@ Configure with `AddKotoApi(o => o.Map(...))` / `AddKotoAspNetCore(o => o.Map(...
 
 ## Migration
 
-`docs/migrations/0.4-to-0.5.md` in the Koto repo, a section per preview, with what the compiler does not catch. Bump
-every Koto package at once, build, start once, run the tests, do what they say.
+Guide with before/after code, a section per preview:
+https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md. Bump every Koto package at once, build, start
+once, run the tests, do what they say. What they do not say, and clients see (preview.9 → preview.10): a success is the
+result itself (void: 204); a missing non-nullable request value is 400 `general.value.is-required`; a domain refusal bound
+to a field is 422.

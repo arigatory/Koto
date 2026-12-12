@@ -169,7 +169,8 @@ protected override async ValueTask<ICommandBase> ToCommandAsync(HoldRequested re
 }
 
 // The wallet's own codes for "no". Anything else is unknown.
-private static bool IsRefusal(IReadOnlyList<Error> errors) => errors.Any(e => e.Code is "wallet.account.insufficient-funds");
+private static bool IsRefusal(IReadOnlyList<Error> errors) =>
+    errors.Count > 0 && errors.All(e => e.Code is "wallet.account.insufficient-funds");
 ```
 
 The claim is renewed while the call runs. A retry after a crash calls again, so the call must be idempotent. Nothing
@@ -278,7 +279,9 @@ an event published from an HTTP request carries that request's `X-Correlation-ID
 3. only then the dead letter queue.
 
 A consumer does not throw to be retried: its command answers, and `IsTooEarly(errors)` says which refusal means "not
-yet" (see [Implementing a consumer](#implementing-a-consumer)). A hand-written Wolverine handler throws; a silent
+yet" (see [Implementing a consumer](#implementing-a-consumer)). The one exception a consumer throws on purpose is a saga
+step with no command to return (the other system's answer is unknown): a scheduled job makes that step, and a rule of the
+service discards the message (below). A hand-written Wolverine handler throws; a silent
 `return` loses the message for good.
 
 A handler that calls an outside system (SMTP, a cache) gives itself a longer tail with Wolverine's rule for one

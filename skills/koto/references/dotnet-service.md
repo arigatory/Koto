@@ -202,7 +202,6 @@ Without the generic host: `services.AddLogging()`, `provider.ValidateKoto()` aft
 | Consume an integration event | `IntegrationEventConsumerBase<TEvent>` in the infrastructure/host project (below) |
 | A command needs to call another system and record the result (hold money in a wallet) | [sagas-and-outcomes.md](sagas-and-outcomes.md) |
 | Work after the commit (a letter, a cache entry) | an integration event the service consumes itself. It waits in the store across deployments, so it is versioned; outside the contract assemblies it never reaches Kafka |
-| Retries for an outside system (SMTP) | `opts.Policies.OnException<SmtpException>()…` anywhere (Koto's catch-all policy applies last), or for one handler `public static void Configure(HandlerChain chain) => chain.OnException<SmtpException>().ScheduleRetry(TimeSpan.FromMinutes(1)).Then.MoveToErrorQueue();`. Dead letters: `IMessageStore.DeadLetters` (`QueryAsync`, `ReplayMatchingAsync`) or `dotnet run -- storage replay` with `return await app.RunJasperFxCommands(args);` |
 | Production idempotency | `AddPostgresProcessedMessageStore(cs)` (table `koto.consumed_messages`) |
 
 ```csharp
@@ -218,8 +217,8 @@ public sealed class PaymentConsumer(ICqrsDispatcher dispatcher, IProcessedMessag
 ```
 
 Once per (consumer class, `EventId`). A refusal is an answer: marked, logged at `Warning` — except
-`general.aggregate.conflict` and what `IsTooEarly` recognises, which are retried. A failed attempt is one line (2014, or
-2015 under `AddLoggingBehavior`) that leaves what follows to the retry policy: by default retries, then dead letter.
+`general.aggregate.conflict` and what `IsTooEarly` recognises, which are retried. After an exception (line 2014 or 2015)
+the retry policy decides: by default retries, then dead letter.
 The correlation travels in the `correlation-id` header (`CorrelationContext.Current`).
 
 **One message, one command, one commit.** The mark is written only in the transaction of an attempt of the command
@@ -228,16 +227,10 @@ command, a behavior before `AddTransactionBehavior()` that commits in a scope of
 `ToCommandAsync`. Instead: an audit row is written by a domain event handler; a command that must follow is the next
 message (an integration event); what must survive a refusal is the command's outcome.
 
-Wolverine keeps a handled message in `wolverine_incoming_envelopes` for 5 minutes with `status = 'Handled'`: the queue is
-empty when no row has `status <> 'Handled'`.
-
 How long a message waits after a process dies, and the mode for one replica: [sagas-and-outcomes.md](sagas-and-outcomes.md#after-a-crash).
 
-Marten: `AddKotoMarten(cs, opts => opts.Schema.For<Receipt>())` (every stored document type) + `UseKotoInProcessMessaging`,
-**no** `UseKotoDurableOutbox`; `DaemonMode.HotCold` with several replicas. Outside `Development` it checks the schema on
-start: migrate it, or `.ApplyAllDatabaseChangesOnStartup()`. The library's own tables create themselves (the user may
-create tables). `AddKotoObservability()` exports spans and `koto.requests`, `koto.errors`, `koto.conflicts`,
-`koto.transaction.duration`, `koto.transaction.http_calls`.
+Marten: `AddKotoMarten(cs, …)` + `UseKotoInProcessMessaging`, **no** `UseKotoDurableOutbox` (document types, schema,
+daemon: its README).
 
 ## Calling another service
 

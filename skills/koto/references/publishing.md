@@ -8,8 +8,8 @@ Repo: github.com/arigatory/Koto — the canonical source; work from a clone of i
 2. A public API change: the guide `docs/migrations/<from>-to-<to>.md` (English, before/after code), `PLAN.md` (Russian),
    `PackageReleaseNotes` in `src/Directory.Build.props`, «Upgrading from …» in affected READMEs, `skills/koto/`
    (`koto-version` in its frontmatter).
-3. Bump `<Version>` in `src/Directory.Build.props`, commit, tag `vX.Y.Z`, `git push origin main --tags`. Test fully and
-   `dotnet pack` in Release first: a published version can only be unlisted.
+3. Bump `<Version>` in `src/Directory.Build.props`; test fully and `dotnet pack` in Release (a published version can only
+   be unlisted). Push `main` and wait for a green CI on `main`; only then tag `vX.Y.Z` and push the tag.
 4. `publish.yml` runs on the tag: build, test, pack with the version of the tag, push all packages with nuget.org
    **Trusted Publishing** (OIDC; a policy for `arigatory/Koto` + `publish.yml`, glob `Koto.*`; no API key). A 403 means
    the policy is missing: https://www.nuget.org/account/apikeys.

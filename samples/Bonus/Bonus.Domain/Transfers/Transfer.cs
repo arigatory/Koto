@@ -5,7 +5,6 @@ namespace Bonus.Domain.Transfers;
 
 public sealed record TransferId(Guid Value) : StronglyTypedId<Guid>(Value);
 
-#region snippet:transfer
 /// <summary>Points moved from one account to another. Its id comes from the client, so a repeat is recognised.</summary>
 public sealed class Transfer : AggregateRoot<TransferId>
 {
@@ -24,6 +23,7 @@ public sealed class Transfer : AggregateRoot<TransferId>
     public int Points { get; private set; }
     public DateTimeOffset MadeAt { get; private set; }
 
+    #region snippet:transfer
     public static Result<Transfer> Make(TransferId id, AccountId from, AccountId to, Points points, DateTimeOffset now)
     {
         if (from == to) return new TransferToTheSameAccount(from);
@@ -40,6 +40,7 @@ public sealed class Transfer : AggregateRoot<TransferId>
 
         return Result.Ok;
     }
+    #endregion
 }
 
 public sealed record TransferMadeDomainEvent(TransferId TransferId, AccountId From, AccountId To, Points Points, DateTimeOffset MadeAt)
@@ -50,4 +51,3 @@ public sealed record TransferAlreadyMadeDifferently(TransferId TransferId)
 
 public sealed record TransferToTheSameAccount(AccountId AccountId)
     : Error("bonus.transfer.same-account", "Points cannot move to the account they come from.");
-#endregion

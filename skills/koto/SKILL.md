@@ -23,7 +23,7 @@ Koto is a suite of 14 NuGet packages (MIT, `net10.0`) by arigatory: aggregates, 
 **Version line: 0.5.0-preview.10.** Install with `--prerelease` and keep every Koto package on the same version. Pre-1.0: preview bumps break things — read `docs/migrations/0.4-to-0.5.md` in the Koto repo before upgrading.
 
 Sources of truth, in priority order:
-1. `samples/Shop` in the Koto repo (github.com/arigatory/Koto) — compiled and tested on every commit. When in doubt, write it the way the sample does.
+1. `samples/Shop` (a service) and `samples/Bonus` (a worker: a saga with a partner, a transfer) in the Koto repo (github.com/arigatory/Koto) — compiled and tested on every commit. When in doubt, write it the way the sample does.
 2. Package READMEs (`src/<Package>/README.md`, the same text as the nuget.org page). **For a signature not shown here, read the README; never guess from memory of MediatR, ErrorOr or FluentResults.**
 3. This skill — conventions and the shape of the wiring.
 
@@ -92,11 +92,7 @@ Do not memorise these: build, start, run the tests, do what the message says.
 | An endpoint's `Answer` names every concrete outcome; an outcome is never the body | `KOTO009` / `KOTO010` |
 | Presence of request values (body, route, query string, header): `T` required, `T?` optional (a value-type property outside the constructor: mark it `required`) | strict binding → 400 `general.value.is-required` with `field` |
 | A body that cannot be read, a value not of its type | `general.request.malformed` |
-| One handler per command/query, bare non-nullable result | start-up check |
-| Dependencies of handlers and behaviors registered | start-up check (reads constructors) |
-| Behaviors in order Logging → Validation → Transaction | start-up check |
-| Validators only for commands/queries, only with `AddValidationBehavior()` | start-up check |
-| `IUnitOfWork` registered ⇒ `AddTransactionBehavior()` | start-up check |
+| Wiring: one handler per command/query with a bare non-nullable result, its dependencies registered, behaviors in order Logging → Validation → Transaction, validators only for commands/queries with `AddValidationBehavior()`, `IUnitOfWork` ⇒ `AddTransactionBehavior()` | start-up checks |
 | Every domain event has an `IDomainEventHandler<T>` of its own type or `[NoHandler]` | start-up check |
 | An event that other events derive from has no handler of its own (make it `abstract`); a query handler takes no `IUnitOfWork` | start-up check |
 | Every integration event has a consumer in the service or a Kafka topic | start-up check; the commit throws on one without a route |
@@ -124,7 +120,7 @@ Where code written from memory of other libraries goes wrong.
 7. **Strongly-typed IDs** (`sealed record OrderId(Guid Value) : StronglyTypedId<Guid>(Value)`, write `New()` yourself) inside the domain; raw `Guid` in commands and results.
 8. **Time is a parameter:** `DateTimeOffset now` from `TimeProvider` in the handler; a domain event has no clock; an integration event sets `OccurredAt`.
 9. **Repositories are application ports** (`IRepository<Order, OrderId>`): `Add`/`Delete` sync, `GetByIdAsync` → `TAgg?`.
-10. **One command, one transaction, one changed aggregate.** A second one: read it as an argument, or change it in an `IDomainEventHandler<TEvent>` — [the rules](references/domain-as-spec.md#a-rule-over-two-aggregates). A sequence of commands is the caller's. A command that writes nothing is a query.
+10. **One command, one transaction, one changed aggregate.** A second one: read it as an argument, or change it in an `IDomainEventHandler<TEvent>` — [the rules](references/domain-as-spec.md#a-rule-over-two-aggregates). A sequence of commands is the caller's. A command that writes nothing is a query (`IQuery<T>`; a `QueryEndpoint` may `Post`).
 11. **A value the handler needs, the handler parses** and binds: `return email.Errors.ForField(nameof(command.Email));`. A validator is for what never reaches the domain.
 12. **A command may run more than once** (a lost write race repeats it): an HTTP write or a message must be safe to repeat — a key from the operation, never `Guid.NewGuid()` per attempt. The transaction holds a pooled connection, so call other systems before or after the command, never inside; when the result must be recorded, it is a saga: [references/sagas-and-outcomes.md](references/sagas-and-outcomes.md). A short computation without network (a password hash) may stay inside.
 13. **One road.** Only the Koto unit of work commits. A domain event stays in the service; an integration event (versioned) leaves with the commit and needs a consumer or a Kafka topic — also work after the commit (a letter). Wolverine handlers and consumers send a command and never touch storage.

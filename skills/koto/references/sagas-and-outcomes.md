@@ -76,20 +76,22 @@ cancel** — ours + theirs is never above what there was. All code below is `sam
 |---|---|---|---|
 | Choose when | the other side only sets aside; the client has nothing until you confirm | the client has it at once; the system cancels by key **and forbids a later effect under that key** | the client has it at once; no such cancel |
 | States | `AwaitingHold` → `Credited` / `Refused`, maybe with a release pending | `AwaitingPartner` → `Cancelling` → `Refused` / `Credited` | `AwaitingPartner` → `Credited` / `Refused` |
+| Ours changes | only after the hold is confirmed | at once, in the intent | at once, in the intent |
 | The deadline | refuses at once; the release is pending | starts the cancel; returns nothing | changes nothing; a person is told |
 | The job repeats | the hold; the release | the effect; the cancel | the effect, for as long as it takes |
 
 The other system applies a key once and repeats its answer, refusals included. A cancel (a release) of a key it has not
 seen succeeds and forbids the key, or a request still on its way lands after it; a hold may instead expire there by
-itself. A system that can do neither is kind 3. It keeps a key and its ban at least as long as an operation may wait on
+itself — then a release of an expired or unknown key answers success, or it is repeated for ever. A system that can do
+neither is kind 3. It keeps a key and its ban at least as long as an operation may wait on
 your side: one that forgets keys after a day credits a repeat again. Without a key, do not call it automatically.
 
 ### The intent
 
-A command saves the aggregate in its waiting state with your own change (points debited), and a domain event handler
-publishes the request: one transaction. It answers at once with the operation; the client reads the outcome by the id
+A command saves the aggregate in its waiting state, with your own debit if the table says "at once", and a domain event
+handler publishes the request: one transaction. It answers at once with the operation; the client reads the outcome by the id
 (`awaiting-partner`, `cancelling`, `credited`, `refused` with a reason). The id comes from the client and is the key of
-every call to the partner. Lock the account, then look the operation up, as
+every call to the partner (`WithIdempotencyKey`). Lock the account, then look the operation up, as
 [the transfer](domain-as-spec.md#a-transfer-two-aggregates-that-change-together) does: the same data again is success
 with the operation **as it is now** (it may say `credited` this time), other data is a refusal with your own code
 (`bonus.withdrawal.already-requested-differently`). `general.aggregate.already-exists` is the library's answer where the
@@ -136,38 +138,16 @@ public static bool IsRefusal(IReadOnlyList<Error> errors, IReadOnlyCollection<st
 ```
 <!-- /snippet -->
 
-- **Refused** only by a 4xx whose every code the contract lists for that call. Never "any failure", never "any 4xx".
-  The partner's codes are data (the refusal reason), not errors of your catalog — declared there, they show in the
+- Never "any failure", never "any 4xx": the contract lists the codes of each call. The partner's codes are data (the refusal reason), not errors of your catalog — declared there, they show in the
   domain map as your answers. Test every row of the `Koto.Infrastructure.Http` error table through the real client
   (`Bonus.Tests/IsRefusalTests.cs`).
-- **Confirmed** only by the partner: a 2xx that names the key it applied. A proxy's page or a 204 is unknown.
+- **Confirmed** only by the partner: a 2xx that names the key it applied. A proxy's page or a 204 is unknown, and so is a
+  2xx that is not JSON (`ReadResultAsync` throws `JsonException`: catch it). On 429 and 5xx drop the body:
 - A partner with its own error format: override `MapErrorResponse`. A partner that is your own Koto service keeps its
   refusal as an outcome (above): a rolled-back refusal may answer the next call differently.
 
 <!-- snippet:bonus/saga-partner-client -->
 ```csharp
-// The key makes the call safe to repeat: the client's own retries, the message's and the job's all send the same one.
-private async Task<Result> ApplyAsync(string path, string key, object? body, CancellationToken ct)
-{
-    var request = new HttpRequestMessage(HttpMethod.Post, path) { Content = body is null ? null : JsonContent.Create(body) }
-        .WithIdempotencyKey(key);
-
-    Result<Applied> answer;
-    try
-    {
-        answer = await ReadResultAsync<Applied>(SendAsync(request, ct), ct);
-    }
-    catch (JsonException)
-    {
-        return new PartnerAnswerNotUnderstood();   // a 2xx that is not the partner's JSON
-    }
-
-    if (answer.IsFailure) return answer.Errors;
-
-    // A success counts only when it names the key the partner applied.
-    return answer.Value.Key == key ? Result.Ok : new PartnerAnswerNotUnderstood();
-}
-
 // A refusal is a 4xx with the partner's code. On 429 and 5xx the body is not read, whatever it says: the call may
 // have been applied, so the answer is read by its status alone — unknown.
 private async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
@@ -176,8 +156,6 @@ private async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, Ca
     if (response.StatusCode == HttpStatusCode.TooManyRequests || (int)response.StatusCode >= 500) response.Content = null;
     return response;
 }
-
-private sealed record Applied(string? Key);
 ```
 <!-- /snippet -->
 
@@ -195,8 +173,7 @@ public sealed class CreditAtThePartner(ICqrsDispatcher dispatcher, IProcessedMes
 ```
 <!-- /snippet -->
 
-**No dead letters after an outage.** The message is the fast path and the job makes the step, so a message whose step the
-partner did not answer is neither retried nor kept — a rule of the service in `UseWolverine`:
+**No dead letters after an outage** — a rule of the service in `UseWolverine`:
 
 <!-- snippet:bonus/saga-discard -->
 ```csharp
@@ -211,8 +188,18 @@ It costs one `Error` line a message. Only the consumer of a step that a job make
 
 ### The job: the guarantee and the only clock
 
-`scheduling.AddJob<SettleWithdrawals>("0/15 * * * * ?")`. It takes every operation that waits in the database, makes the
-step, and applies the deadline from the time the intent was recorded — **only the job does**.
+It takes every operation that waits in the database, makes the step, and applies the deadline from the time the intent was
+recorded — **only the job does**.
+
+<!-- snippet:bonus/saga-wiring -->
+```csharp
+// The jobs are the guarantee: every 15 seconds each waiting withdrawal and top-up gets its step. Nothing here depends
+// on a message arriving.
+builder.Services.AddKotoScheduling(s => s
+    .AddJob<SettleWithdrawals>("0/15 * * * * ?")
+    .AddJob<SettleTopUps>("0/15 * * * * ?"));
+```
+<!-- /snippet -->
 
 <!-- snippet:bonus/saga-job -->
 ```csharp
@@ -272,8 +259,9 @@ public sealed class SettleWithdrawals(IServiceScopeFactory scopes, TimeProvider 
 
 - **A command of the job may arrive after the consumer's outcome**: each checks the state and does not trust what the job
   read. Every outcome command is idempotent by the state.
-- **Who waits is one expression** in the domain (`Withdrawal.WaitsForThePartner`), used by the repository's query and by
-  the test double: with two copies the test checks its own. Pages are cut by the id; `>` does not compile for a typed
+- **Who waits is one expression** in the domain (`WaitsForThePartner`: `AwaitingPartner || Cancelling` for a withdrawal,
+  `AwaitingHold || ReleasePending` for a top-up): a state left out gets no step and no line, it waits in silence. The
+  repository's query and the test double both use it: with two copies the test checks its own. Pages are cut by the id; `>` does not compile for a typed
   id: `var lastId = new WithdrawalId(last); waiting.Where(w => w.Id.CompareTo(lastId) > 0).OrderBy(w => w.Id)`. The
   queries and the repository: `Bonus.Application/Withdrawals/WaitingWithdrawals.cs`, `Bonus.Worker/Storage/Repositories.cs`.
 - **Nothing waits in silence**: a code you did not list is unknown for ever. Once a run, one `Error` line counts all that
@@ -285,22 +273,6 @@ public sealed class SettleWithdrawals(IServiceScopeFactory scopes, TimeProvider 
 Kind 2. A credit confirms only from `AwaitingPartner` (a late success while cancelling changes nothing: the cancel's
 answer decides); the partner's own refusal returns the points from either waiting state. A command whose method returns
 points locks the account first.
-
-<!-- snippet:bonus/saga-states -->
-```csharp
-public enum WithdrawalStatus
-{
-    /// <summary>The points have left the account; the partner has not answered yet.</summary>
-    AwaitingPartner,
-
-    /// <summary>The deadline has passed and the partner is asked to cancel. Nothing has come back yet.</summary>
-    Cancelling,
-
-    Credited,
-    Refused,
-}
-```
-<!-- /snippet -->
 
 <!-- snippet:bonus/saga-deadline-cancel -->
 ```csharp
@@ -390,7 +362,7 @@ ICommand? command = waiting switch
 ```
 <!-- /snippet -->
 
-The partner's own refusal leaves nothing to release. Capturing a hold later is a new intent of kind 2 or 3.
+A release has no refusal: everything but success is repeated. The partner's own refusal of a hold leaves nothing to release. Capturing a hold later is a new intent of kind 2 or 3.
 
 ### Around it
 
@@ -406,9 +378,6 @@ The partner's own refusal leaves nothing to release. Capturing a hold later is a
 
 ## After a crash
 
-After a crash Wolverine (`Balanced`, the default) takes over a dead node's messages once the node is declared stale.
-With one replica, `opts.Durability.Mode = DurabilityMode.Solo` takes them over at start — advised, not required: the
-saga's outcome comes from the job either way. During a deployment with overlap two Solo nodes run together and a message
-may be handled twice: Koto's consumers are ready for that, a plain Wolverine handler must be idempotent. Several
-replicas: lower `StaleNodeTimeout` with care, a small value ejects a node that only paused. A message whose command had
-committed is skipped without calling `ToCommandAsync`. Measured delays: the Koto.Messaging.Wolverine README.
+With one replica `opts.Durability.Mode = DurabilityMode.Solo` takes a dead node's messages over at start — advised, not
+required: the saga's outcome comes from the job either way. A message whose command had committed is skipped without
+calling `ToCommandAsync`. Overlapping replicas, stale nodes, measured delays: the Koto.Messaging.Wolverine README.

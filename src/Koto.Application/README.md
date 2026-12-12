@@ -204,13 +204,17 @@ what helps, and the failed result is logged at `Information` like any other.
 ### Locking two aggregates
 
 A command that changes two aggregates other commands change at the same time — a transfer from one account to another —
-loses races under load: each waits for the other's rows, the loser repeats, opposite transfers deadlock. It locks them
-first, once, at the start of the handler, before reading either:
+loses races under load: each waits for the other's rows, the loser repeats, opposite transfers deadlock. The command
+locks both first, once, at the start of the handler, before reading either:
 
 ```csharp
 await accounts.LockAsync([command.From, command.To], ct);
-var sender = await accounts.GetByIdAsync(command.From, ct);
 ```
+
+A transfer itself is an aggregate of its own with its id from the client: the command creates it, the handlers of its
+domain event change the two accounts, and the same request sent again is answered by the stored transfer
+([samples/Bonus](https://github.com/arigatory/Koto/tree/main/samples/Bonus)). A command that changes the sender itself
+would move the points again on a client's retry.
 
 `IRepository.LockAsync` / `IEventSourcedRepository.LockAsync` lock the rows in the order of their ids until the command
 commits or rolls back, so the commands wait in turn instead of conflicting, and never in a circle. A lock waits at most
@@ -219,7 +223,8 @@ PostgreSQL, Marten, `InMemoryRepository` of Koto.Testing); a hand-written reposi
 until it does. `LockAsync` throws `InvalidOperationException` outside the transaction of a command, when called a second
 time in the same transaction (put every id into one call), and over an aggregate the unit of work has already read (its
 version was read before the lock). When the second id is known only after reading the first aggregate, read the id
-without the aggregate first (a query), then lock both and load them.
+without the aggregate first (a query), then lock both and load them; if the reference differs now,
+`throw new DBConcurrencyException(…)` and the command repeats.
 
 Every attempt records how long it held its transaction in `koto.transaction.duration` (`koto.transaction.outcome`:
 `committed` / `rolled-back`); one held longer than `AddTransactionBehavior(slowTransaction: …)` (default 500 ms,
@@ -244,17 +249,33 @@ A domain event does not leave the transaction (ADR-040). `IUnitOfWork.CommitAsyn
 events off the aggregates and hands them to their `IDomainEventHandler<TEvent>`s (`DomainEventDispatcher`) in the same
 transaction, before it commits:
 
+<!-- snippet:bonus/transfer-handlers -->
 ```csharp
-public sealed class CreditTheRecipient(IAccountRepository accounts) : IDomainEventHandler<PointsSent>
+/// <summary>The sender gives the points: refused when frozen or short of points, and so is the transfer.</summary>
+public sealed class DebitTheSender(IAccountRepository accounts) : IDomainEventHandler<TransferMadeDomainEvent>
 {
-    public async Task<AppResult> HandleAsync(PointsSent sent, CancellationToken ct)
+    public async Task<AppResult> HandleAsync(TransferMadeDomainEvent made, CancellationToken ct)
     {
-        var recipient = await accounts.GetByIdAsync(sent.To, ct);
-        if (recipient is null) return new AccountNotFound(sent.To);
-        return recipient.Receive(sent.Points);
+        var sender = await accounts.GetByIdAsync(made.From, ct);
+        if (sender is null) return new AccountNotFound(made.From.Value);
+
+        return sender.Send(made.Points);
+    }
+}
+
+/// <summary>The recipient takes the points: refused when frozen, and so is the transfer.</summary>
+public sealed class CreditTheRecipient(IAccountRepository accounts) : IDomainEventHandler<TransferMadeDomainEvent>
+{
+    public async Task<AppResult> HandleAsync(TransferMadeDomainEvent made, CancellationToken ct)
+    {
+        var recipient = await accounts.GetByIdAsync(made.To, ct);
+        if (recipient is null) return new AccountNotFound(made.To.Value);
+
+        return recipient.Receive(made.Points);
     }
 }
 ```
+<!-- /snippet -->
 
 - A handler handles one concrete event: Koto finds handlers by the exact type of the event, so a handler of
   `DomainEvent`, of an abstract event, of an interface or of an event that other events derive from would not run for
