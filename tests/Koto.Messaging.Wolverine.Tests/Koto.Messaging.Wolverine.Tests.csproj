@@ -29,6 +29,13 @@
   <ItemGroup>
     <!-- Docker tests carry the trait Integration. -->
     <Compile Include="..\Shared\TestDocker.cs" Link="Shared\TestDocker.cs" />
+    <!-- Retries of the container start; one failed test and skips instead of a failure per test if it never starts. -->
+    <Compile Include="..\Shared\ContainerStart.cs" Link="Shared\ContainerStart.cs" />
+    <Compile Include="..\Shared\DockerTestFramework.cs" Link="Shared\DockerTestFramework.cs" />
+    <AssemblyAttribute Include="Xunit.TestFrameworkAttribute">
+      <_Parameter1>Koto.Tests.Shared.DockerTestFramework</_Parameter1>
+      <_Parameter2>$(AssemblyName)</_Parameter2>
+    </AssemblyAttribute>
   </ItemGroup>
 
   <ItemGroup>
