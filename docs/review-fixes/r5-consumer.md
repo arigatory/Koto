@@ -472,3 +472,14 @@ Marten добавлен отдельный тест, в котором перв�
 правок не потребовали. Отложенный тест на 1104 в хранилище в памяти дописан:
 `Koto.Testing.Tests/InMemoryDuplicateKeyWarningTests.A_duplicate_that_gave_up_says_which_aggregate_was_stored_already`.
 
+
+### Оркестратор, после слияния: текст строк 2014 и 2015
+
+Обе строки обещали «the event will be retried or moved to the dead letter queue», хотя что будет дальше, решает политика
+повторов (у сервиса может быть своё правило по типу исключения, в том числе `Discard()`). Теперь обе кончаются так:
+«…attempt {Attempt}; the retry policy decides what follows: by default the event is retried, then moved to the dead
+letter queue». Так же поправлены XML-док класса и комментарий у `throw` в `IntegrationEventConsumerBase`. Тест
+`IntegrationEventConsumerBaseTests.A_failed_attempt_says_the_retry_policy_decides_what_follows_and_names_the_default`
+(обе строки), красный до правки. README, скилл и руководство миграции текст строк не цитируют, правок не нужно.
+Строку 2013 («has not answered yet… the event will be retried») не трогал: в задании её нет; она обещает повтор так же
+безусловно.
