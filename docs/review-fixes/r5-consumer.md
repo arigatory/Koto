@@ -9,6 +9,7 @@
 | `3ca124f` | Находка 1 и мелочь 3: отметка только в транзакции попытки команды, любой другой коммит в потоке консьюмера — исключение; одно состояние потока в одном `AsyncLocal`; тесты |
 | `902a7af` | Цена команды: диспетчер передаёт вызов аргументами, без замыкания на каждую отправку |
 | `cc14650` | Консьюмер, вызванный внутри команды, не прячет эту команду: его команда остаётся вложенной |
+| `f71c18a` | По замечаниям оркестратора: пометка потока живёт в шаге — `OnlyTheCommandCommits` выполняет шаг и завершает его поток; отметка перестаёт действовать вместе с отправкой |
 
 ## Сделано
 
@@ -21,7 +22,9 @@
 
 **Исправление.** Датчик стоит там, где начинается любой коммит: `CommandTransaction.EnsureTheCommandCommits()`. Его
 зовут все три единицы работы (EF Core, Marten, в памяти), сигнатура не изменилась. Консьюмер сообщает потоку, что в нём
-идёт сообщение, новым публичным членом `CommandTransaction.OnlyTheCommandCommits(consumer, commandSent)`:
+идёт сообщение, новым публичным членом `CommandTransaction.OnlyTheCommandCommits(consumer, commandSent, step)`. Он
+помечает поток, выполняет шаг и в `finally` завершает поток: пометка не переживает шаг и не попадает в поток
+вызывающего.
 
 | Шаг консьюмера | Что коммитит в потоке | Иначе |
 |---|---|---|
@@ -106,8 +109,9 @@ BenchmarkDotNet ShortRun, `Program.cs` из `bench-before`, пакеты вет�
 | Критерий | Доказательство |
 |---|---|
 | 1. Тест по пробе N5 на EF и Marten, красный без исправления | `Koto.Messaging.Wolverine.Postgres.Tests/OneRoad/SideCommitInTheConsumersFlowTests.A_behavior_that_commits_before_the_commands_transaction_throws_and_the_retry_does_the_work` и одноимённый в `Koto.EventSourcing.Marten.Tests/SideCommitInTheConsumersFlowTests`. Конвейер `AddLoggingBehavior().AddBehavior(audit).AddTransactionBehavior()`, аудит коммитит в своём scope, команда падает один раз. До исправления (EF): `Expected …Runs… to be 2, but found 1`, `Expected CountParcelsAsync(db, label) to be 1L, but found 0L`, нет текста исключения. Marten: `Runs … found 1`, `Balance to be 6, but found 10`. После: исключение с текстом, строки аудита нет, команда выполнена дважды (сбой и успех), работа записана один раз, отметка стоит |
-| 2. Коммит в потоке консьюмера вне попытки — исключение с понятным текстом | Те же два теста на Postgres; без базы: `Koto.Messaging.Wolverine.Tests/OneCommitPerMessageTests` (5 тестов: один коммит на сообщение; behavior перед транзакцией — исключение, событие не отмечено, следующая доставка делает работу; команда из `ToCommandAsync` не коммитит; после сообщения поток не консьюмера; консьюмер внутри команды) и `Koto.Application.Tests/CommandFlowTests` (9 тестов) |
-| 3. Отметка едет с попыткой, которая закоммитила; прежние гарантии зелёные | EF: `SideCommitInTheConsumersFlowTests.A_command_that_loses_a_race_at_commit_is_repeated_and_its_mark_commits_with_the_attempt_that_wins` (триггер даёт `40001` на COMMIT после записи отметки; команда выполнена дважды в одной доставке, отметка одна). Marten: `MartenWithWolverineTests.A_consumer_whose_command_loses_a_version_race_once_deposits_exactly_once` (теперь считает доставки: одна). Все прежние: `Koto.Messaging.Wolverine.Postgres.Tests` 77/77, `Koto.EventSourcing.Marten.Tests` 52/52, `Koto.Infrastructure.EFCore.Tests` 67/67, `Koto.Messaging.Wolverine.Tests` 56/56 (с Kafka) |
+| 2. Коммит в потоке консьюмера вне попытки — исключение с понятным текстом | Те же два теста на Postgres; без базы: `Koto.Messaging.Wolverine.Tests/OneCommitPerMessageTests` (8 тестов: один коммит на сообщение; behavior перед транзакцией — исключение, событие не отмечено, следующая доставка делает работу; команда из `ToCommandAsync` не коммитит; после сообщения поток не консьюмера; консьюмер внутри команды; задача, пережившая шаг, свободна и отметку не несёт) и `Koto.Application.Tests/CommandFlowTests` (13 тестов) |
+| 2а. Пометка не переживает шаг (замечания оркестратора) | См. «Ревью»: пять тестов, красные без правки, три мутации |
+| 3. Отметка едет с попыткой, которая закоммитила; прежние гарантии зелёные | EF: `SideCommitInTheConsumersFlowTests.A_command_that_loses_a_race_at_commit_is_repeated_and_its_mark_commits_with_the_attempt_that_wins` (триггер даёт `40001` на COMMIT после записи отметки; команда выполнена дважды в одной доставке, отметка одна). Marten: `MartenWithWolverineTests.A_consumer_whose_command_loses_a_version_race_once_deposits_exactly_once` (теперь считает доставки: одна). Все прежние: `Koto.Messaging.Wolverine.Postgres.Tests` 77/77, `Koto.EventSourcing.Marten.Tests` 52/52, `Koto.Infrastructure.EFCore.Tests` 67/67, `Koto.Messaging.Wolverine.Tests` 59/59 (с Kafka) |
 | 4. Один `AsyncLocal`, замер, не дороже ревью 4 | Таблица выше: 2 752 Б ≤ 2 816 Б; время — см. оговорку о нагрузке |
 | 5. Шов `RunningCommand.TransactionIsOpen` сохранён | `NestedCommandException.cs`, `RunningCommand.TransactionIsOpen`: internal static bool, смысл прежний |
 | 6. Текст о побочном коммите называет единицу работы потока | `CommandFlowTests.A_commit_of_another_scope_inside_the_command_says_a_unit_of_work_of_the_flow_committed`; обновлены проверки текста в `CommitInTheHandlerTests` (EF), `SaveInsideTheCommandTests` (Marten), `InMemoryFailedCommitTests` (в памяти) |
@@ -121,10 +125,10 @@ inside OnRang`); без переноса `Running` в поток консьюм�
 
 - **Датчик в `EnsureTheCommandCommits()`, а не в участнике коммита.** Исключение раньше любой записи, одно место для
   трёх единиц работы и для своей единицы работы сервиса (рецепт Н5-3), одинаково в памяти и на базе.
-- **Публичный член, а не `InternalsVisibleTo`.** `CommandTransaction.OnlyTheCommandCommits(string consumer, bool
-  commandSent)` — в том же классе, через который пакеты уже говорят с состоянием потока (`CountOutgoingCall` —
-  Observability, `EnsureTheCommandCommits` — единицы работы). Friend-сборка спрятала бы связь версий пакетов. Вопрос
-  оркестратору задан в чате, ответа не ждал.
+- **Публичный член, а не `InternalsVisibleTo`.** `CommandTransaction.OnlyTheCommandCommits<T>(string consumer, bool
+  commandSent, Func<Task<T>> step)` — в том же классе, через который пакеты уже говорят с состоянием потока
+  (`CountOutgoingCall` — Observability, `EnsureTheCommandCommits` — единицы работы). Friend-сборка спрятала бы связь
+  версий пакетов. Оркестратор член принял и попросил форму с шагом (см. «Ревью»).
 - **Отметка осталась в `AsyncLocal` пакета Messaging**, в общий объект потока не переехала: `Koto.Application`
   пришлось бы держать непрозрачную ссылку на объект инфраструктуры. На пути HTTP-команды этого `AsyncLocal` нет.
 - **Вне потока консьюмера правило не менял.** Behavior перед `TransactionBehavior`, который коммитит в своём scope в
@@ -185,7 +189,15 @@ After:  Koto: a unit of work committed while Parcels.SplitAParcel.ToCommandAsync
 **4. A task that outlives its command no longer sees it.** After the command returns, such a task gets `null` from
 `CommandTransaction.CountOutgoingCall()` and may send a command (before: `NestedCommandException` forever).
 
-**5. New public member:** `CommandTransaction.OnlyTheCommandCommits(string consumer, bool commandSent)`.
+**5. New public member:**
+
+```csharp
+public static Task<T> CommandTransaction.OnlyTheCommandCommits<T>(string consumer, bool commandSent, Func<Task<T>> step)
+```
+
+It runs a step of a consumer's message. While the step runs, only an attempt of the consumer's command commits in its
+flow (`commandSent: true`), or nothing does (`commandSent: false`, the consumer computes the command). The rule ends
+with the step. `IntegrationEventConsumerBase` calls it; a service needs it only for a consumer base class of its own.
 
 ## Тексты для README, скилла, руководства миграции
 
@@ -203,8 +215,10 @@ After:  Koto: a unit of work committed while Parcels.SplitAParcel.ToCommandAsync
 > A unit of work calls `CommandTransaction.EnsureTheCommandCommits()` first thing in `CommitAsync`. It throws when the
 > commit is not the one `TransactionBehavior` makes for the command whose transaction is open in this flow (a commit
 > from the handler, from a domain event handler, from a unit of work of another scope), and, in the flow of a consumer's
-> message, for any commit outside an attempt of the consumer's command. A consumer of messages marks its flow with
-> `CommandTransaction.OnlyTheCommandCommits(consumer, commandSent)`; `IntegrationEventConsumerBase` does it for you.
+> message, for any commit outside an attempt of the consumer's command. A consumer of messages runs its two steps
+> through `CommandTransaction.OnlyTheCommandCommits(consumer, commandSent, step)`: computing the command
+> (`commandSent: false`, nothing commits) and sending it (`commandSent: true`, only an attempt of that command commits).
+> The rule holds while the step runs and ends with it. `IntegrationEventConsumerBase` does it for you.
 
 **Skill (`skills/koto`), consumers / sagas reference, one line in the rules of a consumer:**
 
@@ -218,8 +232,9 @@ After:  Koto: a unit of work committed while Parcels.SplitAParcel.ToCommandAsync
 
 > Ревизия 2026-12-12 (раунд 5): отметка «обработано» пишется только в транзакцию попытки команды консьюмера. Любой
 > другой коммит единицы работы в потоке консьюмера — исключение в начале коммита (`EnsureTheCommandCommits`): пока
-> считается команда (`ToCommandAsync`) не коммитит никто, пока она отправляется — только её попытка. Поток помечает сам
-> консьюмер (`CommandTransaction.OnlyTheCommandCommits`).
+> считается команда (`ToCommandAsync`) не коммитит никто, пока она отправляется — только её попытка. Консьюмер
+> выполняет оба шага через `CommandTransaction.OnlyTheCommandCommits(consumer, commandSent, step)`: правило действует,
+> пока идёт шаг, и кончается вместе с ним.
 
 **`PackageReleaseNotes` / `PLAN.md`, one line:**
 
@@ -247,9 +262,16 @@ After:  Koto: a unit of work committed while Parcels.SplitAParcel.ToCommandAsync
   теряется, но строка аудита переживает откат и повторяется при повторе сообщения. Это датчик записи потока Г.
 - **Своя единица работы, которая зовёт участников коммита, но не `EnsureTheCommandCommits()`**, остаётся без датчика.
   Рецепт в README требует вызова; проверить это библиотека не может.
-- **Шаг консьюмера не закрывается явно.** Задача, запущенная в `ToCommandAsync` без ожидания, продолжает видеть поток
-  консьюмера, и её коммит бросает исключение, как и раньше с `Computing`. Явное закрытие потребовало бы второго
-  публичного члена.
+- **Вторая команда в потоке консьюмера.** Обёртка над `ICqrsDispatcher` в сервисе может отправить свою команду до
+  команды консьюмера или после неё. Коммит первой — «попытка команды в потоке консьюмера», он пройдёт датчик и унесёт
+  отметку; если вторая команда упадёт, повтор сообщения будет пропущен. Behavior так сделать не может (вложенная
+  команда), только декоратор диспетчера. Закрывается сменой `bool commandSent` на тип команды консьюмера
+  (`Type? command`): коммитит только попытка этой команды и только один раз. Это ещё одно изменение публичного члена и
+  правило «один успешный коммит на шаг», поэтому не делал без решения. **Рекомендую сделать** отдельным изменением.
+- **Гонка задачи, запущенной внутри команды консьюмера без ожидания.** Если такая задача коммитит в те наносекунды,
+  когда команда уже вышла из диспетчера, а шаг отправки ещё не дошёл до своего `finally`, её коммит унесёт отметку.
+  После `finally` отметка не действует. Той же природы давняя гонка за разрешение на коммит попытки: задача,
+  коммитящая в середине команды, — ошибка кода, и датчик ловит её во всех случаях, кроме этого окна.
 - **Время в замере «после»** снято на загруженной машине (см. «Замер»): аллокации доказаны, время в двух ровных
   прогонах в пределе, окончательное слово — за замером оркестратора.
 - **Строка 1102 про ожидание `LockAsync`** — в плане отложена на после слияния Б, в брифе её нет.
@@ -259,12 +281,60 @@ After:  Koto: a unit of work committed while Parcels.SplitAParcel.ToCommandAsync
 - `dotnet build Koto.slnx` — 0 предупреждений, 0 ошибок.
 - `scripts/test-fast.sh --all` — зелёный (16 сборок).
 - Тесты своих пакетов с Docker: `Koto.Messaging.Wolverine.Postgres.Tests` 77/77, `Koto.EventSourcing.Marten.Tests`
-  52/52, `Koto.Infrastructure.EFCore.Tests` 67/67, `Koto.Messaging.Wolverine.Tests` 56/56, `Koto.Application.Tests`
-  214/214.
+  52/52, `Koto.Infrastructure.EFCore.Tests` 67/67, `Koto.Messaging.Wolverine.Tests` 59/59, `Koto.Application.Tests`
+  218/218 (всё повторено на `f71c18a`).
 - `python3 scripts/sync-snippets.py --check` — `out of date: nothing`; `python3 scripts/check-skill-names.py` —
   `329 references, all known`.
 - Полный `dotnet test Koto.slnx`, нагрузку и `kill -9` не запускал (правило 3).
 
 ## Ревью
 
-Замечаний пока нет.
+### Оркестратор, по диффу `3612485`
+
+**Замечание 1. Поток `Starter.Consumer` никто не завершает.** Задача, начатая внутри `ToCommandAsync` и пережившая шаг,
+навсегда видела «консьюмер считает команду»: любой её коммит и любая её команда бросали исключение.
+
+Принято, исправлено в `f71c18a` предложенной формой:
+
+```csharp
+public static async Task<T> OnlyTheCommandCommits<T>(string consumer, bool commandSent, Func<Task<T>> step)
+{
+    var flow = RunningCommand.EnterConsumer(consumer, commandSent);
+    try { return await step().ConfigureAwait(false); }
+    finally { RunningCommand.Leave(flow); }   // Over = true
+}
+```
+
+Лучшей формы не нашёл. `IDisposable`-область (`using (CommandTransaction.ConsumerStep(...))`) завершала бы поток так
+же, но пометку ставила бы в потоке вызывающего: замечание 2 осталось бы договорённостью.
+
+**Замечание 2. Вызов из не-async метода протекал в поток вызывающего.** Принято, закрыто той же формой: `AsyncLocal`
+присваивается внутри async-метода библиотеки, вызывающий его не видит, каким бы он ни был.
+
+**Найдено по дороге: отметку уносила задача, пережившая сообщение.** Тест на задачу, запущенную хендлером команды
+консьюмера без ожидания, показал вторую половину той же ошибки. Поток такой задачи после команды свободен, но ссылка
+на ожидающую отметку остаётся в её `ExecutionContext`: её собственный коммит и коммит отправленной ею команды снова
+писали отметку сообщения (в тесте — три записи вместо одной) и перезаписывали `Written`. Теперь отметка перестаёт
+действовать в `finally` шага отправки (`Pending.Sent`), раньше, чем завершается поток шага.
+
+Тесты, красные до правки:
+
+| Тест | Без правки |
+|---|---|
+| `CommandFlowTests.A_task_that_outlives_a_step_of_the_consumer_commits_and_sends_a_command` (оба шага) | `Koto: a unit of work committed while Billing.ChargeOnOrder.ToCommandAsync ran…` и `…was sending its command, outside the command's transaction…` |
+| `CommandFlowTests.A_task_that_outlives_a_failed_step_of_the_consumer_commits` | то же исключение (мутация А) |
+| `CommandFlowTests.A_step_does_not_mark_the_flow_of_its_caller` | падает с не-async реализацией (мутация Б) |
+| `OneCommitPerMessageTests.A_task_started_in_ToCommandAsync_is_free_once_the_message_is_handled` | `…committed while …PrintAndStartATask.ToCommandAsync ran…` |
+| `OneCommitPerMessageTests.A_task_started_while_the_command_was_sent_is_free_once_the_message_is_handled` | `…was sending its command, outside the command's transaction…` |
+| `OneCommitPerMessageTests.A_task_that_outlives_the_message_does_not_carry_its_mark_into_a_commit_of_its_own` | `Expected marks.Written to be 1 …, but found 3` |
+
+Мутации на готовом коде: А — убрать `Leave(flow)` из `finally`: падают пять тестов; Б — сделать член не-async
+(`ContinueWith` вместо `await`): падают `A_step_does_not_mark_the_flow_of_its_caller` и
+`A_task_that_outlives_a_failed_step…`; В — участник не смотрит на `Sent`: падает
+`A_task_that_outlives_the_message_does_not_carry_its_mark…`.
+
+Путь HTTP-команды не затронут (`Enter`/`Leave`/`BeginAttempt` те же), замер не повторял. На пути консьюмера шаг
+отправки стал async-лямбдой: одна машина состояний на сообщение.
+
+Что эта правка не закрывает — в «Не сделано»: вторая команда в потоке консьюмера через декоратор диспетчера
+(рекомендую закрыть типом команды вместо `bool`) и наносекундное окно для задачи, запущенной внутри команды.
