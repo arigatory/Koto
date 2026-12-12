@@ -1,0 +1,40 @@
+src/Koto.Application/Pipeline/TransactionBehavior.cs
+  s_46a87581d06ae5::t_d78b2ed99f113d 67,73-76,80-81,84,182,184-185,342-343,345-347,354-363
+src/Koto.Observability/OutgoingCallSensor.cs
+  s_46a87581d06ae5::t_d78b2ed99f113d 12,19,26,56-59,63,84,120
+docs/review-fixes/r4-http-sensor.md
+  s_46a87581d06ae5::t_d78b2ed99f113d 73-74,77-88,95,111-112,119-122,135-136,140,174-206,215-218
+src/Koto.Observability/README.md
+  s_46a87581d06ae5::t_d78b2ed99f113d 16
+src/Koto.Infrastructure.EFCore/README.md
+  s_46a87581d06ae5::t_d78b2ed99f113d 56-59,72-74
+tests/Koto.Application.Tests/Observability/TransactionDurationTests.cs
+  s_46a87581d06ae5::t_d78b2ed99f113d 107,110-111,166-168,179-180,193,204-217
+tests/Koto.Observability.Tests/OutgoingCallSensorTests.cs
+  s_46a87581d06ae5::t_d78b2ed99f113d 205,239,241,249,251-252,255-256,259,262-263
+src/Koto.Application/README.md
+  s_46a87581d06ae5::t_d78b2ed99f113d 223-226
+src/Koto.Observability/HostApplicationBuilderExtensions.cs
+  s_46a87581d06ae5::t_d78b2ed99f113d 42,66
+src/Koto.EventSourcing.Marten/README.md
+  s_46a87581d06ae5::t_d78b2ed99f113d 146-148
+src/Koto.Application/Pipeline/CommandTransaction.cs
+  s_46a87581d06ae5::t_d78b2ed99f113d 1-3,9-10,29-47
+  s_46a87581d06ae5::t_e00c09752a6144 28
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a858a771892835da72e7e60031dab0598a40914b",
+  "prompts": {},
+  "sessions": {
+    "s_46a87581d06ae5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3c657f20-bdf6-4c70-af6b-2a89ab58b204",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
