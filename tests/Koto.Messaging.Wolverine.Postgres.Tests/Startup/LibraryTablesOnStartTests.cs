@@ -9,6 +9,8 @@ using Npgsql;
 using Parcels;
 using Wolverine;
 
+using Koto.Tests.Shared;
+
 namespace Koto.Messaging.Wolverine.Postgres.Tests.Startup;
 
 /// <summary>
@@ -16,6 +18,7 @@ namespace Koto.Messaging.Wolverine.Postgres.Tests.Startup;
 /// every service and do not depend on its domain, so they are created when the host starts, in any environment, and
 /// never during a request; only the domain's schema belongs to migrations.
 /// </summary>
+[Trait("Category", "Integration")] // Docker
 public sealed class LibraryTablesOnStartTests(OutboxPostgres postgres) : IClassFixture<OutboxPostgres>
 {
     [Fact]
@@ -28,6 +31,7 @@ public sealed class LibraryTablesOnStartTests(OutboxPostgres postgres) : IClassF
             .UseWolverine(opts =>
             {
                 opts.UseKotoDurableOutbox(connectionString);
+                opts.PollOften();
                 opts.UseKotoInProcessMessaging(typeof(ParcelAnnouncedHandler).Assembly);
             })
             .ConfigureServices(services =>

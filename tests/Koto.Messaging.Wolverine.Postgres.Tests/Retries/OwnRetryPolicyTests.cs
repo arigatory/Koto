@@ -12,6 +12,8 @@ using Wolverine.Persistence.Durability;
 using Wolverine.Persistence.Durability.DeadLetterManagement;
 using Wolverine.Runtime.Handlers;
 
+using Koto.Tests.Shared;
+
 namespace Koto.Messaging.Wolverine.Postgres.Tests.Retries;
 
 public sealed class SmtpIsDown(string message) : Exception(message);
@@ -64,11 +66,13 @@ public static class ReminderRequestedHandler
 /// <c>Configure(HandlerChain)</c>, on top of the policy of <c>UseKotoInProcessMessaging</c>; what is left in the dead
 /// letters (Postgres, <c>wolverine_dead_letters</c>) is read and replayed with Wolverine's own tools.
 /// </summary>
+[Trait("Category", "Integration")] // Docker
 public sealed class OwnRetryPolicyTests(OutboxPostgres postgres) : IClassFixture<OutboxPostgres>
 {
     private static void Configure(WolverineOptions opts, string db, Action<WolverineOptions>? service = null)
     {
         opts.UseKotoDurableOutbox(db);
+        opts.PollOften();
         opts.UseKotoInProcessMessaging();
         service?.Invoke(opts);
         opts.Discovery.DisableConventionalDiscovery()
@@ -156,6 +160,7 @@ public sealed class OwnRetryPolicyTests(OutboxPostgres postgres) : IClassFixture
             .UseWolverine(opts =>
             {
                 opts.UseKotoDurableOutbox(db);
+                opts.PollOften();
                 if (order == Order.BeforeKoto)
                     Rule(opts);
                 opts.UseKotoInProcessMessaging();

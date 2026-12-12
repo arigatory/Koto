@@ -14,12 +14,15 @@ using Parcels;
 using Wolverine;
 using Wolverine.Runtime.Handlers;
 
+using Koto.Tests.Shared;
+
 namespace Koto.Messaging.Wolverine.Postgres.Tests.OneRoad;
 
 /// <summary>
 /// ADR-042, review3-runtime 3–6: a consumer turns its event into a command, and the mark "consumed" commits in the
 /// transaction of that command. Wolverine never commits: its handlers take no storage and do not see Koto's handlers.
 /// </summary>
+[Trait("Category", "Integration")] // Docker
 public sealed class ConsumerThroughCommandTests(OutboxPostgres postgres) : IClassFixture<OutboxPostgres>
 {
     private sealed class Warnings : ILoggerProvider
@@ -63,6 +66,7 @@ public sealed class ConsumerThroughCommandTests(OutboxPostgres postgres) : IClas
             .UseWolverine(opts =>
             {
                 opts.UseKotoDurableOutbox(db);
+                opts.PollOften();
                 opts.UseKotoInProcessMessaging(typeof(ParcelRequestedConsumer).Assembly);
                 opts.PublishMessage<ParcelRequested>().ToLocalQueue("parcel-requests");
             })

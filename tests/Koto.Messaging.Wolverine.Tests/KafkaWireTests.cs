@@ -9,7 +9,6 @@ using Koto.Messaging.Wolverine.Consuming;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-using Testcontainers.Kafka;
 using ParcelContracts;
 using Wolverine;
 using Envelope = Wolverine.Envelope;
@@ -45,7 +44,8 @@ public sealed class ParcelShippedConsumer(
 }
 
 // runtime I10, I11: no key, no headers on the wire; auto-created topics had one partition.
-public sealed class KafkaWireTests : IAsyncLifetime
+[Trait("Category", "Integration")] // Docker
+public sealed class KafkaWireTests(KafkaFixture kafka) : IClassFixture<KafkaFixture>, IAsyncLifetime
 {
     public sealed class Seen
     {
@@ -53,7 +53,6 @@ public sealed class KafkaWireTests : IAsyncLifetime
     }
 
     private const int Partitions = 3;
-    private readonly KafkaContainer _kafka = new KafkaBuilder("confluentinc/cp-kafka:7.6.1").Build();
     private readonly ActivityListener _tracing = new()
     {
         ShouldListenTo = s => s.Name is "Wolverine" or KotoDiagnostics.Name or "tests",
@@ -65,7 +64,6 @@ public sealed class KafkaWireTests : IAsyncLifetime
     public async Task InitializeAsync()
     {
         ActivitySource.AddActivityListener(_tracing);
-        await _kafka.StartAsync();
 
         var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = Environments.Development });
         builder.Services.AddKotoWolverine();
@@ -74,7 +72,7 @@ public sealed class KafkaWireTests : IAsyncLifetime
         builder.Services.AddTransient<ICommandHandler<RecordShipment>, RecordShipmentHandler>();
         builder.UseWolverine(o =>
         {
-            o.UseKotoKafka(_kafka.GetBootstrapAddress(), "kafka-wire-tests", partitions: Partitions);
+            o.UseKotoKafka(kafka.BootstrapAddress, "kafka-wire-tests", partitions: Partitions);
             o.Discovery.DisableConventionalDiscovery()
                 .IncludeType(typeof(ShipParcelHandler))
                 .IncludeType(typeof(ParcelShippedConsumer));
@@ -89,7 +87,6 @@ public sealed class KafkaWireTests : IAsyncLifetime
     {
         await _host.StopAsync();
         _host.Dispose();
-        await _kafka.DisposeAsync();
         _tracing.Dispose();
     }
 
@@ -97,7 +94,7 @@ public sealed class KafkaWireTests : IAsyncLifetime
     {
         using var consumer = new ConsumerBuilder<string?, byte[]>(new ConsumerConfig
         {
-            BootstrapServers = _kafka.GetBootstrapAddress(),
+            BootstrapServers = kafka.BootstrapAddress,
             GroupId = "raw-reader-" + Guid.NewGuid(),
             AutoOffsetReset = AutoOffsetReset.Earliest,
         }).Build();
@@ -177,7 +174,7 @@ public sealed class KafkaWireTests : IAsyncLifetime
         builder.Services.AddKotoApplication(o => o.ValidateHandlers = false);
         builder.UseWolverine(o =>
         {
-            o.UseKotoKafka(_kafka.GetBootstrapAddress(), "kafka-wire-lonely", partitions: 1);
+            o.UseKotoKafka(kafka.BootstrapAddress, "kafka-wire-lonely", partitions: 1);
             o.Discovery.DisableConventionalDiscovery().IncludeType(typeof(ShipParcelHandler));
             o.ListenToIntegrationEvent<ParcelLost>();
         });
@@ -196,7 +193,7 @@ public sealed class KafkaWireTests : IAsyncLifetime
         await ShipUnderARequest("corr-partitions");
         ReadOne(ParcelShipped.Topic, _ => true);
 
-        using var admin = new AdminClientBuilder(new AdminClientConfig { BootstrapServers = _kafka.GetBootstrapAddress() }).Build();
+        using var admin = new AdminClientBuilder(new AdminClientConfig { BootstrapServers = kafka.BootstrapAddress }).Build();
         var metadata = admin.GetMetadata(ParcelShipped.Topic, TimeSpan.FromSeconds(10));
 
         metadata.Topics.Single().Partitions.Should().HaveCount(Partitions);

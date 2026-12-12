@@ -49,6 +49,7 @@ public sealed class TransferMoneyHandler(IRepository<Account, AccountId> account
 /// <see cref="Repository{TAgg,TId}.LockAsync"/> (B4): a command over two aggregates other commands change at the same
 /// time locks their rows in the order of their ids, so crossing transfers neither conflict nor deadlock.
 /// </summary>
+[Trait("Category", "Integration")] // Docker
 public sealed class LockTests(PostgresFixture postgres) : IClassFixture<PostgresFixture>
 {
     private ServiceProvider Service(HandlerRuns? runs = null)

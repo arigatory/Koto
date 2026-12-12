@@ -14,6 +14,8 @@ using Microsoft.Extensions.Logging;
 using Parcels;
 using Wolverine;
 
+using Koto.Tests.Shared;
+
 namespace Koto.Messaging.Wolverine.Postgres.Tests.Discovery;
 
 /// <summary>
@@ -21,6 +23,7 @@ namespace Koto.Messaging.Wolverine.Postgres.Tests.Discovery;
 /// an Error with a stack trace on every attempt, next to the command's own lines. Now the consumer logs its attempts:
 /// "not answered yet" at Warning without a stack, an exception once at Error.
 /// </summary>
+[Trait("Category", "Integration")] // Docker
 public sealed class NotYetLogTests(OutboxPostgres postgres) : IClassFixture<OutboxPostgres>
 {
     private sealed class Log : ILoggerProvider
@@ -56,6 +59,7 @@ public sealed class NotYetLogTests(OutboxPostgres postgres) : IClassFixture<Outb
             .UseWolverine(opts =>
             {
                 opts.UseKotoDurableOutbox(db);
+                opts.PollOften();
                 opts.UseKotoInProcessMessaging(typeof(ParcelRequestedConsumer).Assembly);
             })
             .ConfigureServices(services =>

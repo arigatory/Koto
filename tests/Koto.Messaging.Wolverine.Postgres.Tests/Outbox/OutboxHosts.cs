@@ -7,31 +7,18 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Npgsql;
 using Parcels;
-using Testcontainers.PostgreSql;
+using Koto.Tests.Shared;
 using Wolverine;
 
 namespace Koto.Messaging.Wolverine.Postgres.Tests.Outbox;
 
 /// <summary>
-/// One Postgres container, one database per host: the two Wolverine nodes must not share envelope tables,
-/// or one would recover the other's messages.
+/// One database per host, in the Postgres container of the test assembly: the two Wolverine nodes must not share
+/// envelope tables, or one would recover the other's messages.
 /// </summary>
-public sealed class OutboxPostgres : IAsyncLifetime
+public sealed class OutboxPostgres
 {
-    private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:17-alpine").Build();
-
-    public Task InitializeAsync() => _postgres.StartAsync();
-
-    public Task DisposeAsync() => _postgres.DisposeAsync().AsTask();
-
-    public async Task<string> CreateDatabaseAsync(string name)
-    {
-        await using var connection = new NpgsqlConnection(_postgres.GetConnectionString());
-        await connection.OpenAsync();
-        await using var command = new NpgsqlCommand($"CREATE DATABASE {name}", connection);
-        await command.ExecuteNonQueryAsync();
-        return new NpgsqlConnectionStringBuilder(_postgres.GetConnectionString()) { Database = name }.ConnectionString;
-    }
+    public Task<string> CreateDatabaseAsync(string name) => TestPostgres.CreateDatabaseAsync(name);
 }
 
 /// <summary>A parcel service host configured as the Koto docs show it.</summary>
@@ -43,6 +30,7 @@ public static class OutboxHost
             .UseWolverine(opts =>
             {
                 opts.UseKotoDurableOutbox(connectionString);
+                opts.PollOften();
                 opts.UseKotoInProcessMessaging(typeof(ParcelAnnouncedHandler).Assembly);
                 extra?.Invoke(opts);
             })

@@ -5,15 +5,15 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Quartz;
-using Testcontainers.PostgreSql;
+using Koto.Tests.Shared;
 
 namespace Koto.Scheduling.Tests;
 
 public sealed class PostgresFixture : IAsyncLifetime
 {
-    public PostgreSqlContainer Container { get; } = new PostgreSqlBuilder("postgres:17-alpine").Build();
-    public Task InitializeAsync() => Container.StartAsync();
-    public Task DisposeAsync() => Container.DisposeAsync().AsTask();
+    public string ConnectionString { get; private set; } = "";
+    public async Task InitializeAsync() => ConnectionString = await TestPostgres.CreateDatabaseAsync();
+    public Task DisposeAsync() => Task.CompletedTask;
 }
 
 public sealed class EverySecondJob(ILogger<ScheduledJobBase> logger) : ScheduledJobBase(logger)
@@ -40,11 +40,12 @@ public sealed class RunRecorder : IJobListener
     }
 }
 
+[Trait("Category", "Integration")] // Docker
 public sealed class ClusteredJobStoreTests(PostgresFixture postgres) : IClassFixture<PostgresFixture>
 {
     private IHost Node() => TestHost.Create(services =>
     {
-        services.AddKotoScheduling(s => s.UseJobStore(postgres.Container.GetConnectionString()).AddJob<EverySecondJob>("* * * * * ?"));
+        services.AddKotoScheduling(s => s.UseJobStore(postgres.ConnectionString).AddJob<EverySecondJob>("* * * * * ?"));
         services.AddQuartz(q => q.AddJobListener<RunRecorder>());
     });
 
@@ -78,8 +79,8 @@ public sealed class ClusteredJobStoreTests(PostgresFixture postgres) : IClassFix
     [Fact]
     public async Task Without_schema_creation_a_missing_schema_fails_the_start()
     {
-        var empty = new Npgsql.NpgsqlConnectionStringBuilder(postgres.Container.GetConnectionString()) { Database = "no_quartz_tables" };
-        await using (var admin = new Npgsql.NpgsqlConnection(postgres.Container.GetConnectionString()))
+        var empty = new Npgsql.NpgsqlConnectionStringBuilder(postgres.ConnectionString) { Database = "no_quartz_tables" };
+        await using (var admin = new Npgsql.NpgsqlConnection(postgres.ConnectionString))
         {
             await admin.OpenAsync();
             await using var create = new Npgsql.NpgsqlCommand("CREATE DATABASE no_quartz_tables", admin);

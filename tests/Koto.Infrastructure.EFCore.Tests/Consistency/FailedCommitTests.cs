@@ -4,7 +4,7 @@ using Koto.Domain;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
-using Testcontainers.PostgreSql;
+using Koto.Tests.Shared;
 
 namespace Koto.Infrastructure.EFCore.Tests.Consistency;
 
@@ -83,17 +83,18 @@ public sealed class OpenTicketHandler(IRepository<Ticket, TicketId> tickets, Tic
 /// refuses, throws, or the handlers never stop — leaves nothing to the next command of the scope, and its connection
 /// leaves the transaction. A failed direct commit forgets the attempt by itself.
 /// </summary>
+[Trait("Category", "Integration")] // Docker
 public sealed class FailedCommitTests : IAsyncLifetime
 {
-    private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:17-alpine").Build();
+    private string _connectionString = "";
 
     private ServiceProvider _services = null!;
 
     public async Task InitializeAsync()
     {
-        await _postgres.StartAsync();
+        _connectionString = await TestPostgres.CreateDatabaseAsync();
         var services = new ServiceCollection();
-        services.AddKotoEFCoreWithoutOutbox<TicketDb>(o => o.UseNpgsql(_postgres.GetConnectionString()));
+        services.AddKotoEFCoreWithoutOutbox<TicketDb>(o => o.UseNpgsql(_connectionString));
         services.AddKotoApplication(o => { o.AddTransactionBehavior(); o.ValidateHandlers = false; });
         services.AddTransient<ICommandHandler<OpenTicket>, OpenTicketHandler>();
         services.AddTransient<IDomainEventHandler<TicketOpened>, OnTicketOpened>();
@@ -108,12 +109,11 @@ public sealed class FailedCommitTests : IAsyncLifetime
     public async Task DisposeAsync()
     {
         await _services.DisposeAsync();
-        await _postgres.DisposeAsync();
     }
 
     private async Task<long> ScalarAsync(string sql, string? tag = null)
     {
-        await using var connection = new NpgsqlConnection(_postgres.GetConnectionString());
+        await using var connection = new NpgsqlConnection(_connectionString);
         await connection.OpenAsync();
         await using var command = new NpgsqlCommand(sql, connection);
         if (tag is not null)
@@ -126,7 +126,8 @@ public sealed class FailedCommitTests : IAsyncLifetime
     private Task<long> TicketsAsync(string tag) => ScalarAsync("""SELECT count(*) FROM tickets WHERE "Tag" LIKE $1 || '%'""", tag);
 
     private Task<long> IdleInTransactionAsync() =>
-        ScalarAsync("SELECT count(*) FROM pg_stat_activity WHERE state LIKE 'idle in transaction%'");
+        // The container is shared by the assembly: only the connections of this test's database count.
+        ScalarAsync("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND state LIKE 'idle in transaction%'");
 
     private static async Task<object> SendAsync(ICqrsDispatcher dispatcher, ICommand command)
     {

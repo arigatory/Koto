@@ -8,7 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Npgsql;
-using Testcontainers.PostgreSql;
+using Koto.Tests.Shared;
 using Wolverine;
 
 namespace Koto.EventSourcing.Marten.Tests;
@@ -164,20 +164,22 @@ public sealed class OpenAndIssueReceiptCommandHandler(
 /// 2): a consumer sends a command, the mark "consumed" commits in the command's transaction, and a Wolverine handler
 /// that touches storage stops the start.
 /// </summary>
+[Trait("Category", "Integration")] // Docker
 public sealed class MartenWithWolverineTests : IAsyncLifetime
 {
-    private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:17-alpine").Build();
+    private string _connectionString = "";
 
     private IHost _host = null!;
 
     private Task<IHost> StartAsync(Action<WolverineOptions>? extra = null)
     {
-        var connection = _postgres.GetConnectionString();
+        var connection = _connectionString;
         return Host.CreateDefaultBuilder()
             .UseEnvironment(Environments.Development) // a test host owns its schema, as WebApplicationFactory does
             .UseWolverine(opts =>
             {
                 opts.UseKotoInProcessMessaging(typeof(DepositRequestedConsumer).Assembly);
+                opts.PollOften();
                 extra?.Invoke(opts);
             })
             .ConfigureServices(services =>
@@ -193,7 +195,7 @@ public sealed class MartenWithWolverineTests : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        await _postgres.StartAsync();
+        _connectionString = await TestPostgres.CreateDatabaseAsync();
         _host = await StartAsync();
         DepositProbe.Services = _host.Services;
     }
@@ -202,7 +204,6 @@ public sealed class MartenWithWolverineTests : IAsyncLifetime
     {
         await _host.StopAsync();
         _host.Dispose();
-        await _postgres.DisposeAsync();
     }
 
     private async Task<AccountId> OpenAccountAsync()
@@ -222,7 +223,7 @@ public sealed class MartenWithWolverineTests : IAsyncLifetime
 
     private async Task<bool> ConsumedAsync(Guid eventId)
     {
-        await using var connection = new NpgsqlConnection(_postgres.GetConnectionString());
+        await using var connection = new NpgsqlConnection(_connectionString);
         await connection.OpenAsync();
         await using var command = new NpgsqlCommand(
             "SELECT count(*) FROM koto.consumed_messages WHERE consumer = $1 AND message_id = $2 AND completed_at IS NOT NULL",

@@ -10,6 +10,7 @@ namespace Koto.Messaging.Wolverine.Postgres.Tests.Outbox;
 /// (here by publishing an integration event), and an integration event leaves the service with the commit, once, never
 /// without it.
 /// </summary>
+[Trait("Category", "Integration")] // Docker
 public sealed class ExactlyOnceDeliveryTests(OutboxPostgres postgres) : IClassFixture<OutboxPostgres>, IAsyncLifetime
 {
     private IHost _plain = null!;

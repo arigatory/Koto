@@ -8,6 +8,8 @@ using Microsoft.Extensions.Hosting;
 using Parcels;
 using Wolverine;
 
+using Koto.Tests.Shared;
+
 namespace Koto.Messaging.Wolverine.Postgres.Tests.OneRoad;
 
 // Wolverine handlers that touch storage. Named against Wolverine's conventions, so only the test that names one finds it.
@@ -128,6 +130,7 @@ public static class SavingMiddleware
 /// ADR-042: only the Koto unit of work commits. A Wolverine handler that takes storage — directly or through a service
 /// (review3-runtime 9: the old check saw only direct dependencies) — stops the start.
 /// </summary>
+[Trait("Category", "Integration")] // Docker
 public sealed class StorageInWolverineHandlersTests(OutboxPostgres postgres) : IClassFixture<OutboxPostgres>
 {
     [Theory]
@@ -149,6 +152,7 @@ public sealed class StorageInWolverineHandlersTests(OutboxPostgres postgres) : I
             .UseWolverine(opts =>
             {
                 opts.UseKotoDurableOutbox(db);
+                opts.PollOften();
                 opts.UseKotoInProcessMessaging(typeof(ParcelAnnouncedHandler).Assembly);
                 opts.Discovery.IncludeType(handler);
             })
@@ -175,6 +179,7 @@ public sealed class StorageInWolverineHandlersTests(OutboxPostgres postgres) : I
             .UseWolverine(opts =>
             {
                 opts.UseKotoDurableOutbox(db);
+                opts.PollOften();
                 opts.UseKotoInProcessMessaging(typeof(ParcelAnnouncedHandler).Assembly);
                 opts.Discovery.IncludeType(typeof(RecordsOnly));
                 opts.Policies.AddMiddleware(typeof(SavingMiddleware));

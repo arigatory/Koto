@@ -4,30 +4,31 @@ using Koto.Application;
 using Koto.Testing.Integration;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Testcontainers.PostgreSql;
+using Koto.Tests.Shared;
 
 namespace Koto.Infrastructure.EFCore.Tests.Consistency;
 
 public sealed class PostgresFixture : IAsyncLifetime
 {
-    private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:17-alpine").Build();
+    private string _connectionString = "";
 
-    public string ConnectionString => _postgres.GetConnectionString();
+    public string ConnectionString => _connectionString;
 
     public async Task InitializeAsync()
     {
-        await _postgres.StartAsync();
+        _connectionString = await TestPostgres.CreateDatabaseAsync();
         await using var db = new BankDb(new DbContextOptionsBuilder<BankDb>().UseNpgsql(ConnectionString).Options);
         await db.Database.EnsureCreatedAsync();
     }
 
-    public Task DisposeAsync() => _postgres.DisposeAsync().AsTask();
+    public Task DisposeAsync() => Task.CompletedTask;
 }
 
 /// <summary>
 /// Every aggregate of a <see cref="KotoDbContext"/> is protected against lost updates by default (runtime B3,
 /// probe-b B1), and a lost race is a value for the caller (runtime I5, probe-b I1).
 /// </summary>
+[Trait("Category", "Integration")] // Docker
 public sealed class ConcurrencyTests(PostgresFixture postgres) : IClassFixture<PostgresFixture>
 {
     private ServiceProvider Service(int maxAttempts = 3)

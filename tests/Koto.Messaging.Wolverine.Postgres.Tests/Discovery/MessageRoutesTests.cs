@@ -6,6 +6,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Wolverine;
 
+using Koto.Tests.Shared;
+
 namespace Koto.Messaging.Wolverine.Postgres.Tests.Discovery;
 
 /// <summary>
@@ -13,6 +15,7 @@ namespace Koto.Messaging.Wolverine.Postgres.Tests.Discovery;
 /// without an error when published. Every integration event in the scanned assemblies has a route, or the start stops.
 /// (The second line, for an assembly nobody scanned, is the unit of work: it sends instead of publishing.)
 /// </summary>
+[Trait("Category", "Integration")] // Docker
 public sealed class MessageRoutesTests(OutboxPostgres postgres) : IClassFixture<OutboxPostgres>
 {
     private async Task<Func<Task>> StartAsync(Action<WolverineOptions> wolverine, Action<IServiceCollection>? services = null)
@@ -22,6 +25,7 @@ public sealed class MessageRoutesTests(OutboxPostgres postgres) : IClassFixture<
             .UseWolverine(opts =>
             {
                 opts.UseKotoDurableOutbox(db);
+                opts.PollOften();
                 wolverine(opts);
             })
             .ConfigureServices(s =>

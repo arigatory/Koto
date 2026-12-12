@@ -3,25 +3,25 @@ using Koto.Messaging.Wolverine.Consuming;
 using Npgsql;
 using Koto.Messaging.Wolverine.Postgres;
 using Microsoft.Extensions.Options;
-using Testcontainers.PostgreSql;
+using Koto.Tests.Shared;
 
 namespace Koto.Messaging.Wolverine.Postgres.Tests;
 
+/// <summary>A database of its own for the classes of <see cref="PostgresCollection"/>, in the container of the assembly.</summary>
 public sealed class PostgresContainerFixture : IAsyncLifetime
 {
-    public PostgreSqlContainer Container { get; } = new PostgreSqlBuilder("postgres:17-alpine")
-        .WithImage("postgres:17-alpine")
-        .Build();
+    public string ConnectionString { get; private set; } = "";
 
-    public Task InitializeAsync() => Container.StartAsync();
+    public async Task InitializeAsync() => ConnectionString = await TestPostgres.CreateDatabaseAsync();
 
-    public Task DisposeAsync() => Container.DisposeAsync().AsTask();
+    public Task DisposeAsync() => Task.CompletedTask;
 }
 
 [CollectionDefinition(nameof(PostgresCollection))]
 public sealed class PostgresCollection : ICollectionFixture<PostgresContainerFixture>;
 
 [Collection(nameof(PostgresCollection))]
+[Trait("Category", "Integration")] // Docker
 public sealed class PostgresProcessedMessageStoreTests
 {
     private readonly PostgresContainerFixture _fixture;
@@ -57,7 +57,7 @@ public sealed class PostgresProcessedMessageStoreTests
     // The copy being handled: IntegrationEventConsumerBase passes the Wolverine envelope id.
     private static readonly Guid Holder = Guid.NewGuid();
 
-    private Npgsql.NpgsqlDataSource DataSource() => Npgsql.NpgsqlDataSource.Create(_fixture.Container.GetConnectionString());
+    private Npgsql.NpgsqlDataSource DataSource() => Npgsql.NpgsqlDataSource.Create(_fixture.ConnectionString);
 
     [Fact]
     public async Task Claim_complete_and_a_later_copy_survive_a_new_store_instance()
@@ -379,7 +379,7 @@ public sealed class PostgresProcessedMessageStoreTests
         var store = CreateStore(dataSource);
         var messageId = Guid.NewGuid();
         await store.TryClaimAsync("mail", messageId, Holder);
-        var other = new NpgsqlConnectionStringBuilder(_fixture.Container.GetConnectionString()) { Database = "other_db" };
+        var other = new NpgsqlConnectionStringBuilder(_fixture.ConnectionString) { Database = "other_db" };
         await using var otherSource = NpgsqlDataSource.Create(other.ConnectionString);
         CreateStore(otherSource); // the table exists there too
 
@@ -412,7 +412,7 @@ public sealed class PostgresProcessedMessageStoreTests
     {
         var act = () =>
         {
-            using var dataSource = Npgsql.NpgsqlDataSource.Create(_fixture.Container.GetConnectionString());
+            using var dataSource = Npgsql.NpgsqlDataSource.Create(_fixture.ConnectionString);
             _ = CreateStore(dataSource, configure: o => o.Table = bad);
         };
 

@@ -5,7 +5,7 @@ using Koto.Domain;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
-using Testcontainers.PostgreSql;
+using Koto.Tests.Shared;
 
 namespace Koto.Infrastructure.EFCore.Tests.Consistency;
 
@@ -140,17 +140,18 @@ public sealed class AnnouncePickHandler(IRepository<Pick, PickId> picks, IUnitOf
 /// inside the commit of the unit of work, change a second aggregate in the same transaction, and a refusal rolls the
 /// whole command back.
 /// </summary>
+[Trait("Category", "Integration")] // Docker
 public sealed class DomainEventsInTheCommitTests : IAsyncLifetime
 {
-    private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:17-alpine").Build();
+    private string _connectionString = "";
 
     private ServiceProvider _services = null!;
 
     public async Task InitializeAsync()
     {
-        await _postgres.StartAsync();
+        _connectionString = await TestPostgres.CreateDatabaseAsync();
         var services = new ServiceCollection();
-        services.AddKotoEFCoreWithoutOutbox<StockDb>(o => o.UseNpgsql(_postgres.GetConnectionString()));
+        services.AddKotoEFCoreWithoutOutbox<StockDb>(o => o.UseNpgsql(_connectionString));
         services.AddKotoApplication(o => { o.AddTransactionBehavior(); o.ValidateHandlers = false; });
         services.AddTransient<ICommandHandler<PickItem>, PickItemHandler>();
         services.AddTransient<ICommandHandler<AnnouncePick>, AnnouncePickHandler>();
@@ -164,13 +165,12 @@ public sealed class DomainEventsInTheCommitTests : IAsyncLifetime
     public async Task DisposeAsync()
     {
         await _services.DisposeAsync();
-        await _postgres.DisposeAsync();
     }
 
     private async Task<ShelfItemId> Stock(int left)
     {
         var id = ShelfItemId.New();
-        await using var connection = new NpgsqlConnection(_postgres.GetConnectionString());
+        await using var connection = new NpgsqlConnection(_connectionString);
         await connection.OpenAsync();
         await using var command = new NpgsqlCommand("""INSERT INTO shelf_items ("Id", "Left") VALUES ($1, $2)""", connection);
         command.Parameters.AddWithValue(id.Value);
@@ -181,7 +181,7 @@ public sealed class DomainEventsInTheCommitTests : IAsyncLifetime
 
     private async Task<long> Scalar(string sql, Guid id)
     {
-        await using var connection = new NpgsqlConnection(_postgres.GetConnectionString());
+        await using var connection = new NpgsqlConnection(_connectionString);
         await connection.OpenAsync();
         await using var command = new NpgsqlCommand(sql, connection);
         command.Parameters.AddWithValue(id);
@@ -228,7 +228,7 @@ public sealed class DomainEventsInTheCommitTests : IAsyncLifetime
     {
         var item = await Stock(left: 5);
         var pick = PickId.New();
-        TakeItOffTheShelf.RivalOnce[item] = _postgres.GetConnectionString();
+        TakeItOffTheShelf.RivalOnce[item] = _connectionString;
 
         var result = await Send(new PickItem(pick, item, 2));
 

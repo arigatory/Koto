@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Npgsql;
-using Testcontainers.PostgreSql;
+using Koto.Tests.Shared;
 using Wolverine;
 using Wolverine.EntityFrameworkCore;
 using Wolverine.Postgresql;
@@ -101,27 +101,29 @@ public sealed class SealCrateHandler(IRepository<Crate, CrateId> crates) : IComm
 /// A service that runs Wolverine with its EF Core outbox next to Koto: the unit of work is the only thing that commits
 /// (ADR-042), and the integration events of a command leave with its commit.
 /// </summary>
+[Trait("Category", "Integration")] // Docker
 public sealed class WolverineHostTests : IAsyncLifetime
 {
-    private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:17-alpine").Build();
+    private string _connectionString = "";
 
     private IHost _host = null!;
 
     public async Task InitializeAsync()
     {
-        await _postgres.StartAsync();
+        _connectionString = await TestPostgres.CreateDatabaseAsync();
 
         _host = await Host.CreateDefaultBuilder()
             .UseWolverine(opts =>
             {
                 opts.Discovery.IncludeAssembly(typeof(CrateAnnouncedHandler).Assembly);
-                opts.PersistMessagesWithPostgresql(_postgres.GetConnectionString());
+                opts.PersistMessagesWithPostgresql(_connectionString);
+                opts.PollOften();
                 opts.Policies.UseDurableOutboxOnAllSendingEndpoints();
                 opts.UseEntityFrameworkCoreTransactions();
             })
             .ConfigureServices(services =>
             {
-                services.AddKotoEFCore<CrateDb>(o => o.UseNpgsql(_postgres.GetConnectionString()));
+                services.AddKotoEFCore<CrateDb>(o => o.UseNpgsql(_connectionString));
                 services.AddKotoApplication(o => { o.AddTransactionBehavior(); o.ValidateHandlers = false; });
                 services.AddTransient<ICommandHandler<SealCrate>, SealCrateHandler>();
                 services.AddTransient<ICommandHandler<SealAndIssueReceipt>, SealAndIssueReceiptHandler>();
@@ -154,7 +156,6 @@ public sealed class WolverineHostTests : IAsyncLifetime
     {
         await _host.StopAsync();
         _host.Dispose();
-        await _postgres.DisposeAsync();
     }
 
     private async Task<bool> CrateExists(CrateId id)

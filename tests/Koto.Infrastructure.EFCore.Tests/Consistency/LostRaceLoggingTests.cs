@@ -12,6 +12,7 @@ namespace Koto.Infrastructure.EFCore.Tests.Consistency;
 /// failure, a lock timeout) is an ordinary event under load that <c>TransactionBehavior</c> repeats or answers with 409.
 /// EF Core logs it at <c>Debug</c> without a stack trace, as the README promises; any other database error stays an error.
 /// </summary>
+[Trait("Category", "Integration")] // Docker
 public sealed class LostRaceLoggingTests(PostgresFixture postgres) : IClassFixture<PostgresFixture>
 {
     private sealed record Entry(string Category, LogLevel Level, EventId Id, Exception? Exception);

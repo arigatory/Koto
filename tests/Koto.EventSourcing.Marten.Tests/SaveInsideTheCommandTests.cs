@@ -4,7 +4,7 @@ using Koto.Domain;
 using Marten;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
-using Testcontainers.PostgreSql;
+using Koto.Tests.Shared;
 
 namespace Koto.EventSourcing.Marten.Tests;
 
@@ -62,16 +62,17 @@ public sealed class StoreTwoMemosHandler(IDocumentSession session, IUnitOfWork u
 /// transaction, so a handler that calls it commits half the command. While a command runs the call throws, as it does
 /// for staged aggregates; outside a command the session saves as usual.
 /// </summary>
+[Trait("Category", "Integration")] // Docker
 public sealed class SaveInsideTheCommandTests : IAsyncLifetime
 {
-    private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:17-alpine").Build();
+    private string _connectionString = "";
 
     private ServiceProvider _provider = null!;
 
     public async Task InitializeAsync()
     {
-        await _postgres.StartAsync();
-        await using (var connection = new NpgsqlConnection(_postgres.GetConnectionString()))
+        _connectionString = await TestPostgres.CreateDatabaseAsync();
+        await using (var connection = new NpgsqlConnection(_connectionString))
         {
             await connection.OpenAsync();
             await using var create = new NpgsqlCommand("CREATE TABLE memo_audit(tag text)", connection);
@@ -80,7 +81,7 @@ public sealed class SaveInsideTheCommandTests : IAsyncLifetime
 
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddKotoMartenWithoutOutbox(_postgres.GetConnectionString(), o => o.Schema.For<Memo>());
+        services.AddKotoMartenWithoutOutbox(_connectionString, o => o.Schema.For<Memo>());
         services.AddKotoApplication(o => { o.AddTransactionBehavior(); o.ValidateHandlers = false; });
         services.AddTransient<ICommandHandler<SaveHalfway>, SaveHalfwayHandler>();
         services.AddTransient<ICommandHandler<StoreAMemo>, StoreAMemoHandler>();
@@ -91,12 +92,11 @@ public sealed class SaveInsideTheCommandTests : IAsyncLifetime
     public async Task DisposeAsync()
     {
         await _provider.DisposeAsync();
-        await _postgres.DisposeAsync();
     }
 
     private async Task<long> AuditRowsAsync(string tag)
     {
-        await using var connection = new NpgsqlConnection(_postgres.GetConnectionString());
+        await using var connection = new NpgsqlConnection(_connectionString);
         await connection.OpenAsync();
         await using var command = new NpgsqlCommand("SELECT count(*) FROM memo_audit WHERE tag = $1", connection);
         command.Parameters.AddWithValue(tag);

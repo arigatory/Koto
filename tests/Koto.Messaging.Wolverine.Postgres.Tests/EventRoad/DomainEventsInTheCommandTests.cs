@@ -14,6 +14,8 @@ using Wallets;
 using Wolverine;
 using Xunit.Abstractions;
 
+using Koto.Tests.Shared;
+
 namespace Koto.Messaging.Wolverine.Postgres.Tests.EventRoad;
 
 /// <summary>What left the service: every CoinsTransferred the outbox delivered, by transfer. Included by name only.</summary>
@@ -37,6 +39,7 @@ public sealed class FreezesTheSenderByCommand(ICqrsDispatcher dispatcher) : IDom
 /// the recipient in the same transaction (a refusal refuses the transfer), the recipient raises CoinsReceived, and
 /// <see cref="AnnounceTheTransfer"/> publishes CoinsTransferred, which leaves with the commit.
 /// </summary>
+[Trait("Category", "Integration")] // Docker
 public sealed class DomainEventsInTheCommandTests(OutboxPostgres postgres, ITestOutputHelper output) : IClassFixture<OutboxPostgres>
 {
     private const int WalletCount = 40;
@@ -47,6 +50,7 @@ public sealed class DomainEventsInTheCommandTests(OutboxPostgres postgres, ITest
             .UseWolverine(opts =>
             {
                 opts.UseKotoDurableOutbox(connectionString);
+                opts.PollOften();
                 opts.UseKotoInProcessMessaging(typeof(CreditTheRecipient).Assembly);
                 opts.Discovery.IncludeType(typeof(CoinsTransferredSubscriber));
             })

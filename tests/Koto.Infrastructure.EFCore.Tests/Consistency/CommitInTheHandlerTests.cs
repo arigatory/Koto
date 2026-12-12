@@ -4,7 +4,7 @@ using Koto.Domain;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
-using Testcontainers.PostgreSql;
+using Koto.Tests.Shared;
 
 namespace Koto.Infrastructure.EFCore.Tests.Consistency;
 
@@ -27,17 +27,18 @@ public sealed class OpenTwoTicketsHandler(IRepository<Ticket, TicketId> tickets,
 /// half of the command on its own, and the behavior then opened a second transaction for the rest. Now it throws, and
 /// the command's transaction rolls back whole.
 /// </summary>
+[Trait("Category", "Integration")] // Docker
 public sealed class CommitInTheHandlerTests : IAsyncLifetime
 {
-    private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:17-alpine").Build();
+    private string _connectionString = "";
 
     private ServiceProvider _services = null!;
 
     public async Task InitializeAsync()
     {
-        await _postgres.StartAsync();
+        _connectionString = await TestPostgres.CreateDatabaseAsync();
         var services = new ServiceCollection();
-        services.AddKotoEFCoreWithoutOutbox<TicketDb>(o => o.UseNpgsql(_postgres.GetConnectionString()));
+        services.AddKotoEFCoreWithoutOutbox<TicketDb>(o => o.UseNpgsql(_connectionString));
         services.AddKotoApplication(o => { o.AddTransactionBehavior(); o.ValidateHandlers = false; });
         services.AddTransient<ICommandHandler<OpenTwoTickets>, OpenTwoTicketsHandler>();
         services.AddTransient<IDomainEventHandler<TicketOpened>, OnTicketOpened>();
@@ -50,7 +51,6 @@ public sealed class CommitInTheHandlerTests : IAsyncLifetime
     public async Task DisposeAsync()
     {
         await _services.DisposeAsync();
-        await _postgres.DisposeAsync();
     }
 
     [Fact]
@@ -68,7 +68,7 @@ public sealed class CommitInTheHandlerTests : IAsyncLifetime
 
     private async Task<long> TicketsAsync(string tag)
     {
-        await using var connection = new NpgsqlConnection(_postgres.GetConnectionString());
+        await using var connection = new NpgsqlConnection(_connectionString);
         await connection.OpenAsync();
         await using var command = new NpgsqlCommand("SELECT count(*) FROM tickets WHERE \"Tag\" LIKE $1", connection);
         command.Parameters.AddWithValue(tag + "%");
