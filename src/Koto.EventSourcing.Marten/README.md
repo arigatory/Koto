@@ -147,9 +147,11 @@ backend.
 
 A command over two streams other commands append to at the same time (a payment from one till to another) locks them
 first: `await tills.LockAsync([command.From, command.To], ct)` at the start of the handler, before reading them. The
-repository runs `SET LOCAL lock_timeout = '2s'; SELECT id FROM mt_streams WHERE id = ANY(@ids) ORDER BY id FOR UPDATE` in
-the transaction of the command, so the commands wait in turn instead of conflicting. See "Locking two aggregates" in
-Koto.Application.
+repository makes one round trip in the transaction of the command: `SET LOCAL lock_timeout = '2s'`, then
+`SELECT id FROM mt_streams WHERE id = ANY(@ids) ORDER BY id FOR UPDATE` under a `statement_timeout` of two seconds, which
+is put back right after it. So the commands wait in turn instead of conflicting, and the lock waits two seconds in all,
+however many commands hold the streams in turn (`lock_timeout` alone bounds each wait, not their sum); then the attempt
+is a lost race (`55P03`) that `TransactionBehavior` repeats. See "Locking two aggregates" in Koto.Application.
 The two-second `lock_timeout` holds only inside `LockAsync` (to the end of that command's transaction); Koto sets none for
 other commands. So a command that writes a locked stream without `LockAsync` waits for it with no limit, holding its
 pooled connection. A timeout in the connection string would hold for everything that uses the string, Marten's
@@ -214,6 +216,13 @@ await unitOfWork.CommitAsync(ct);   // MartenUnitOfWork, registered by AddKotoMa
 
 `Append` is the only way to save: the unit of work writes the streams at commit. The uncommitted events of the
 aggregates are cleared only after the commit succeeds; `RollbackAsync` discards everything that was staged.
+
+## Upgrading from 0.5.0-preview.10
+
+- `LockAsync` waits two seconds in all. Before, a stream that many commands held in turn could be waited for much
+  longer (each wait was shorter than two seconds), up to the command timeout of Npgsql, which answered 500. Now such an
+  attempt is a lost race: the command is repeated and, after `maxAttempts`, answers 409. Nothing to change in the code.
+  Guide: [From 0.5.0-preview.10 to preview.11](https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md#from-050-preview10-to-preview11).
 
 ## Upgrading from 0.5.0-preview.9
 

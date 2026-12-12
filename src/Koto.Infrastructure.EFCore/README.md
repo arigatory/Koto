@@ -89,9 +89,11 @@ modelBuilder.Entity<AuditEntry>().HasNoConcurrencyCheck();
 
 A command over two aggregates other commands change at the same time (a transfer) locks them first, so it waits in
 turn instead of losing races: `await accounts.LockAsync([command.From, command.To], ct)` at the start of the handler,
-before reading them. `Repository<TAgg, TId>.LockAsync` runs one statement in the transaction of the command,
-`SET LOCAL lock_timeout = '2s'; SELECT 1 FROM "Accounts" WHERE "Id" IN (…) ORDER BY "Id" FOR UPDATE`: the rows are taken
-in the order of the key, a wait longer than two seconds is a lost race (`55P03`) that `TransactionBehavior` repeats.
+before reading them. `Repository<TAgg, TId>.LockAsync` makes one round trip in the transaction of the command:
+`SET LOCAL lock_timeout = '2s'`, then `SELECT 1 FROM "Accounts" WHERE "Id" IN (…) ORDER BY "Id" FOR UPDATE` under a
+`statement_timeout` of two seconds, which is put back right after it. The rows are taken in the order of the key. The
+lock waits two seconds in all, however many commands hold the rows in turn (`lock_timeout` alone bounds each wait, not
+their sum); then the attempt is a lost race (`55P03`) that `TransactionBehavior` repeats.
 PostgreSQL only: another provider throws `NotSupportedException`. See "Locking two aggregates" in Koto.Application.
 The two-second `lock_timeout` holds only inside `LockAsync` (to the end of that command's transaction); Koto sets none for
 other commands. So a command that writes a locked row without `LockAsync` waits for it with no limit, holding its pooled
@@ -194,6 +196,13 @@ var page = await context.Orders
 ```
 
 The query must be ordered (`OrderBy`), otherwise page boundaries are undefined.
+
+## Upgrading from 0.5.0-preview.10
+
+- `LockAsync` waits two seconds in all. Before, a row that many commands held in turn could be waited for much longer
+  (each wait was shorter than two seconds), up to the command timeout of Npgsql, which answered 500. Now such an attempt
+  is a lost race: the command is repeated and, after `maxAttempts`, answers 409. Nothing to change in the code.
+  Guide: [From 0.5.0-preview.10 to preview.11](https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md#from-050-preview10-to-preview11).
 
 ## Upgrading from 0.5.0-preview.9
 

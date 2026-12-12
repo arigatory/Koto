@@ -142,14 +142,11 @@ var registered = Customer.Register(email.Value, phone?.Value);   // Register(Ema
 if (registered.IsFailure) return registered.Errors;
 ```
 
-## Upgrading from 0.5.0-preview.10
+## Upgrading from 0.5.0-preview.9
 
 - The order of the behaviors is checked at start: `AddValidationBehavior()` after `AddTransactionBehavior()`, or
   before `AddLoggingBehavior()` — in one `AddKotoApplication` call or across several — stops the application with the
   order to write: `o.AddLoggingBehavior().AddValidationBehavior().AddTransactionBehavior()`.
-
-## Upgrading from 0.5.0-preview.9
-
 - `AddKotoValidation` registers validators only; the behavior comes from `AddValidationBehavior()` alone. Validators
   without it, and a validator of anything but a command or query, stop the start.
 - Plain rules answer `validation.<rule>.failed` (`validation.not-empty.failed`, `validation.predicate.failed`, …)
