@@ -1,0 +1,40 @@
+src/Koto.Infrastructure.Http/RemoteError.cs
+  s_ca15160c148932::t_1e94da533b20b4 17
+src/Koto.Api.AspNetCore/KotoStatusCodeResponse.cs
+  s_ca15160c148932::t_1e94da533b20b4 33-38,68-70,81-82
+  s_ca15160c148932::t_655758e01a0b0c 32
+src/Koto.Infrastructure.Http/README.md
+  s_ca15160c148932::t_39ac889601fdeb 111,117,121,164-165
+tests/Koto.Infrastructure.Http.Tests/StatusClassTests.cs
+  s_ca15160c148932::t_d037cd2e76afd5 20-21,28-50
+tests/Koto.Api.AspNetCore.Tests/LibraryStatusSensorTests.cs
+  s_ca15160c148932::t_d037cd2e76afd5 25-28,94,97,100
+src/Koto.Api.AspNetCore/KotoApiOptions.cs
+  s_ca15160c148932::t_39ac889601fdeb 25-26
+src/Koto.Infrastructure.Http/ServiceHttpClient.cs
+  s_ca15160c148932::t_1e94da533b20b4 28
+src/Koto.Application/Errors/ErrorHttpStatus.cs
+  s_ca15160c148932::t_1e94da533b20b4 8-12,28-29,35,37-38
+src/Koto.Api.AspNetCore/README.md
+  s_ca15160c148932::t_39ac889601fdeb 15,76,195-197
+src/Koto.Infrastructure.Http/HttpErrors.cs
+  s_ca15160c148932::t_1e94da533b20b4 19-22
+tests/Koto.Application.Tests/ErrorHttpStatusTests.cs
+  s_ca15160c148932::t_069386c4dfb051 45-47,56
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "17b59d48e2a5b8b2eee43b98d38889ea52c5ce48",
+  "prompts": {},
+  "sessions": {
+    "s_ca15160c148932": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6cbaa5e1-8924-4766-851e-d7b513b30d09",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
