@@ -1,6 +1,6 @@
 # Building a .NET service with Koto
 
-Koto is pre-1.0 (**0.5.0-preview.10**): skim a package's README before using it. The domain is in [domain-as-spec.md](domain-as-spec.md), errors in [error-model.md](error-model.md); the compiled reference is `samples/Shop`.
+Koto is pre-1.0 (**0.5.0-preview.11**): skim a package's README before using it. The domain is in [domain-as-spec.md](domain-as-spec.md), errors in [error-model.md](error-model.md); the compiled reference is `samples/Shop`.
 
 ## Packages and namespaces
 

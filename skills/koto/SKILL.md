@@ -13,14 +13,14 @@ description: |
   "Koto" or DDD/CQRS in a project that references Koto.Domain or Koto.Application.
 metadata:
   skill-version: "0.6.0"
-  koto-version: "0.5.0-preview.10"
+  koto-version: "0.5.0-preview.11"
 ---
 
 # Koto — building blocks for .NET services whose domain reads like the specification
 
 Koto is a suite of 14 NuGet packages (MIT, `net10.0`) by arigatory: aggregates, value objects, results instead of exceptions, CQRS handlers, EF Core/Marten persistence with a transactional outbox, Wolverine/Kafka messaging, FastEndpoints + ASP.NET Core API layers, test helpers that read behaviour from the code.
 
-**Version line: 0.5.0-preview.10.** Install with `--prerelease` and keep every Koto package on the same version. Pre-1.0: preview bumps break things — read `docs/migrations/0.4-to-0.5.md` in the Koto repo before upgrading.
+**Version line: 0.5.0-preview.11.** Install with `--prerelease` and keep every Koto package on the same version. Pre-1.0: preview bumps break things — read `docs/migrations/0.4-to-0.5.md` in the Koto repo before upgrading.
 
 Sources of truth, in priority order:
 1. `samples/Shop` (a service) and `samples/Bonus` (a worker: a saga with a partner, a transfer) in the Koto repo (github.com/arigatory/Koto) — compiled and tested on every commit. When in doubt, write it the way the sample does.
