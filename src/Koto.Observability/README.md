@@ -9,6 +9,11 @@ One-liner observability setup for Koto microservices.
   first error code), Wolverine (handlers, sends, Kafka), Npgsql (SQL of EF Core, Marten, the outbox), Marten → OTLP
 - **OpenTelemetry Metrics** — ASP.NET Core, .NET runtime, Koto (`koto.requests`, `koto.request.duration`, `koto.errors`
   by `error.code`, `koto.messages.consumed`, `koto.messages.duplicates`), Wolverine, Npgsql, Marten, EF Core → OTLP
+- **Outgoing calls inside a command transaction** — every `HttpClient` from `IHttpClientFactory` (typed and named
+  clients included) is watched: a call made while a command holds its transaction, from its handler or from one of its
+  domain event handlers, counts in `koto.transaction.http_calls` (by command, method and host) and in the slow
+  transaction warning (`TransactionBehavior[1102]`), and is logged at `Warning` (event 1110: the command, the method and
+  the address without the query) once a minute for a command and an address. Calls outside a command say nothing
 - **CorrelationIdEnricher** — adds `CorrelationId` (Koto.Application `CorrelationContext`: the request's
   `X-Correlation-ID`, the incoming message's correlation id, or the trace id) to every Serilog event
 

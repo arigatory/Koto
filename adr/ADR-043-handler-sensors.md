@@ -76,3 +76,25 @@ KOTO005: проверка признаётся у `if` с любым `else`, у 
   `koto.transaction.duration` с порогом (решение 5б), а не анализатор.
 - `ICqrsDispatcher` в хендлере команды — ошибка, даже если хендлер зовёт только `QueryAsync`.
 - `Koto.Analyzers` растёт на ~370 строк.
+
+---
+
+## Ревизия 2026-12-12: датчик исходящего HTTP в рантайме (решения владельца A2, B7, раунд 4)
+
+**Основание:** review4-core Н4-3: на RBG KOTO007 ловит 0 из 2 настоящих случаев (оба хендлера Wallet зовут ЮKassa через
+порт из Infrastructure, который анализатор проекта Application не видит).
+
+- `Koto.Observability` (`AddKotoObservability`) ставит `DelegatingHandler` первым в цепочку **каждого** клиента из
+  `IHttpClientFactory` (`ConfigureHttpClientDefaults`). Вызов при открытой транзакции команды (из хендлера или его
+  обработчика доменного события) — `Warning` (событие 1110: команда, метод, адрес без query) не чаще раза в минуту на
+  пару «команда + адрес» и счётчик `koto.transaction.http_calls` (`koto.request.type`, `http.request.method`,
+  `server.address`) на каждый вызов. Вне транзакции команды (запрос, `INonTransactionalCommand`, код вне диспетчера) —
+  тишина.
+- Пакет хоста — Koto.Observability, а не Koto.Infrastructure.Http или Koto.Api.AspNetCore: его вызывают все сервисы
+  RBG (API и воркеры) через ServiceDefaults, а ЮKassa и Expo в RBG — сырые `AddHttpClient`, не `ServiceHttpClient`;
+  в Koto.Api.AspNetCore датчик не дошёл бы до воркеров.
+- Koto.Application без HTTP-пакета: открытую транзакцию знает `TransactionBehavior` (попытка в `AsyncLocal`,
+  видна и обработчикам доменных событий), датчик сообщает о вызове через `CommandTransaction.CountOutgoingCall()`.
+- Предупреждение 1102 говорит по фактам попытки (B7): «outgoing calls inside it: N» или «made no outgoing calls: the
+  command waited for rows or ran long queries». Повтор после конфликта считает свои вызовы заново.
+- Анализатор KOTO007 остаётся: он ловит вызов при сборке там, где видит его; датчик — там, где не видит.

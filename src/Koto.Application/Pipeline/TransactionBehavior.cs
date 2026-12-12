@@ -125,6 +125,7 @@ public sealed class TransactionBehavior<TRequest, TResponse> : IPipelineBehavior
     private async Task<TResponse> RunOnceAsync(Func<Task<TResponse>> next, CancellationToken ct)
     {
         await _uow.BeginTransactionAsync(ct).ConfigureAwait(false);
+        var attempt = RunningCommand.BeginAttempt(typeof(TRequest));
         var startedAt = Stopwatch.GetTimestamp();
         var outcome = TransactionTelemetry.RolledBack;
         Exception? failure = null;
@@ -153,20 +154,23 @@ public sealed class TransactionBehavior<TRequest, TResponse> : IPipelineBehavior
             var held = Stopwatch.GetElapsedTime(startedAt);
             TransactionTelemetry.Held(typeof(TRequest), held, outcome);
             if (_slowTransaction >= TimeSpan.Zero && held > _slowTransaction)
-                ReportSlow(held, failure);
+                ReportSlow(held, failure, attempt.OutgoingCalls);
         }
     }
 
     // An attempt that lost a race for a row spent its time waiting for that row (a deadlock costs the database's
     // deadlock_timeout, 1 s on PostgreSQL): the warning says so instead of suspecting a call to another system.
-    private void ReportSlow(TimeSpan held, Exception? failure)
+    // Otherwise it says what the sensor of outgoing calls saw in this attempt (CommandTransaction).
+    private void ReportSlow(TimeSpan held, Exception? failure, int outgoingCalls)
     {
         var elapsed = (long)held.TotalMilliseconds;
         var threshold = (long)_slowTransaction.TotalMilliseconds;
         if (failure is not null && LostRowRace(failure) is { } race)
             TransactionBehaviorLog.WaitedForARow(_logger, Name, elapsed, threshold, race);
+        else if (outgoingCalls > 0)
+            TransactionBehaviorLog.Slow(_logger, Name, elapsed, threshold, outgoingCalls);
         else
-            TransactionBehaviorLog.Slow(_logger, Name, elapsed, threshold);
+            TransactionBehaviorLog.SlowWithoutCalls(_logger, Name, elapsed, threshold, null);
     }
 
     // What the database said when the attempt lost a race for a row; null for any other failure.
@@ -302,11 +306,19 @@ internal static partial class TransactionBehaviorLog
         Message = "{Request} lost a write conflict on attempt {Attempt} of {MaxAttempts} ({Conflict}); repeating it")]
     public static partial void Repeating(ILogger logger, string request, int attempt, int maxAttempts, string conflict);
 
+    // The owner's decision B7 (round 4): the sensor of outgoing calls (CommandTransaction) tells which of the two it was.
     [LoggerMessage(EventId = 1102, Level = LogLevel.Warning,
-        Message = "{Request} held its transaction for {ElapsedMs} ms, longer than {ThresholdMs} ms: its database connection was " +
-                  "busy all that time. A call to another system belongs before or after the command, or the command is an " +
-                  "INonTransactionalCommand")]
-    public static partial void Slow(ILogger logger, string request, long elapsedMs, long thresholdMs);
+        Message = "{Request} held its transaction for {ElapsedMs} ms, longer than {ThresholdMs} ms; outgoing calls inside it: " +
+                  "{OutgoingCalls}. Its database connection was busy all that time: a call to another system belongs before " +
+                  "or after the command, or the command is an INonTransactionalCommand")]
+    public static partial void Slow(ILogger logger, string request, long elapsedMs, long thresholdMs, int outgoingCalls);
+
+    // The same event as Slow: one id for "a transaction was slow", whatever the cause. LoggerMessage.Define, because the
+    // generator allows an id once per class.
+    public static readonly Action<ILogger, string, long, long, Exception?> SlowWithoutCalls =
+        LoggerMessage.Define<string, long, long>(LogLevel.Warning, new EventId(1102, nameof(Slow)),
+            "{Request} held its transaction for {ElapsedMs} ms, longer than {ThresholdMs} ms, and made no outgoing calls: " +
+            "the command waited for rows or ran long queries");
 
     // A slow attempt that ended in a lost race: the time went into waiting for a row another command held.
     [LoggerMessage(EventId = 1103, Level = LogLevel.Warning,
