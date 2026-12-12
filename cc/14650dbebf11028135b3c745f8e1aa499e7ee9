@@ -1,0 +1,21 @@
+tests/Koto.Messaging.Wolverine.Tests/OneCommitPerMessageTests.cs
+  s_21ef8194a1d2a9::t_ff0d557cb98533 55-67,113,207-221
+src/Koto.Application/CQRS/NestedCommandException.cs
+  s_21ef8194a1d2a9::t_ef4c234b5caa04 131-133
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "cc14650dbebf11028135b3c745f8e1aa499e7ee9",
+  "prompts": {},
+  "sessions": {
+    "s_21ef8194a1d2a9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2f7ca1cf-8eae-44ce-a82d-3f7431aae936",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
