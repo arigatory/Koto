@@ -1,0 +1,58 @@
+tests/Koto.Application.Tests/KotoStartupChecksTests.cs
+  s_ca15160c148932::t_eab02485f11c57 87
+src/Koto.EventSourcing.Marten/README.md
+  s_ca15160c148932::t_5ac32c2bf5b302 217
+src/Koto.Domain/README.md
+  s_ca15160c148932::t_5ac32c2bf5b302 211
+src/Koto.Infrastructure.EFCore/README.md
+  s_ca15160c148932::t_afe89cd2e96530 130-131
+  s_ca15160c148932::t_5ac32c2bf5b302 182-183
+src/Koto.Infrastructure.Http/README.md
+  s_ca15160c148932::t_5ac32c2bf5b302 103
+src/Koto.Application/Pipeline/CommandTransaction.cs
+  s_ca15160c148932::t_c503649cfb89e6 13,16-23
+tests/Koto.EventSourcing.Marten.Tests/SaveInsideTheCommandTests.cs
+  s_ca15160c148932::t_fe0fc7d65ac37f 46-59,87,129-142
+  s_ca15160c148932::t_305bd75433d0a5 143
+src/Koto.Testing/Fakes/InMemoryUnitOfWork.cs
+  s_ca15160c148932::t_36f218153c110d 211-212
+tests/Koto.EventSourcing.Marten.Tests/CommandRepeatTests.cs
+  s_ca15160c148932::t_2ff03b16deeff5 115-130
+src/Koto.EventSourcing.Marten/MartenUnitOfWork.cs
+  s_ca15160c148932::t_e40d59e06e827d 307-308
+tests/Koto.Testing.Tests/InMemoryFailedCommitTests.cs
+  s_ca15160c148932::t_864c652da5dac5 59-94
+src/Koto.Application/CQRS/NestedCommandException.cs
+  s_ca15160c148932::t_c503649cfb89e6 71-92,99-101
+src/Koto.Application/Startup/BuiltInStartupChecks.cs
+  s_ca15160c148932::t_eab02485f11c57 81
+src/Koto.Application/Pipeline/TransactionBehavior.cs
+  s_ca15160c148932::t_c503649cfb89e6 11-13,61,144
+src/Koto.Infrastructure.EFCore/EfCoreUnitOfWork.cs
+  s_ca15160c148932::t_e40d59e06e827d 89-91,94
+src/Koto.Application/README.md
+  s_ca15160c148932::t_8b4c0a7ad6d02c 303-304
+  s_ca15160c148932::t_5ac32c2bf5b302 56,174-178,224,305-306
+tests/Koto.Analyzers.Tests/HandlerDependencyTests.cs
+  s_ca15160c148932::t_25bb17f4180933 187-188
+tests/Koto.Infrastructure.EFCore.Tests/Consistency/CommitInTheHandlerTests.cs
+  s_ca15160c148932::t_345d1860510848 1-77
+src/Koto.Analyzers/HandlerDependencyAnalyzer.cs
+  s_ca15160c148932::t_25bb17f4180933 13,15,62-63,114,122,141,144,147,171-176
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "106804ade29c1617a1b30b9d0fa4c6191e865b5b",
+  "prompts": {},
+  "sessions": {
+    "s_ca15160c148932": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6cbaa5e1-8924-4766-851e-d7b513b30d09",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
