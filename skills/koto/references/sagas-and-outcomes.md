@@ -76,8 +76,10 @@ client comes back here only after it confirmed the cancel.** At every moment *ou
 | The deadline | refuses at once; the release is pending | moves to Cancelling; returns nothing | alerts a person; changes nothing |
 | The job repeats | the hold; the release | the effect; the cancel | the effect (or its status query), for as long as it takes |
 
-A cancel that does not forbid a later effect is kind 3: the request still on its way would land after it. All kinds need
-a system that applies one key once and answers a repeat the same way, for as long as you repeat (some forget keys after
+A cancel that does not forbid a later effect is kind 3: the request still on its way would land after it. The cancel of
+a key the system has not seen yet succeeds too, and forbids that key. The same for a hold: **the release by key forbids
+a later hold under that key, or a hold expires by itself on the other side** — otherwise treat the hold as kind 3.
+All kinds need a system that applies one key once and answers a repeat the same way, for as long as you repeat (some forget keys after
 a day: past that, ask by your reference or alert). Without a key, do not call it automatically.
 
 ### The skeleton
@@ -92,6 +94,9 @@ a day: past that, ask by your reference or alert). Without a key, do not call it
    waits and makes the same step. A dead-lettered message costs nothing.
 4. **The job applies the deadline**, from the time the intent was recorded. The consumer does not look at it.
 5. **Every command of an outcome is idempotent by the state**: a repeat, or a late answer, changes nothing.
+6. **Nothing waits in silence**: a code you did not list is unknown for ever. Whatever waits far longer than the
+   deadline, in any kind and state (cancelling, a pending release too), the job shows to a person — one `Error` line a
+   run with their number, as in kind 3 below.
 
 ### Kind 2 in code
 
@@ -240,19 +245,21 @@ public Result Expire()    // the deadline, or the client cancels before the hold
 }
 ```
 
-The partner's own refusal moves to `Refused` with nothing to release; a confirmed release clears ReleasePending. The
-release acts on what the key holds when it arrives, not a replay of an earlier "released". Turning a hold into a payment
-later is a new intent of kind 3 (or 2).
+The partner's own refusal moves to `Refused` with nothing to release; a confirmed release clears ReleasePending. Turning
+a hold into a payment later is a new intent of kind 3 (or 2).
 
 **Kind 3, no cancel.** No Cancelling, no refusal by time: you cannot know, and returning would give the money twice.
-The only ways out are success and the partner's own refusal. The job asks every time, and past the deadline also raises
-an alert (an `Error` line or a counter); the client still reads `awaiting-partner`.
+The only ways out are success and the partner's own refusal. The job asks every time (the credit step alone), and past
+the deadline says so once a run; the client still reads `awaiting-partner`.
 
 ```csharp
-if (Withdrawal.DeadlineHasPassed(waiting.RequestedAt, clock.GetUtcNow()))
-    Logger.LogError("Withdrawal {WithdrawalId} has no answer from the partner", waiting.WithdrawalId);
-
-var command = await partner.CreditStepAsync(waiting.WithdrawalId, waiting.AccountId, waiting.Points, ct);
+// In FetchBatchAsync, with the dispatcher of its scope. The first page: once a run.
+if (after is null)
+{
+    var overdue = await dispatcher.QueryAsync(new CountWaitingWithdrawalsQuery(clock.GetUtcNow() - Withdrawal.PartnerDeadline), ct);
+    if (overdue.IsSuccess && overdue.Value > 0)
+        Logger.LogError("{Count} withdrawals have waited for the partner past the deadline", overdue.Value);
+}
 ```
 
 ### Around it
