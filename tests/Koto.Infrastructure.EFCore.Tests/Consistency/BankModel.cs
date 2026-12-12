@@ -41,6 +41,8 @@ public sealed class Account : AggregateRoot<AccountId>
     }
 
     public void Rename(string name) => Holder = new Holder(name);
+
+    public void Deposit(int amount) => Balance += amount;
 }
 
 public sealed record BasketId(Guid Value) : StronglyTypedId<Guid>(Value)

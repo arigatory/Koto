@@ -23,4 +23,23 @@ public interface IEventSourcedRepository<TAgg, TId>
     /// together with everything else the command changed. Events are cleared only after the commit succeeds.
     /// </summary>
     void Append(TAgg aggregate);
+
+    /// <summary>
+    /// Locks the streams of the aggregates with these <paramref name="ids"/> until the command commits or rolls back,
+    /// taking them in the order of their ids — see <see cref="IRepository{TAgg,TId}.LockAsync"/>. Call it once, at the
+    /// start of the handler, before reading any of them:
+    /// <code>
+    /// await tills.LockAsync([command.From, command.To], ct);
+    /// </code>
+    /// A lock waits at most two seconds for another command to let go; then the attempt loses the race and
+    /// <c>TransactionBehavior</c> repeats the command. An id with no stream locks nothing.
+    /// </summary>
+    /// <param name="ids">The aggregates to lock; their order does not matter, duplicates are ignored.</param>
+    /// <param name="ct">Cancels the wait.</param>
+    /// <exception cref="InvalidOperationException">Called outside the transaction of a command; called a second time
+    /// in the same transaction (put every id into one call); or over an aggregate this unit of work has already read,
+    /// whose version was read before the lock, so the lock would not protect it.</exception>
+    /// <exception cref="NotSupportedException">The repository cannot lock: a hand-written one.</exception>
+    Task LockAsync(IEnumerable<TId> ids, CancellationToken ct = default) =>
+        throw new NotSupportedException(LockingRepositories.NotImplemented(GetType()));
 }

@@ -30,6 +30,9 @@ public abstract class KotoDbContext : DbContext
     /// </summary>
     internal List<Koto.Application.IIntegrationEvent> PendingIntegrationEvents { get; } = [];
 
+    // The transaction in which a repository took its locks (LockAsync): one call per transaction.
+    internal object? LockedIn { get; set; }
+
     /// <inheritdoc/>
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
