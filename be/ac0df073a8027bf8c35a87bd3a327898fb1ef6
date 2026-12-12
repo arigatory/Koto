@@ -1,0 +1,49 @@
+src/Koto.Api.AspNetCore/Results/NoBody.cs
+  s_cc1f8b6bb44f82::t_5c15082659d0e2 1-23
+src/Koto.Api.FastEndpoints/Endpoints/MappedQueryEndpoint.cs
+  s_cc1f8b6bb44f82::t_28cf475feeed2e 24-26
+src/Koto.Api.FastEndpoints/Endpoints/EndpointResultExtensions.cs
+  s_cc1f8b6bb44f82::t_28cf475feeed2e 5-7,12-14,18-25,27-35,38-42,44-55,58-62,70-75
+  s_cc1f8b6bb44f82::t_d09e8b22c78900 76
+src/Koto.Api.AspNetCore/Results/ResultHttpResultExtensions.cs
+  s_cc1f8b6bb44f82::t_492c2cae2fa749 20-41,66-77
+  s_cc1f8b6bb44f82::t_256468cdcb50dc 89,97
+  s_cc1f8b6bb44f82::t_e31cf3ba47585c 78
+src/Koto.Api.FastEndpoints/Endpoints/QueryEndpoint.cs
+  s_cc1f8b6bb44f82::t_28cf475feeed2e 18-20
+src/Koto.Api.FastEndpoints/Endpoints/CommandEndpoint.cs
+  s_cc1f8b6bb44f82::t_389d4a2492e37e 2-4,10-15,21-47,52-57,64-108,110-142
+  s_cc1f8b6bb44f82::t_580990720fdcc1 109
+src/Koto.Api.FastEndpoints/Endpoints/MappedCommandEndpoint.cs
+  s_cc1f8b6bb44f82::t_247fd4a49da8c4 2-4,14-15,27-32,34-47,54-55,66-113,115-129
+src/Koto.Api.AspNetCore/Results/OutcomeAnswers.cs
+  s_cc1f8b6bb44f82::t_492c2cae2fa749 1-17
+tests/Koto.Api.FastEndpoints.Tests/CommandStepsTests.cs
+  s_cc1f8b6bb44f82::t_4d3ec2d4c4b774 250,254-255,258,333-340,465-466,479-480
+  s_cc1f8b6bb44f82::t_a58f859f74b9c4 288
+  s_cc1f8b6bb44f82::t_e952e636cf39bf 43,53,59,70,80,91,104,110,117,132,149,162,186,198,263,277
+  s_cc1f8b6bb44f82::t_d0cdd3779810d6 1-42,44-52,54-58,60-69,71-79,81-90,92-103,105-109,111-116,118-131,133-148,150-161,163-185,187-197,199-249,251-253,256-257,259-262,264-276,278-287,289-332,341-464,467-478,481-628
+tests/Koto.Api.AspNetCore.Tests/OutcomeAnswerTests.cs
+  s_cc1f8b6bb44f82::t_e78815270813c0 110
+  s_cc1f8b6bb44f82::t_21ae55b341277a 1-109,111-155
+src/Koto.Domain/Outcomes/Outcome.cs
+  s_cc1f8b6bb44f82::t_5c15082659d0e2 1-30
+src/Koto.Api.AspNetCore/Results/ResultActionResultExtensions.cs
+  s_cc1f8b6bb44f82::t_492c2cae2fa749 19-50
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "beac0df073a8027bf8c35a87bd3a327898fb1ef6",
+  "prompts": {},
+  "sessions": {
+    "s_cc1f8b6bb44f82": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "be50ac69-835a-4291-b262-02cfc05ab2ed",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
