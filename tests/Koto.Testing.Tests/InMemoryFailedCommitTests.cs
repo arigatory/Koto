@@ -85,7 +85,7 @@ public class InMemoryFailedCommitTests
         {
             var send = () => scope.ServiceProvider.GetRequiredService<ICqrsDispatcher>().SendAsync(new WriteTwoNotes("two"));
             (await send.Should().ThrowAsync<InvalidOperationException>())
-                .WithMessage("*IUnitOfWork.CommitAsync was called by WriteTwoNotes*");
+                .WithMessage("*a unit of work in this flow committed while the transaction of WriteTwoNotes is open*");
         }
 
         using var reading = provider.CreateScope();

@@ -21,10 +21,29 @@ public static class CommandTransaction
     /// <summary>
     /// Called by a unit of work at the start of <see cref="IUnitOfWork.CommitAsync"/>. Throws
     /// <see cref="InvalidOperationException"/> when the commit does not come from the command's own transaction: the
-    /// handler or one of its domain event handlers commits while the transaction is open. Outside a command it does
-    /// nothing.
+    /// handler, one of its domain event handlers or a unit of work of another scope commits while the transaction is
+    /// open. In the flow of a consumer's message (<see cref="OnlyTheCommandCommits"/>) it also throws for a commit
+    /// outside an attempt of the consumer's command. Outside a command and a message it does nothing.
     /// </summary>
     public static void EnsureTheCommandCommits() => RunningCommand.EnsureTheCommandCommits();
+
+    /// <summary>
+    /// Called by a consumer of messages for the message it handles (<c>IntegrationEventConsumerBase</c> of
+    /// Koto.Messaging.Wolverine): until the calling async method returns, the message commits once in this flow, in the
+    /// transaction of its command (ADR-042). That commit carries the consumer's mark "consumed", so any other commit of
+    /// a unit of work in the flow throws (<see cref="EnsureTheCommandCommits"/>): it would carry the mark away without
+    /// the work, or repeat on a retry of the message.
+    /// </summary>
+    /// <param name="consumer">The consumer, as the exception names it.</param>
+    /// <param name="commandSent">
+    /// <c>false</c> while the consumer computes its command: nothing commits yet. <c>true</c> while it sends the command:
+    /// an attempt of that command commits, nothing else.
+    /// </param>
+    public static void OnlyTheCommandCommits(string consumer, bool commandSent)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(consumer);
+        RunningCommand.OnlyTheCommandCommits(consumer, commandSent);
+    }
 
     /// <summary>
     /// Marks the service as counting its calls with <see cref="CountOutgoingCall"/>, so that a slow transaction with

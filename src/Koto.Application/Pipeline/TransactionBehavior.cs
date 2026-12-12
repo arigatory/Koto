@@ -134,7 +134,7 @@ public sealed class TransactionBehavior<TRequest, TResponse> : IPipelineBehavior
     private async Task<TResponse> RunOnceAsync(Func<Task<TResponse>> next, CancellationToken ct)
     {
         await _uow.BeginTransactionAsync(ct).ConfigureAwait(false);
-        var attempt = RunningCommand.BeginAttempt(typeof(TRequest));
+        var flow = RunningCommand.BeginAttempt(typeof(TRequest));
         var startedAt = Stopwatch.GetTimestamp();
         var outcome = TransactionTelemetry.RolledBack;
         Exception? failure = null;
@@ -148,7 +148,7 @@ public sealed class TransactionBehavior<TRequest, TResponse> : IPipelineBehavior
                 return response;
             }
 
-            attempt.CommitAllowed = true;
+            flow.CommitAllowed = true;
             await _uow.CommitAsync(ct).ConfigureAwait(false);
             outcome = TransactionTelemetry.Committed;
             return response;
@@ -164,7 +164,8 @@ public sealed class TransactionBehavior<TRequest, TResponse> : IPipelineBehavior
             var held = Stopwatch.GetElapsedTime(startedAt);
             TransactionTelemetry.Held(typeof(TRequest), held, outcome);
             if (_slowTransaction >= TimeSpan.Zero && held > _slowTransaction)
-                ReportSlow(held, failure, attempt.OutgoingCalls);
+                ReportSlow(held, failure, flow.OutgoingCalls);
+            RunningCommand.EndAttempt(flow);
         }
     }
 

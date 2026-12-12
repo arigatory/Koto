@@ -62,7 +62,7 @@ public sealed class CommitInTheHandlerTests : IAsyncLifetime
         var send = () => scope.ServiceProvider.GetRequiredService<ICqrsDispatcher>().SendAsync(new OpenTwoTickets(tag));
 
         var failure = await send.Should().ThrowAsync<InvalidOperationException>();
-        failure.Which.Message.Should().Contain("IUnitOfWork.CommitAsync was called by OpenTwoTickets");
+        failure.Which.Message.Should().Contain("a unit of work in this flow committed while the transaction of OpenTwoTickets is open");
         (await TicketsAsync(tag)).Should().Be(0);
     }
 

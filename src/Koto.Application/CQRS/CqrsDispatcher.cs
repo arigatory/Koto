@@ -72,15 +72,14 @@ public sealed class CqrsDispatcher : ICqrsDispatcher
     private static async Task<TResponse> RunCommand<TResponse>(Type commandType, Func<Task<TResponse>> run)
         where TResponse : Koto.Domain.IResultBase
     {
-        RunningCommand.EnsureNone(commandType);
-        var outer = RunningCommand.Enter(commandType.Name);
+        var flow = RunningCommand.Enter(commandType);
         try
         {
             return await Observe(RequestTelemetry.Command, commandType, run).ConfigureAwait(false);
         }
         finally
         {
-            RunningCommand.Leave(outer);
+            RunningCommand.Leave(flow);
         }
     }
 

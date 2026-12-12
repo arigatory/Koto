@@ -83,14 +83,14 @@ public sealed class DomainEventDispatcher
                 continue;
             count++;
             AppResult result;
-            var outer = RunningCommand.Enter($"{handler.GetType().Name}, the handler of {domainEvent.GetType().Name}");
+            var outer = RunningCommand.EnterHandler($"{handler.GetType().Name}, the handler of {domainEvent.GetType().Name}");
             try
             {
                 result = await handlers.Invoke(handler, domainEvent, ct).ConfigureAwait(false);
             }
             finally
             {
-                RunningCommand.Leave(outer);
+                RunningCommand.LeaveHandler(outer);
             }
 
             if (result.IsFailure)
