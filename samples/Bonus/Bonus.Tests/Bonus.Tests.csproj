@@ -8,8 +8,9 @@
 
   <ItemGroup>
     <PackageReference Include="AwesomeAssertions" Version="9.4.0" />
-    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.7" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.2" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="NSubstitute" Version="5.3.0" />
     <PackageReference Include="xunit" Version="2.9.3" />
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
   </ItemGroup>
@@ -21,6 +22,9 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Bonus.Application\Bonus.Application.csproj" />
+    <!-- The saga is tested with the real partner client, consumers and jobs of the worker, against the fake partner in process. -->
+    <ProjectReference Include="..\Bonus.Worker\Bonus.Worker.csproj" />
+    <ProjectReference Include="..\Bonus.Partner\Bonus.Partner.csproj" />
     <ProjectReference Include="..\..\..\src\Koto.Testing\Koto.Testing.csproj" />
   </ItemGroup>
 

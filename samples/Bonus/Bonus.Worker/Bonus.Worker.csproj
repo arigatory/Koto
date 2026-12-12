@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- The worker of the bonus program: Postgres storage, Wolverine outbox, the partner client, scheduled jobs, the load runner. -->
+  <!-- The worker of the bonus program: Postgres storage, Wolverine outbox, the partner client, the jobs that settle what waits for the partner. -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <IsPackable>false</IsPackable>

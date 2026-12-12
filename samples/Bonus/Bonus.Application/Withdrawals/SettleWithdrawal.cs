@@ -1,5 +1,4 @@
 using Bonus.Application.Accounts;
-using Bonus.Application.Contracts;
 using Bonus.Domain.Accounts;
 using Bonus.Domain.Withdrawals;
 
@@ -7,11 +6,15 @@ namespace Bonus.Application.Withdrawals;
 
 using Koto.Application;
 
-public sealed record ConfirmPartnerCreditCommand(Guid WithdrawalId) : ICommand;
+// The outcomes of a withdrawal. Each is idempotent by the state of the aggregate: a repeat or a late answer changes nothing.
 
-public sealed class ConfirmPartnerCreditHandler(IWithdrawalRepository withdrawals) : ICommandHandler<ConfirmPartnerCreditCommand>
+#region snippet:saga-outcomes
+/// <summary>The partner credited the points.</summary>
+public sealed record ConfirmCreditCommand(Guid WithdrawalId) : ICommand;
+
+public sealed class ConfirmCreditHandler(IWithdrawalRepository withdrawals) : ICommandHandler<ConfirmCreditCommand>
 {
-    public async Task<AppResult> HandleAsync(ConfirmPartnerCreditCommand command, CancellationToken ct = default)
+    public async Task<AppResult> HandleAsync(ConfirmCreditCommand command, CancellationToken ct = default)
     {
         var withdrawal = await withdrawals.GetByIdAsync(new WithdrawalId(command.WithdrawalId), ct);
         if (withdrawal is null) return new WithdrawalNotFound(command.WithdrawalId);
@@ -20,7 +23,7 @@ public sealed class ConfirmPartnerCreditHandler(IWithdrawalRepository withdrawal
     }
 }
 
-/// <summary>The partner refused, or the deadline passed. The account is locked: its points come back.</summary>
+/// <summary>The partner refused with a code of its own. The account is locked: its points come back.</summary>
 public sealed record RefuseWithdrawalCommand(Guid WithdrawalId, Guid AccountId, string Reason) : ICommand;
 
 public sealed class RefuseWithdrawalHandler(IAccountRepository accounts, IWithdrawalRepository withdrawals)
@@ -34,6 +37,53 @@ public sealed class RefuseWithdrawalHandler(IAccountRepository accounts, IWithdr
         if (withdrawal is null) return new WithdrawalNotFound(command.WithdrawalId);
 
         return withdrawal.Refuse(command.Reason);
+    }
+}
+
+/// <summary>The deadline of a withdrawal the partner can cancel. Nothing comes back yet.</summary>
+public sealed record StartCancellingCommand(Guid WithdrawalId) : ICommand;
+
+public sealed class StartCancellingHandler(IWithdrawalRepository withdrawals) : ICommandHandler<StartCancellingCommand>
+{
+    public async Task<AppResult> HandleAsync(StartCancellingCommand command, CancellationToken ct = default)
+    {
+        var withdrawal = await withdrawals.GetByIdAsync(new WithdrawalId(command.WithdrawalId), ct);
+        if (withdrawal is null) return new WithdrawalNotFound(command.WithdrawalId);
+
+        return withdrawal.StartCancelling();
+    }
+}
+
+#region snippet:saga-outcome-cancel
+/// <summary>The partner confirmed the cancellation. The account is locked: only now do its points come back.</summary>
+public sealed record ConfirmCancelCommand(Guid WithdrawalId, Guid AccountId) : ICommand;
+
+public sealed class ConfirmCancelHandler(IAccountRepository accounts, IWithdrawalRepository withdrawals)
+    : ICommandHandler<ConfirmCancelCommand>
+{
+    public async Task<AppResult> HandleAsync(ConfirmCancelCommand command, CancellationToken ct = default)
+    {
+        await accounts.LockAsync([new AccountId(command.AccountId)], ct);
+
+        var withdrawal = await withdrawals.GetByIdAsync(new WithdrawalId(command.WithdrawalId), ct);
+        if (withdrawal is null) return new WithdrawalNotFound(command.WithdrawalId);
+
+        return withdrawal.ConfirmCancel();
+    }
+}
+#endregion
+
+/// <summary>The partner rejected the cancellation: the withdrawal ends as credited.</summary>
+public sealed record RejectCancelCommand(Guid WithdrawalId) : ICommand;
+
+public sealed class RejectCancelHandler(IWithdrawalRepository withdrawals) : ICommandHandler<RejectCancelCommand>
+{
+    public async Task<AppResult> HandleAsync(RejectCancelCommand command, CancellationToken ct = default)
+    {
+        var withdrawal = await withdrawals.GetByIdAsync(new WithdrawalId(command.WithdrawalId), ct);
+        if (withdrawal is null) return new WithdrawalNotFound(command.WithdrawalId);
+
+        return withdrawal.RejectCancel();
     }
 }
 
@@ -51,48 +101,4 @@ public sealed class ReturnThePoints(IAccountRepository accounts) : IDomainEventH
         return AppResult.Ok;
     }
 }
-
-/// <summary>A refused withdrawal leaves nothing at the partner: whatever its id may hold there is cancelled.</summary>
-public sealed class CancelAtThePartner(IIntegrationEventPublisher publisher, TimeProvider clock)
-    : IDomainEventHandler<WithdrawalRefusedDomainEvent>, IDomainEventHandler<CreditCameAfterRefusalDomainEvent>
-{
-    public Task<AppResult> HandleAsync(WithdrawalRefusedDomainEvent refused, CancellationToken ct) =>
-        AskToCancel(refused.WithdrawalId, ct);
-
-    public Task<AppResult> HandleAsync(CreditCameAfterRefusalDomainEvent late, CancellationToken ct) =>
-        AskToCancel(late.WithdrawalId, ct);
-
-    private async Task<AppResult> AskToCancel(WithdrawalId id, CancellationToken ct)
-    {
-        await publisher.PublishAsync(new PartnerCreditCancelRequested { WithdrawalId = id.Value, OccurredAt = clock.GetUtcNow() }, ct);
-        return AppResult.Ok;
-    }
-}
-
-public sealed record WithdrawalDto(Guid WithdrawalId, Guid AccountId, int Points, string Status, string? RefusalReason);
-
-public sealed record GetWithdrawalQuery(Guid WithdrawalId) : IQuery<WithdrawalDto>;
-
-public sealed class GetWithdrawalHandler(IWithdrawalRepository withdrawals) : IQueryHandler<GetWithdrawalQuery, WithdrawalDto>
-{
-    public async Task<AppResult<WithdrawalDto>> HandleAsync(GetWithdrawalQuery query, CancellationToken ct = default)
-    {
-        var w = await withdrawals.GetByIdAsync(new WithdrawalId(query.WithdrawalId), ct);
-        if (w is null) return new WithdrawalNotFound(query.WithdrawalId);
-
-        return new WithdrawalDto(w.Id.Value, w.AccountId.Value, w.Points, w.Status.ToString(), w.RefusalReason);
-    }
-}
-
-/// <summary>Withdrawals the partner has not answered within the deadline, for the job that closes them.</summary>
-public sealed record FindOverdueWithdrawalsQuery(DateTimeOffset? RequestedAfter, int Take) : IQuery<IReadOnlyList<OverdueWithdrawal>>;
-
-public sealed class FindOverdueWithdrawalsHandler(IWithdrawalRepository withdrawals, TimeProvider clock)
-    : IQueryHandler<FindOverdueWithdrawalsQuery, IReadOnlyList<OverdueWithdrawal>>
-{
-    public async Task<AppResult<IReadOnlyList<OverdueWithdrawal>>> HandleAsync(FindOverdueWithdrawalsQuery query, CancellationToken ct = default)
-    {
-        var found = await withdrawals.AwaitingSinceAsync(clock.GetUtcNow() - Withdrawal.PartnerDeadline, query.RequestedAfter, query.Take, ct);
-        return AppResult<IReadOnlyList<OverdueWithdrawal>>.Success(found);
-    }
-}
+#endregion
