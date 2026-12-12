@@ -189,15 +189,18 @@ public sealed class InMemoryUnitOfWork : IUnitOfWork, IIntegrationEventOutbox, I
         await AcquireAsync(keys, ct).ConfigureAwait(false);
     }
 
+    // Two seconds in all, as the lock of the database: not two for each aggregate.
     private async Task AcquireAsync(IEnumerable<(Type Type, object Id)> keys, CancellationToken ct)
     {
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
         foreach (var key in keys.Where(key => !_held.Contains(key)).OrderBy(Order, StringComparer.Ordinal))
         {
-            if (!await Store.LockOf(key).WaitAsync(InMemoryStore.LockTimeout, ct).ConfigureAwait(false))
+            var left = InMemoryStore.LockTimeout - System.Diagnostics.Stopwatch.GetElapsedTime(started);
+            if (!await Store.LockOf(key).WaitAsync(left > TimeSpan.Zero ? left : TimeSpan.Zero, ct).ConfigureAwait(false))
             {
                 throw new System.Data.DBConcurrencyException(
-                    $"{key.Type.Name} {key.Id}: waited longer than {InMemoryStore.LockTimeout.TotalSeconds} s for the lock " +
-                    "another unit of work holds (lock timeout).");
+                    $"{key.Type.Name} {key.Id}: waited {InMemoryStore.LockTimeout.TotalSeconds} s in all for the locks " +
+                    "other units of work hold (lock timeout).");
             }
 
             _held.Add(key);

@@ -365,8 +365,8 @@ EF Core with `ToPagedListAsync` in `Koto.Infrastructure.EFCore`.
 
 ## Upgrading from 0.5.0-preview.10
 
-- `LockAsync` of Koto's EF Core and Marten repositories waits two seconds in all, as this README always said; before,
-  rows that many commands held in turn could be waited for much longer. Guide: [From 0.5.0-preview.10 to preview.11](https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md#from-050-preview10-to-preview11).
+- `LockAsync` of Koto's repositories waits two seconds in all, as this README always said; before, rows that many
+  commands held in turn could be waited for much longer. Guide: [From 0.5.0-preview.10 to preview.11](https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md#from-050-preview10-to-preview11).
 
 ## Upgrading from 0.5.0-preview.9
 

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Koto.Application;
 using Koto.Domain;
 using Marten;
@@ -91,13 +92,13 @@ public class MartenEventSourcedRepository<TAgg, TId> : IEventSourcedRepository<T
             $"SELECT id FROM {schema}.mt_streams WHERE id = ANY(@ids) ORDER BY id FOR UPDATE" +
             StreamLock.After;
         command.Parameters.AddWithValue("ids", streams);
+        var started = Stopwatch.GetTimestamp();
         try
         {
             await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
         }
-        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.QueryCanceled && !ct.IsCancellationRequested)
+        catch (PostgresException e) when (StreamLock.RanOut(e, Stopwatch.GetElapsedTime(started)))
         {
-            // The lock does nothing but wait: cancelled by PostgreSQL, it waited the two seconds of the statement.
             throw new StreamLockTimeout(typeof(TAgg).Name, e);
         }
     }

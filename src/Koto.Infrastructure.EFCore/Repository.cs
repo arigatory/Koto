@@ -1,3 +1,5 @@
+using System.Data.Common;
+using System.Diagnostics;
 using Koto.Application;
 using Koto.Domain;
 using Microsoft.EntityFrameworkCore;
@@ -85,11 +87,12 @@ public class Repository<TAgg, TId> : IRepository<TAgg, TId>
             return;
 
         _context.LockedIn = transaction;
+        var started = Stopwatch.GetTimestamp();
         try
         {
             await database.ExecuteSqlRawAsync(LockStatement(keys.Count), Values(keys), ct).ConfigureAwait(false);
         }
-        catch (Exception e) when (RowLock.WaitedTooLong(e) && !ct.IsCancellationRequested)
+        catch (DbException e) when (RowLock.RanOut(e, Stopwatch.GetElapsedTime(started)))
         {
             throw new RowLockTimeout(typeof(TAgg).Name, e);
         }

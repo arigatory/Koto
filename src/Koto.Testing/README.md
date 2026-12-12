@@ -247,7 +247,7 @@ internal sealed class Clock(DateTimeOffset now) : TimeProvider
 
 A handler gets a repository over an `InMemoryUnitOfWork`; the test commits like the transaction would and reads the
 result back through another unit of work, as the next request would. `LockAsync` locks for real, as the database does:
-until the commit or the rollback, another lock of the same aggregate waits at most two seconds and then loses the race,
+until the commit or the rollback, another lock waits at most two seconds in all and then loses the race,
 and a commit that changes a locked aggregate waits for it — a concurrent test on the double shows what the database
 would. Only the repository's own queries are written by hand:
 
@@ -329,6 +329,9 @@ and their integration events too, register `AddKotoInMemoryPersistence()` and pl
 the commits published is in `InMemoryStore.Published`.
 
 ## Upgrading
+
+From 0.5.0-preview.10 to preview.11: `LockAsync` of `InMemoryRepository` waits two seconds in all, as the database does
+now; before, it waited two seconds for each aggregate.
 
 Also from preview.9 to preview.10: `FakeRepository<TAgg, TId>` and `FakeIntegrationEventPublisher` are gone — they had no unit of
 work, so a test on them never ran the domain event handlers and kept the integration events of a refused command.

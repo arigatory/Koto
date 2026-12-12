@@ -16,30 +16,32 @@ internal static class RowLock
     /// </summary>
     public const string Before =
         "SET LOCAL lock_timeout = '2s'; " +
-        "SELECT set_config('koto.statement_timeout', current_setting('statement_timeout'), true); " +
+        $"SELECT set_config('{Kept}', current_setting('statement_timeout'), true); " +
         "SET LOCAL statement_timeout = '2s'; ";
 
     /// <summary>Puts back the statement timeout the transaction had before the lock.</summary>
     public const string After =
-        "; SELECT set_config('statement_timeout', current_setting('koto.statement_timeout'), true)";
+        $"; SELECT set_config('statement_timeout', current_setting('{Kept}'), true)";
 
-    /// <summary>The command is the lock of <c>LockAsync</c>: its text begins with <see cref="Before"/>.</summary>
-    public static bool Is(DbCommand command) => command.CommandText.StartsWith(Before, StringComparison.Ordinal);
+    private const string Kept = "koto.statement_timeout";
+
+    // The client's clock starts before the statement and stops after it, so it shows no less than the two seconds
+    // of the server; a tenth of a second is left for two clocks that do not tick alike.
+    private static readonly TimeSpan AlmostTwoSeconds = TimeSpan.FromSeconds(1.9);
 
     /// <summary>
-    /// PostgreSQL cancelled the statement (<c>57014</c>): for the lock, which does nothing but wait, the two seconds
-    /// of the statement ran out.
+    /// The command is the lock of <c>LockAsync</c>: only it names the setting. Not by the start of its text: an
+    /// interceptor may put a comment before it.
     /// </summary>
-    public static bool WaitedTooLong(Exception? exception)
-    {
-        for (; exception is not null; exception = exception.InnerException)
-        {
-            if (exception is DbException { SqlState: "57014" })
-                return true;
-        }
+    public static bool Is(DbCommand command) => command.CommandText.Contains(Kept, StringComparison.Ordinal);
 
-        return false;
-    }
+    /// <summary>
+    /// PostgreSQL cancelled the lock (<c>57014</c>) when its two seconds ran out. A cancellation that came earlier is
+    /// not the lock's bound (an administrator's <c>pg_cancel_backend</c>) and stays what it is; the caller's own
+    /// cancellation arrives as <see cref="OperationCanceledException"/>.
+    /// </summary>
+    public static bool RanOut(Exception? exception, TimeSpan waited) =>
+        exception is DbException { SqlState: "57014" } && waited >= AlmostTwoSeconds;
 }
 
 /// <summary>

@@ -93,7 +93,9 @@ before reading them. `Repository<TAgg, TId>.LockAsync` makes one round trip in t
 `SET LOCAL lock_timeout = '2s'`, then `SELECT 1 FROM "Accounts" WHERE "Id" IN (…) ORDER BY "Id" FOR UPDATE` under a
 `statement_timeout` of two seconds, which is put back right after it. The rows are taken in the order of the key. The
 lock waits two seconds in all, however many commands hold the rows in turn (`lock_timeout` alone bounds each wait, not
-their sum); then the attempt is a lost race (`55P03`) that `TransactionBehavior` repeats.
+their sum); then the attempt is a lost race (`55P03`) that `TransactionBehavior` repeats. A `statement_timeout` of your
+own shorter than two seconds does not shorten the lock, and a lock cancelled earlier than its two seconds (an
+administrator's `pg_cancel_backend`) is not a lost race: it fails with `57014`.
 PostgreSQL only: another provider throws `NotSupportedException`. See "Locking two aggregates" in Koto.Application.
 The two-second `lock_timeout` holds only inside `LockAsync` (to the end of that command's transaction); Koto sets none for
 other commands. So a command that writes a locked row without `LockAsync` waits for it with no limit, holding its pooled

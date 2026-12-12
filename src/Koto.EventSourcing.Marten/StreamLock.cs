@@ -22,6 +22,18 @@ internal static class StreamLock
     /// <summary>Puts back the statement timeout the transaction had before the lock.</summary>
     public const string After =
         "; SELECT set_config('statement_timeout', current_setting('koto.statement_timeout'), true)";
+
+    // The client's clock starts before the statement and stops after it, so it shows no less than the two seconds
+    // of the server; a tenth of a second is left for two clocks that do not tick alike.
+    private static readonly TimeSpan AlmostTwoSeconds = TimeSpan.FromSeconds(1.9);
+
+    /// <summary>
+    /// PostgreSQL cancelled the lock (<c>57014</c>) when its two seconds ran out. A cancellation that came earlier is
+    /// not the lock's bound (an administrator's <c>pg_cancel_backend</c>) and stays what it is; the caller's own
+    /// cancellation arrives as <see cref="OperationCanceledException"/>.
+    /// </summary>
+    public static bool RanOut(DbException exception, TimeSpan waited) =>
+        exception.SqlState == "57014" && waited >= AlmostTwoSeconds;
 }
 
 /// <summary>

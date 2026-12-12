@@ -107,7 +107,7 @@ internal sealed class LostRaceCommandLogger(
         DbCommandMethod executeMethod, Guid commandId, Guid connectionId, Exception exception, DateTimeOffset startTime,
         TimeSpan duration, CommandSource commandSource)
     {
-        _lostRace = LostRaceLogging.IsLostRace(exception) || (RowLock.Is(command) && RowLock.WaitedTooLong(exception));
+        _lostRace = LostRaceLogging.IsLostRace(exception) || (RowLock.Is(command) && RowLock.RanOut(exception, duration));
         try
         {
             base.CommandError(connection, command, logCommandText, context, executeMethod, commandId, connectionId,
@@ -124,7 +124,7 @@ internal sealed class LostRaceCommandLogger(
         DbCommandMethod executeMethod, Guid commandId, Guid connectionId, Exception exception, DateTimeOffset startTime,
         TimeSpan duration, CommandSource commandSource, CancellationToken cancellationToken = default)
     {
-        _lostRace = LostRaceLogging.IsLostRace(exception) || (RowLock.Is(command) && RowLock.WaitedTooLong(exception));
+        _lostRace = LostRaceLogging.IsLostRace(exception) || (RowLock.Is(command) && RowLock.RanOut(exception, duration));
         try
         {
             await base.CommandErrorAsync(connection, command, logCommandText, context, executeMethod, commandId,
