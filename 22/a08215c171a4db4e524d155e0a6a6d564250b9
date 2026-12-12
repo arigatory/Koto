@@ -1,0 +1,62 @@
+src/Koto.Analyzers/UncheckedValueAnalyzer.cs
+  s_46a87581d06ae5::t_d8b9415ffa5562 73-86,89,135-147,163-175
+  s_46a87581d06ae5::t_7986687c0b4007 176-177
+tests/Koto.Testing.Tests/InMemoryPersistenceTests.cs
+  s_46a87581d06ae5::t_d8b9415ffa5562 13-14,22-25,69-78,299,305,338-339,363,401,416-447
+samples/Shop/Shop.Tests/InMemoryShop.cs
+  s_46a87581d06ae5::t_d8b9415ffa5562 1-28
+src/Koto.Testing/README.md
+  s_46a87581d06ae5::t_d8b9415ffa5562 23,140-141,151-154,241,243-247,249-275,277-280,282-285,287-316,318,320-322,326-331
+  s_46a87581d06ae5::t_c4ad11f1f00d2b 332
+tests/Fixtures/Points/Domain.cs
+  s_46a87581d06ae5::t_d8b9415ffa5562 69-71,86-88
+src/Koto.Testing/Fakes/InMemoryUnitOfWork.cs
+  s_46a87581d06ae5::t_d8b9415ffa5562 11-12,17,24-39,67-69,77,82,161-162,166-175,179,201
+  s_46a87581d06ae5::t_38fff8349bc7c6 176-178,328-329,340
+samples/Shop/Shop.Tests/ShopScenarioTests.cs
+  s_46a87581d06ae5::t_d8b9415ffa5562 23,29-30,34,36-37,73,95-96
+src/Koto.Analyzers/HandlerDependencyAnalyzer.cs
+  s_46a87581d06ae5::t_d8b9415ffa5562 17-19,88,123-124,133,147-150,155-164,167-169,202-214,235-241
+  s_46a87581d06ae5::t_e8170801320578 242
+src/Koto.Testing/Catalog/DomainMap.cs
+  s_46a87581d06ae5::t_d8b9415ffa5562 223-224,231-232
+tests/Fixtures/Points/Application.cs
+  s_46a87581d06ae5::t_d8b9415ffa5562 22,66-71
+  s_46a87581d06ae5::t_0fcb3a8ff4e901 72
+src/Koto.Testing/Inspection/Behavior.cs
+  s_46a87581d06ae5::t_d8b9415ffa5562 250-253,255-261
+tests/Koto.Testing.Tests/DomainMapReactionsTests.cs
+  s_46a87581d06ae5::t_d8b9415ffa5562 2-3,35,60,78,92,99-115
+  s_46a87581d06ae5::t_738199ccb8553c 116
+tests/Koto.Analyzers.Tests/HandlerDependencyTests.cs
+  s_46a87581d06ae5::t_d8b9415ffa5562 41-45,245-312
+  s_46a87581d06ae5::t_cb2f18be422c0b 313
+tests/Koto.Testing.Tests/ScenarioTests.cs
+  s_46a87581d06ae5::t_d8b9415ffa5562 21,24,36-37,39
+docs/review-fixes/r4-testing-map.md
+  s_46a87581d06ae5::t_d8b9415ffa5562 1-214
+samples/Shop/docs/domain-map.md
+  s_46a87581d06ae5::t_d8b9415ffa5562 57,89
+samples/Shop/Shop.Tests/CancelOrderTests.cs
+  s_46a87581d06ae5::t_d8b9415ffa5562 10-14,19,24-25,27-28,31-32,38,40,50,54-68,70
+tests/Koto.Analyzers.Tests/UncheckedValueTests.cs
+  s_46a87581d06ae5::t_d8b9415ffa5562 330-363
+tests/Fixtures/Points/Statements.cs
+  s_46a87581d06ae5::t_d8b9415ffa5562 1-10
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "22a08215c171a4db4e524d155e0a6a6d564250b9",
+  "prompts": {},
+  "sessions": {
+    "s_46a87581d06ae5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3c657f20-bdf6-4c70-af6b-2a89ab58b204",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
