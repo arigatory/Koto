@@ -1,0 +1,39 @@
+samples/Shop/Shop.Tests/CancelOrderTests.cs
+  s_33e1a94bdfcc5d::t_6a00aa4eb3c3d3 10-14,19,24-25,27-28,31-32,38,40,50,54-68,70
+samples/Shop/Shop.Tests/InMemoryShop.cs
+  s_c57601f078e6ac::t_a4a1c922bffa0a 2-6,8,10-13,15,17-18,21-28
+samples/Shop/Shop.Tests/ShopScenarioTests.cs
+  s_c57601f078e6ac::t_a90b1473e74854 23,29-30,34,36-37,73,95-96
+src/Koto.Testing/Fakes/InMemoryUnitOfWork.cs
+  s_c57601f078e6ac::t_8fafa1b6e7cb78 11-12,17,24-39,67-69,76,81,146-147,151-164,186,313-314,325
+src/Koto.Testing/README.md
+  s_c57601f078e6ac::t_119017e5e825c5 23,140-141,151-154,241,243-247,249-275,277-280,282-285,287-316,318,320-322,326-332
+tests/Koto.Testing.Tests/InMemoryPersistenceTests.cs
+  s_c57601f078e6ac::t_d20454f29d2e78 13-14,22-25,69-78,299,305,338-339,363,401,416-447
+tests/Koto.Testing.Tests/ScenarioTests.cs
+  s_c57601f078e6ac::t_a73530a4caf075 21,24,36-37,39
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "7a70ceaf802c6dbd6d1a7fa35a2680b7ab3926e2",
+  "prompts": {},
+  "sessions": {
+    "s_33e1a94bdfcc5d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a5385c14-cfa5-4433-a8ff-647a3514c5ea",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    },
+    "s_c57601f078e6ac": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4812a53c-9cf1-4cc1-a15e-51c90a861a38",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
