@@ -1,5 +1,10 @@
 <Solution>
   <Folder Name="/samples/">
+    <Project Path="samples/Bonus/Bonus.Application/Bonus.Application.csproj" />
+    <Project Path="samples/Bonus/Bonus.Domain/Bonus.Domain.csproj" />
+    <Project Path="samples/Bonus/Bonus.Partner/Bonus.Partner.csproj" />
+    <Project Path="samples/Bonus/Bonus.Tests/Bonus.Tests.csproj" />
+    <Project Path="samples/Bonus/Bonus.Worker/Bonus.Worker.csproj" />
     <Project Path="samples/Shop.Behaviour.Tests/Shop.Behaviour.Tests.csproj" />
     <Project Path="samples/Shop.WithoutKoto/Shop.WithoutKoto.csproj" />
     <Project Path="samples/Shop/Shop.Api/Shop.Api.csproj" />
