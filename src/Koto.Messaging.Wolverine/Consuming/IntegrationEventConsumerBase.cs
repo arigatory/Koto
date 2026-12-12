@@ -47,9 +47,10 @@ namespace Koto.Messaging.Wolverine.Consuming;
 /// One unit of work per message: while the consumer handles the event, only an attempt of its command commits. Any
 /// other commit of a unit of work in the consumer's flow throws <see cref="InvalidOperationException"/> before it
 /// writes anything — a command sent from <see cref="ToCommandAsync"/>, a pipeline behavior that commits in a scope of
-/// its own before <c>TransactionBehavior</c> (an audit row): it would carry the mark away without the work. Such a
-/// write belongs to the command: a domain event handler writes it in the command's transaction, and what must survive
-/// a refusal is the command's outcome.
+/// its own before <c>TransactionBehavior</c> (an audit row), a second command sent by a wrapper of the dispatcher: it
+/// would be saved apart from the mark. Such a write belongs to the command: a domain event handler writes it in the
+/// command's transaction, what must survive a refusal is the command's outcome, and a command that must follow is the
+/// next message.
 /// </para>
 /// <para>
 /// A command that refuses (a failed result) is an answer, not a failure: the event is marked consumed, the refusal is
@@ -176,9 +177,9 @@ public abstract class IntegrationEventConsumerBase<TEvent> : IWolverineHandler
             await using (renewal.ConfigureAwait(false))
             {
                 var command = await ConsumedMessageMark.WhileComputing(_consumer, () => ToCommandAsync(@event, ct)).ConfigureAwait(false);
-                // The mark enters the flow only now: an attempt of the command it rides with is the only commit of
-                // this message, any other commit in the flow throws.
-                result = await ConsumedMessageMark.WhileSending(mark, () => SendAsync(command, ct)).ConfigureAwait(false);
+                // The mark enters the flow only now: an attempt of this command is the only commit of the message
+                // and the only one that gets the mark; any other commit in the flow throws.
+                result = await ConsumedMessageMark.WhileSending(mark, command.GetType(), () => SendAsync(command, ct)).ConfigureAwait(false);
             }
 
             // A command that kept losing write races gave up, and "too early" is not an answer yet: either way the event
@@ -310,40 +311,25 @@ internal static class CommandSender
 
 /// <summary>
 /// Writes the mark "consumed" in the transaction of the consumer's command, right before it commits (ADR-042). The
-/// consumer puts the pending mark into its flow while it sends the command; the unit of work of that command calls
-/// this participant inside its transaction. No other unit of work commits in the consumer's flow
-/// (<see cref="CommandTransaction.OnlyTheCommandCommits"/>): the transaction that reaches this participant is the one
-/// of an attempt of the command. The mark ends with the sending: a task the command started and did not await keeps a
-/// reference to it, and its later commits carry nothing.
+/// consumer gives the pending mark to the step that sends its command
+/// (<see cref="CommandTransaction.OnlyTheCommandCommits"/>); the unit of work of that command calls this participant
+/// inside its transaction, and the flow hands the mark to that commit only
+/// (<see cref="CommandTransaction.MarkOfTheMessage"/>): an attempt of the consumer's command, the first that
+/// succeeds. A commit of anything else gets no mark: another command, a task that outlived the command or the message.
 /// </summary>
 internal sealed class ConsumedMessageMark : ICommitParticipant
 {
-    private static readonly AsyncLocal<Pending?> Current = new();
-
-    public static Task<IResultBase> WhileSending(Pending mark, Func<Task<IResultBase>> send) =>
-        CommandTransaction.OnlyTheCommandCommits(mark.Consumer, commandSent: true, async () =>
-        {
-            // Set inside the step: seen by what the step awaits, gone when it returns.
-            Current.Value = mark;
-            try
-            {
-                return await send().ConfigureAwait(false);
-            }
-            finally
-            {
-                // A task the command started and did not await still holds the mark: its commits are not the message's.
-                mark.Sent = true;
-            }
-        });
+    public static Task<IResultBase> WhileSending(Pending mark, Type command, Func<Task<IResultBase>> send) =>
+        CommandTransaction.OnlyTheCommandCommits(mark.Consumer, command, mark, send);
 
     public static Task<ICommandBase> WhileComputing(string consumer, Func<ValueTask<ICommandBase>> compute) =>
-        CommandTransaction.OnlyTheCommandCommits(consumer, commandSent: false, async () =>
+        CommandTransaction.OnlyTheCommandCommits(consumer, command: null, mark: null, async () =>
             await compute().ConfigureAwait(false)
             ?? throw new InvalidOperationException($"{consumer}.ToCommandAsync returned no command."));
 
     public async Task BeforeCommitAsync(object transaction, CancellationToken ct)
     {
-        if (Current.Value is not { Sent: false } mark || transaction is not DbTransaction database)
+        if (CommandTransaction.MarkOfTheMessage is not Pending mark || transaction is not DbTransaction database)
             return;
         mark.Written = await mark.Store
             .TryCompleteInTransactionAsync(mark.Consumer, mark.MessageId, mark.Holder, database, ct)
@@ -360,8 +346,5 @@ internal sealed class ConsumedMessageMark : ICommitParticipant
 
         /// <summary>Whether a transaction of the command carried the mark (set again by every commit that does).</summary>
         public bool Written { get; set; }
-
-        /// <summary>The command was sent, whatever its end: no later commit carries the mark.</summary>
-        public volatile bool Sent;
     }
 }

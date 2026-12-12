@@ -77,7 +77,7 @@ public sealed class TransactionConflictTests
     }
 
     /// <summary>The stand-in for a provider exception that carries a SQLSTATE (Npgsql's PostgresException does).</summary>
-    private sealed class FakeDbException(string sqlState) : DbException("database said no")
+    private sealed class FakeDbException(string sqlState, string message = "database said no") : DbException(message)
     {
         public override string SqlState { get; } = sqlState;
     }
@@ -371,6 +371,33 @@ public sealed class TransactionConflictTests
 
         sink.Entries.Should().ContainSingle(e => e.Message.Contains("gave up", StringComparison.Ordinal))
             .Which.Message.Should().NotContain("LockAsync");
+    }
+
+    // The 409 does not say which key: with a second unique index (an email, a number) the warning names the
+    // constraint, as the database did. The values of the row are in the DETAIL and stay out of the log.
+    [Fact]
+    public async Task A_duplicate_that_gave_up_names_the_key_the_database_named_without_the_values_of_the_row()
+    {
+        var sink = new LogSink();
+        var (provider, _, script) = Build(maxAttempts: 1, configure: s =>
+        {
+            s.AddSingleton(sink);
+            s.AddSingleton(typeof(ILogger<>), typeof(SinkLogger<>));
+        });
+        script.Failures.Enqueue(new InvalidOperationException(
+            "An error occurred while saving the entity changes.",
+            new FakeDbException(
+                "23505",
+                "23505: duplicate key value violates unique constraint \"IX_Users_Email\"" + Environment.NewLine + Environment.NewLine +
+                "DETAIL: Key (\"Email\")=(ann@example.com) already exists.")));
+
+        _ = await SendInNewScope(provider, new Withdraw(7));
+
+        sink.Entries.Should().ContainSingle(e => e.Message.Contains("gave up", StringComparison.Ordinal))
+            .Which.Message.Should()
+            .Contain("(the same key written by another command: 23505: duplicate key value violates unique constraint \"IX_Users_Email\")")
+            .And.Contain("general.aggregate.already-exists")
+            .And.NotContain("DETAIL").And.NotContain("ann@example.com");
     }
 
     [Fact]

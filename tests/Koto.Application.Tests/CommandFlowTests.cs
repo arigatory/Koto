@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Data;
 using AwesomeAssertions;
 using Koto.Domain;
@@ -17,6 +18,15 @@ public sealed class CommandFlowTests
     {
         public int Commits;
         public int Handled;
+
+        /// <summary>What each commit that was let through got as the mark of a consumer's message.</summary>
+        public ConcurrentQueue<object?> MarksAtCommit { get; } = new();
+
+        /// <summary>What the handler of the command got as that mark.</summary>
+        public object? MarkSeenByTheHandler { get; set; } = "not asked";
+
+        /// <summary>The transaction a consumer invoked inside a command sees.</summary>
+        public Type? TransactionSeenByAConsumerInside { get; set; }
     }
 
     /// <summary>A unit of work the way the README shows one: the commit asks the sensor first.</summary>
@@ -27,7 +37,8 @@ public sealed class CommandFlowTests
         public Task CommitAsync(CancellationToken ct = default)
         {
             CommandTransaction.EnsureTheCommandCommits();
-            journal.Commits++;
+            journal.MarksAtCommit.Enqueue(CommandTransaction.MarkOfTheMessage); // what a commit participant would get
+            Interlocked.Increment(ref journal.Commits);
             return Task.CompletedTask;
         }
 
@@ -41,8 +52,19 @@ public sealed class CommandFlowTests
         public async Task<AppResult> HandleAsync(Charge command, CancellationToken ct = default)
         {
             journal.Handled++;
+            journal.MarkSeenByTheHandler = CommandTransaction.MarkOfTheMessage;
             switch (command.Mode)
             {
+                case "fail once" when journal.Handled == 1:
+                    throw new TimeoutException("The database is away.");
+                case "a consumer inside":
+                    // What IMessageBus.InvokeAsync from a handler does: a consumer computes its command inside this one.
+                    _ = await CommandTransaction.OnlyTheCommandCommits("Billing.ChargeOnOrder", command: null, mark: null, () =>
+                    {
+                        journal.TransactionSeenByAConsumerInside = CommandTransaction.CountOutgoingCall();
+                        return Task.FromResult(0);
+                    });
+                    break;
                 case "audit in a scope of its own":
                     await using (var audit = scopes.CreateAsyncScope())
                         await audit.ServiceProvider.GetRequiredService<IUnitOfWork>().CommitAsync(ct);
@@ -104,6 +126,17 @@ public sealed class CommandFlowTests
         public int CallsSeenByTheHandler { get; set; }
     }
 
+    private sealed record Refund : ICommand;
+
+    private sealed class RefundHandler(Journal journal) : ICommandHandler<Refund>
+    {
+        public Task<AppResult> HandleAsync(Refund command, CancellationToken ct = default)
+        {
+            journal.Handled++;
+            return Task.FromResult(AppResult.Ok);
+        }
+    }
+
     private sealed record Rang : DomainEvent;
 
     /// <summary>Stays in the handler until the test lets it go.</summary>
@@ -128,29 +161,44 @@ public sealed class CommandFlowTests
         }
     }
 
-    private static ServiceProvider Service(Journal journal, bool auditFirst = false)
+    /// <summary>A behavior of the service before the transaction: commits in a scope of its own after the command.</summary>
+    private sealed class AuditAfter<TRequest, TResponse>(IServiceScopeFactory scopes) : IPipelineBehavior<TRequest, TResponse>
+    {
+        public async Task<TResponse> HandleAsync(TRequest request, Func<Task<TResponse>> next, CancellationToken ct)
+        {
+            var response = await next();
+            await using (var audit = scopes.CreateAsyncScope())
+                await audit.ServiceProvider.GetRequiredService<IUnitOfWork>().CommitAsync(ct);
+            return response;
+        }
+    }
+
+    private static ServiceProvider Service(Journal journal, bool auditFirst = false, bool auditAfter = false)
     {
         var services = new ServiceCollection();
         services.AddSingleton(journal);
         services.AddSingleton<Signals>();
         services.AddScoped<IUnitOfWork, JournalUnitOfWork>();
         services.AddScoped<ICommandHandler<Charge>, ChargeHandler>();
+        services.AddScoped<ICommandHandler<Refund>, RefundHandler>();
         services.AddScoped<IDomainEventHandler<Rang>, OnRang>();
         services.AddKotoApplication(o =>
         {
             if (auditFirst)
                 o.AddBehavior(typeof(AuditFirst<,>));
+            if (auditAfter)
+                o.AddBehavior(typeof(AuditAfter<,>));
             o.AddTransactionBehavior();
             o.ValidateHandlers = false;
         });
         return services.BuildServiceProvider();
     }
 
-    // What a consumer does around its two steps (IntegrationEventConsumerBase).
-    private static Task<T> AsAConsumer<T>(string consumer, bool commandSent, Func<Task<T>> step) =>
-        CommandTransaction.OnlyTheCommandCommits(consumer, commandSent, step);
+    // What a consumer does around its two steps (IntegrationEventConsumerBase): it computes its command, then sends it.
+    private static Task<T> AsAConsumer<T>(string consumer, bool commandSent, Func<Task<T>> step, object? mark = null) =>
+        CommandTransaction.OnlyTheCommandCommits(consumer, commandSent ? typeof(Charge) : null, mark, step);
 
-    private static Task<AppResult> SendAsync(ServiceProvider provider, Charge command) =>
+    private static Task<AppResult> SendAsync(ServiceProvider provider, ICommand command) =>
         provider.CreateScope().ServiceProvider.GetRequiredService<ICqrsDispatcher>().SendAsync(command);
 
     // ── The flow of a consumer's message ──
@@ -337,7 +385,7 @@ public sealed class CommandFlowTests
 
         // Not an async method: what it sets in its flow stays in the flow of its caller.
         static Task<int> CallAStepWithoutAwaitingIt(Task<int> work) =>
-            CommandTransaction.OnlyTheCommandCommits("Billing.ChargeOnOrder", commandSent: false, () => work);
+            CommandTransaction.OnlyTheCommandCommits("Billing.ChargeOnOrder", command: null, mark: null, () => work);
     }
 
     // The step that throws is over as well.
@@ -360,5 +408,176 @@ public sealed class CommandFlowTests
         await step.Should().ThrowAsync<TimeoutException>();
         stepEnded.SetResult();
         await outlived!;
+    }
+
+    // ── One command per message, committed once (the orchestrator's decision on a second command) ──
+
+    // A wrapper of the dispatcher that sends a command of its own before the consumer's: its commit is not the commit
+    // of the message, so it does not happen, and neither does anything after it.
+    [Fact]
+    public async Task In_a_consumers_flow_a_command_of_another_type_does_not_commit()
+    {
+        var journal = new Journal();
+        await using var provider = Service(journal);
+
+        var send = () => AsAConsumer("Billing.ChargeOnOrder", commandSent: true, async () =>
+        {
+            _ = await SendAsync(provider, new Refund());
+            return await SendAsync(provider, new Charge());
+        });
+
+        (await send.Should().ThrowAsync<InvalidOperationException>())
+            .WithMessage("*Refund committed while Billing.ChargeOnOrder was sending its command Charge*")
+            .WithMessage("*One command per message*")
+            .WithMessage("*the next message*");
+        journal.Commits.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task In_a_consumers_flow_a_command_of_another_type_does_not_commit_after_the_consumers_command_either()
+    {
+        var journal = new Journal();
+        await using var provider = Service(journal);
+
+        var send = () => AsAConsumer("Billing.ChargeOnOrder", commandSent: true, async () =>
+        {
+            var charged = await SendAsync(provider, new Charge());
+            _ = await SendAsync(provider, new Refund());
+            return charged;
+        });
+
+        (await send.Should().ThrowAsync<InvalidOperationException>())
+            .WithMessage("*Refund committed while Billing.ChargeOnOrder was sending its command Charge*");
+        journal.Commits.Should().Be(1, "the consumer's command committed, the second command did not");
+    }
+
+    [Fact]
+    public async Task In_a_consumers_flow_the_command_sent_again_after_it_committed_does_not_commit()
+    {
+        var journal = new Journal();
+        await using var provider = Service(journal);
+
+        var send = () => AsAConsumer("Billing.ChargeOnOrder", commandSent: true, async () =>
+        {
+            _ = await SendAsync(provider, new Charge());
+            return await SendAsync(provider, new Charge());
+        });
+
+        (await send.Should().ThrowAsync<InvalidOperationException>())
+            .WithMessage("*Charge committed a second time while Billing.ChargeOnOrder was sending it for one message*")
+            .WithMessage("*an attempt repeated after a rollback is fine*");
+        journal.Commits.Should().Be(1);
+        journal.Handled.Should().Be(2, "the second run was rolled back");
+    }
+
+    // Nothing was committed by the first sending, so the second one is the commit of the message.
+    [Fact]
+    public async Task In_a_consumers_flow_the_command_sent_again_after_it_failed_commits()
+    {
+        var journal = new Journal();
+        await using var provider = Service(journal);
+        var mark = new object();
+
+        var result = await AsAConsumer(
+            "Billing.ChargeOnOrder",
+            commandSent: true,
+            async () =>
+            {
+                try
+                {
+                    return await SendAsync(provider, new Charge("fail once"));
+                }
+                catch (TimeoutException)
+                {
+                    return await SendAsync(provider, new Charge("fail once"));
+                }
+            },
+            mark);
+
+        result.IsSuccess.Should().BeTrue();
+        journal.Commits.Should().Be(1);
+        journal.MarksAtCommit.Should().Equal(mark);
+    }
+
+    // ── The mark of the message goes to the commit of its command and to nothing else (review Б-1) ──
+
+    [Fact]
+    public async Task The_mark_of_the_message_is_handed_to_the_commit_of_the_consumers_command_only()
+    {
+        var journal = new Journal();
+        await using var provider = Service(journal);
+        var mark = new object();
+        object? inTheStep = "not asked";
+
+        _ = await AsAConsumer(
+            "Billing.ChargeOnOrder",
+            commandSent: true,
+            () =>
+            {
+                inTheStep = CommandTransaction.MarkOfTheMessage;
+                return SendAsync(provider, new Charge("lose a race once"));
+            },
+            mark);
+
+        inTheStep.Should().BeNull("the step is not a commit");
+        journal.MarkSeenByTheHandler.Should().BeNull("the handler is not a commit");
+        journal.MarksAtCommit.Should().Equal(mark);
+        CommandTransaction.MarkOfTheMessage.Should().BeNull("the message is handled");
+    }
+
+    // A task the consumer's command started and did not await: after the command its commits are its own, and so is
+    // the command it sends. Before the fix the mark stayed in its ExecutionContext and went into them.
+    [Fact]
+    public async Task A_task_that_outlives_the_consumers_command_gets_no_mark_for_its_commits()
+    {
+        var journal = new Journal();
+        await using var provider = Service(journal);
+        var signals = provider.GetRequiredService<Signals>();
+        var mark = new object();
+
+        _ = await AsAConsumer(
+            "Billing.ChargeOnOrder",
+            commandSent: true,
+            async () =>
+            {
+                var sent = await SendAsync(provider, new Charge("start a flow that outlives the command"));
+                // The command is over, the step is not: the window between the two.
+                signals.CommandEnded.SetResult();
+                _ = await signals.Outlived!;
+                return sent;
+            },
+            mark);
+
+        journal.Commits.Should().Be(3, "the consumer's command, the command of the task and its direct commit");
+        journal.MarksAtCommit.Should().Equal(mark, null, null);
+    }
+
+    // ── A consumer invoked inside a command sees the command's transaction (review Б-2) ──
+
+    [Fact]
+    public async Task A_consumer_invoked_inside_a_command_still_sees_the_commands_transaction()
+    {
+        var journal = new Journal();
+        await using var provider = Service(journal);
+
+        (await SendAsync(provider, new Charge("a consumer inside"))).IsSuccess.Should().BeTrue();
+
+        journal.TransactionSeenByAConsumerInside.Should().Be(
+            typeof(Charge), "the outer command holds its transaction: a call to another system made here is one of its attempt");
+    }
+
+    // ── The end of an attempt (review Б-3) ──
+
+    // Outside a consumer's message a behavior before the transaction may commit in a scope of its own, also after the
+    // command: the attempt is over, its transaction is not open any more.
+    [Fact]
+    public async Task A_behavior_before_the_transaction_commits_after_the_command_outside_a_consumer()
+    {
+        var journal = new Journal();
+        await using var provider = Service(journal, auditAfter: true);
+
+        (await SendAsync(provider, new Charge())).IsSuccess.Should().BeTrue();
+
+        journal.Commits.Should().Be(2);
     }
 }

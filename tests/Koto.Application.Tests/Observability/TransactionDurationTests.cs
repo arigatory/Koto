@@ -16,7 +16,7 @@ namespace Koto.Application.Tests.Observability;
 public sealed class TransactionDurationTests
 {
     /// <summary>Waits, after calling other systems <paramref name="Calls"/> times (a sensor reports each call).</summary>
-    private sealed record Wait(int Milliseconds, int Calls = 0) : ICommand;
+    private sealed record Wait(int Milliseconds, int Calls = 0, int CallsOfAConsumerInside = 0) : ICommand;
 
     private sealed class WaitHandler : ICommandHandler<Wait>
     {
@@ -24,6 +24,17 @@ public sealed class TransactionDurationTests
         {
             for (var call = 0; call < command.Calls; call++)
                 CommandTransaction.CountOutgoingCall().Should().Be(typeof(Wait));
+            if (command.CallsOfAConsumerInside > 0)
+            {
+                // A consumer invoked from the handler (IMessageBus.InvokeAsync) calls another system in ToCommandAsync.
+                _ = await CommandTransaction.OnlyTheCommandCommits("Billing.ChargeOnOrder", command: null, mark: null, () =>
+                {
+                    for (var call = 0; call < command.CallsOfAConsumerInside; call++)
+                        CommandTransaction.CountOutgoingCall().Should().Be(typeof(Wait));
+                    return Task.FromResult(0);
+                });
+            }
+
             await Task.Delay(command.Milliseconds, ct);
             return AppResult.Ok;
         }
@@ -178,6 +189,19 @@ public sealed class TransactionDurationTests
         warning.Id.Id.Should().Be(1102);
         warning.Message.Should().Contain(nameof(Wait)).And.Contain("HTTP calls through IHttpClientFactory inside it: 2")
             .And.Contain("belongs before or after the command").And.NotContain("INonTransactionalCommand");
+    }
+
+    // Review Б-2 of round 5: the consumer runs inside the command, so its calls are calls of the command's attempt.
+    [Fact]
+    public async Task A_call_of_a_consumer_invoked_inside_the_command_counts_into_the_commands_attempt()
+    {
+        var warnings = new Warnings();
+
+        await SendAsync(new Wait(60, Calls: 1, CallsOfAConsumerInside: 2), warnings, slowTransaction: TimeSpan.FromMilliseconds(10));
+
+        var warning = warnings.Entries.Should().ContainSingle().Subject;
+        warning.Id.Id.Should().Be(1102);
+        warning.Message.Should().Contain("HTTP calls through IHttpClientFactory inside it: 3");
     }
 
     [Fact]

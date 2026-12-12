@@ -52,13 +52,8 @@ internal static class RunningCommand
         if (outer?.Running is { } sender)
             throw new NestedCommandException(command, sender);
 
-        // A consumer's message stays the message of its command.
-        var flow = new Flow(Starter.Command)
-        {
-            Running = command.Name,
-            Consumer = outer?.Consumer,
-            CommandSent = outer is { CommandSent: true },
-        };
+        // A consumer's message stays the message of the commands sent while it is handled.
+        var flow = new Flow(Starter.Command) { Running = command.Name, Step = outer?.Step };
         Current.Value = flow;
         return flow;
     }
@@ -89,7 +84,15 @@ internal static class RunningCommand
     }
 
     /// <summary>Whether a command holds its transaction in this flow: a write here belongs to that command.</summary>
-    public static bool TransactionIsOpen => Live is { Transaction: not null };
+    public static bool TransactionIsOpen => Holder(Live) is not null;
+
+    // The flow whose attempt holds the transaction this flow sees: its own, or the one of the command a consumer was
+    // invoked inside of (IMessageBus.InvokeAsync from a handler). Such a consumer sees that transaction and counts
+    // its calls into that attempt; it commits nothing.
+    private static Flow? Holder(Flow? flow) =>
+        flow is null || flow.Transaction is not null ? flow
+        : flow.Step?.Inside is { Over: false, Transaction: not null } outer ? outer
+        : null;
 
     /// <summary>
     /// Marks the flow as holding the transaction of an attempt of <paramref name="command"/>; <see cref="EndAttempt"/>
@@ -101,8 +104,16 @@ internal static class RunningCommand
         var flow = Live ?? (Current.Value = new Flow(Starter.Attempt));
         flow.OutgoingCalls = 0;
         flow.CommitAllowed = false;
+        flow.Committing = false;
         flow.Transaction = command;
         return flow;
+    }
+
+    /// <summary>The attempt committed. In a step of a consumer's message that was the commit of the message.</summary>
+    public static void Committed(Flow flow)
+    {
+        if (flow.Step is { } step)
+            step.Committed = true;
     }
 
     /// <summary>The attempt is over, committed or rolled back: the flow holds no transaction.</summary>
@@ -110,6 +121,7 @@ internal static class RunningCommand
     {
         flow.Transaction = null;
         flow.CommitAllowed = false;
+        flow.Committing = false;
         if (flow.StartedBy == Starter.Attempt)
             flow.Over = true;
     }
@@ -117,7 +129,7 @@ internal static class RunningCommand
     /// <summary>Counts a call to another system; returns the command whose transaction is open, or null outside one.</summary>
     public static Type? CountOutgoingCall()
     {
-        if (Live is not { Transaction: { } command } flow)
+        if (Holder(Live) is not { Transaction: { } command } flow)
             return null;
         Interlocked.Increment(ref flow.OutgoingCalls);
         return command;
@@ -126,32 +138,48 @@ internal static class RunningCommand
     /// <summary>
     /// Marks the flow as a step of a consumer's message until the calling async method returns; <see cref="Leave"/>
     /// ends it. The message commits once, in the transaction of its command: nothing commits while the consumer
-    /// computes the command (<paramref name="commandSent"/> is false), and only an attempt of the command commits
-    /// while it is sent.
+    /// computes the command (<paramref name="command"/> is null), and only an attempt of <paramref name="command"/>
+    /// commits while it is sent, once. That commit, and no other, gets <paramref name="mark"/>
+    /// (<see cref="MarkOfTheMessage"/>).
     /// </summary>
-    public static Flow EnterConsumer(string consumer, bool commandSent)
+    public static Flow EnterConsumer(string consumer, Type? command, object? mark)
     {
         // A consumer invoked inside a command (IMessageBus.InvokeAsync from a handler) still runs inside it: the
-        // command it sends is a nested one.
-        var flow = new Flow(Starter.Consumer) { Running = Live?.Running, Consumer = consumer, CommandSent = commandSent };
+        // command it sends is a nested one, and the transaction of the outer command stays the one it sees.
+        var outer = Live;
+        var inside = outer is { StartedBy: Starter.Consumer } ? outer.Step?.Inside : outer;
+        var flow = new Flow(Starter.Consumer)
+        {
+            Running = outer?.Running,
+            Step = new ConsumerStep(consumer, command, mark, inside),
+        };
         Current.Value = flow;
         return flow;
     }
 
     /// <summary>
+    /// The mark of the consumer's message, for the commit that carries it: non-null only while a unit of work commits
+    /// an attempt of the consumer's command in this flow, after <see cref="EnsureTheCommandCommits"/> let it. The
+    /// handler, a commit of anything else and a task that outlived the command or the step get null.
+    /// </summary>
+    public static object? MarkOfTheMessage => Live is { Committing: true, Step: { } step } ? step.Mark : null;
+
+    /// <summary>
     /// Throws when a unit of work commits in this flow and the commit is not the one of a command's transaction, made
     /// by the behavior that holds it: the handler, one of its domain event handlers, a unit of work of another scope, a
-    /// second commit of the attempt; and, in the flow of a consumer's message, any commit outside an attempt of its command.
+    /// second commit of the attempt; and, in the flow of a consumer's message, any commit but the first that succeeds
+    /// of an attempt of the consumer's command.
     /// </summary>
     public static void EnsureTheCommandCommits()
     {
         if (Live is not { } flow)
             return;
 
-        if (flow is { Consumer: { } computing, CommandSent: false })
+        var step = flow.Step;
+        if (step is { Command: null })
         {
             throw new InvalidOperationException(
-                $"Koto: a unit of work committed while {computing}.ToCommandAsync ran. A consumer's message commits once, with " +
+                $"Koto: a unit of work committed while {step.Consumer}.ToCommandAsync ran. A consumer's message commits once, with " +
                 "the command ToCommandAsync returns: that commit carries the mark \"consumed\", so a retry of the message " +
                 "does not repeat it. Return the command instead of sending it; a call to another system stays in " +
                 "ToCommandAsync, its outcome goes into the returned command.");
@@ -162,6 +190,9 @@ internal static class RunningCommand
             if (flow.CommitAllowed)
             {
                 flow.CommitAllowed = false;
+                if (step is not null)
+                    EnsureTheMessageCommits(step, command);
+                flow.Committing = true;
                 return;
             }
 
@@ -175,16 +206,43 @@ internal static class RunningCommand
                 "that says what happened, and let the endpoint answer it with the refusal.");
         }
 
-        if (flow.Consumer is { } consumer)
+        if (step is not null)
         {
             throw new InvalidOperationException(
-                $"Koto: a unit of work in this flow committed while {consumer} was sending its command" +
-                $"{(flow.Running is { } running ? $" {running}" : "")}, outside the command's transaction. A consumer's " +
+                $"Koto: a unit of work in this flow committed while {step.Consumer} was sending its command " +
+                $"{step.Command.Name}, outside the command's transaction. A consumer's " +
                 "message commits once, in the transaction of its command: that commit carries the mark \"consumed\", so " +
                 "the work and the mark are saved together or not at all, and a retry of the message repeats nothing. " +
                 "One unit of work per message: a write of a pipeline behavior or a scope of its own (an audit row) " +
                 "belongs to the command. A domain event handler writes it in the command's transaction; a write that " +
                 "must survive a rollback is the command's outcome: return a success that says what happened.");
+        }
+    }
+
+    // In a step of a consumer's message the commit of an attempt is the commit of the message: of the consumer's
+    // command, and the first one that succeeds.
+    private static void EnsureTheMessageCommits(ConsumerStep step, Type command)
+    {
+        if (command != step.Command)
+        {
+            throw new InvalidOperationException(
+                $"Koto: {command.Name} committed while {step.Consumer} was sending its command {step.Command!.Name}. " +
+                "A consumer's message commits once, in the transaction of its command: that commit carries the mark " +
+                "\"consumed\", so the work and the mark are saved together or not at all, and a retry of the message " +
+                $"repeats nothing. One command per message: what {command.Name} writes belongs to {step.Command.Name} " +
+                "(a domain event handler writes it in the command's transaction), and a command that must follow is " +
+                $"the next message: an integration event published by {step.Command.Name}, whose consumer sends it.");
+        }
+
+        if (step.Committed)
+        {
+            throw new InvalidOperationException(
+                $"Koto: {command.Name} committed a second time while {step.Consumer} was sending it for one message. " +
+                "The message's command has committed already, with the mark \"consumed\": a commit after it is not " +
+                "covered by the mark, and if it failed, the retry of the message would be skipped. A consumer's " +
+                "message commits once: an attempt repeated after a rollback is fine, the command sent again after it " +
+                "succeeded is not. What must follow is the next message: an integration event published by the " +
+                "command, whose consumer sends the next command.");
         }
     }
 
@@ -213,8 +271,8 @@ internal static class RunningCommand
         /// <summary>The command whose attempt holds its transaction now; null outside one.</summary>
         public Type? Transaction;
 
-        /// <summary>The consumer whose message is handled in this flow; null outside one.</summary>
-        public string? Consumer;
+        /// <summary>The step of a consumer's message this flow belongs to; null outside one.</summary>
+        public ConsumerStep? Step;
 
         /// <summary>The calls to other systems made in the attempt.</summary>
         public int OutgoingCalls;
@@ -222,12 +280,34 @@ internal static class RunningCommand
         /// <summary>Set by the behavior right before its commit: the one commit of the attempt.</summary>
         public bool CommitAllowed;
 
-        /// <summary>Whether the consumer sends its command already (true) or still computes it (false).</summary>
-        public bool CommandSent;
+        /// <summary>The one commit of the attempt runs: the sensor let it.</summary>
+        public bool Committing;
 
         /// <summary>Set when the starter is done; read by tasks that outlived it, on other threads.</summary>
         public volatile bool Over;
 
         public Starter StartedBy { get; } = startedBy;
+    }
+
+    /// <summary>
+    /// A step of a consumer's message: the consumer computes its command (<see cref="Command"/> is null) or sends it.
+    /// Shared by the flow of the step and the flows of the commands sent in it.
+    /// </summary>
+    internal sealed class ConsumerStep(string consumer, Type? command, object? mark, Flow? inside)
+    {
+        /// <summary>The consumer, as the exceptions name it.</summary>
+        public string Consumer { get; } = consumer;
+
+        /// <summary>The command the consumer sends for the message; null while it computes it.</summary>
+        public Type? Command { get; } = command;
+
+        /// <summary>What the commit of the message carries: the consumer's mark "consumed".</summary>
+        public object? Mark { get; } = mark;
+
+        /// <summary>The flow of the command or the domain event handler the consumer was invoked inside of.</summary>
+        public Flow? Inside { get; } = inside;
+
+        /// <summary>An attempt of the command committed: the message is saved, nothing else commits for it.</summary>
+        public volatile bool Committed;
     }
 }
