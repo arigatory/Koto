@@ -219,7 +219,7 @@ All but `KOTO004`, `KOTO007` and `KOTO008` are errors, not warnings: a refusal n
 `switch` arm or `case`, the right side of `&&` / `||`, a check kept in a `bool`, a property pattern (`if (email is { IsFailure: true }) …`,
 `if (Email.Create(text) is not { IsSuccess: true, Value: var email }) …`) and a LINQ step after
 `.Where(r => r.IsSuccess)`; conditions may combine several results, and a check of `Result.Combine(a, b, …)` checks
-every part; a result may be a property of a variable (`parsed.Email`) or read with `?.`. A result written over after its check is not checked. A value read straight off an expression (`(await send(…)).Value`) is told to go into a variable first. `KOTO005`–`KOTO008` do not check test projects (xUnit, NUnit,
+every part; a result may be a property of a variable (`parsed.Email`) or read with `?.`. A result written over after its check is not checked. A value read straight off an expression (`(await send(…)).Value`) is told to go into a variable first. Inside an expression tree (an EF Core converter, a query) the message tells you to move the read into a method that checks the result. `KOTO008`: the command's own context is the `KotoDbContext` (or the one its repository takes); next to a repository or `IUnitOfWork` whose context lives in another project, any other `DbContext` is a second connection. `KOTO005`–`KOTO008` do not check test projects (xUnit, NUnit,
 MSTest, TUnit): a test reads the value it has just arranged and builds a wrong handler on purpose. A project can lower a rule in its `.editorconfig`:
 `dotnet_diagnostic.KOTO001.severity = warning`.
 

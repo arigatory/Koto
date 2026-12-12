@@ -11,19 +11,11 @@ One failure travels as a value from the aggregate to the client. Three layers, o
 ## 1. Define errors as records
 
 ```csharp
-// Domain — the rule and the data the client needs to react to it.
+// Domain — the rule and the data the client needs to react to it. Application — what only a handler can know.
 public sealed record OrderAlreadyCancelled(OrderId OrderId)
     : Error("shop.order.already-cancelled", "The order is already cancelled.");
 
-public sealed record CancellationWindowClosed(DateTimeOffset ClosedAt)
-    : Error("shop.order.cancellation-window-closed", "It is too late to cancel this order.");
-
-// Application — what only a handler can know (storage, another service).
-public sealed record OrderNotFound(Guid OrderId)
-    : Error("shop.order.not-found", "There is no such order.");
-
-public sealed record EmailAlreadyRegistered(string Email)
-    : Error("shop.email.already-registered", "A customer with this email address is already registered.");
+public sealed record OrderNotFound(Guid OrderId) : Error("shop.order.not-found", "There is no such order.");
 ```
 
 - `Error` is abstract; code `context.entity.problem`, ≥3 kebab-case segments (`KOTO003`/`KOTO004` check it; `ErrorCatalog.ShouldBeValid` — uniqueness).
@@ -35,7 +27,7 @@ public sealed record EmailAlreadyRegistered(string Email)
 
 - Into `Result<T>` convert implicitly: a `T`, an error record, `other.Errors`. Into `Result`: an error record, `other.Errors`; success is `Result.Ok`. No `Unit`, no `Success()`.
 - `Result.Combine(Email.Create(a), Name.Create(b))` collects **all** errors and gives a tuple. Collections: `Result.Traverse(items, Item.Create)`, `Result.Sequence(results)`, `Result.TraverseAsync(items, CreateAsync, FailureMode.FailFast, ct)`.
-- `result.Errors` is every error, `FirstError` a headline for logs. `.Value` after any check the compiler can follow (`KOTO005`); a value read off an expression (`(await Send(…)).Value`) goes into a variable first.
+- `result.Errors` is every error, `FirstError` a headline for logs; `.Value` after a check (`KOTO005`).
 
 ## 3. Leave the handler
 
@@ -91,11 +83,12 @@ HTTP 409  { "success": false, "result": null,
 | code contains `.already-` or ends with `.conflict` (`general.aggregate.conflict` after the command repeats ran out) | 409 |
 | code ends with `.unauthorized` / `.forbidden` | 401 / 403 |
 | code ends with `.rate-limited` / `.upstream-unavailable` / `.upstream-timeout` / `.upstream-failed` | 429 / 503 / 504 / 502 |
+| Koto's own codes, by the whole code: `general.method.not-allowed`, `general.media-type.unsupported`, `general.server.internal-error` / `general.server.failed`, `general.server.unavailable`, `general.response.empty` / `general.remote.unknown-error` (a domain's `*.not-allowed` stays 422) | 405, 415, 500, 503, 502 |
 | code starts with `general.` or `validation.` — a request not understood; a `field` does not change the status | 400 |
 | anything else — a business rule said no | 422 (`FallbackStatusCode`) |
 | an exception mapped with `Map<TException>(e => error)` | the status of that error's code |
 | a request aborted by the client | 499, no body |
-| an answer no endpoint wrote (401, 403, unknown route 404, 405, 415, 429) | its own status, `general.request.*`, `general.route.not-found`, … |
+| an answer no endpoint wrote (401, 403, unknown route, 405, 415, 429, 500, 503) | its own status and code; another 4xx `general.request.refused`, 5xx `general.server.failed` (`details.status`) |
 | any other exception (`UseKotoApi` / `UseKotoErrorResponses`) | 500 |
 
 Configure with `AddKotoApi(o => o.Map(...))` / `AddKotoAspNetCore(o => o.Map(...))`. Map an exception only when a client can act on it.
@@ -117,12 +110,11 @@ Also `BeSuccess()` (`.Which` is the value), `HaveValue(x)`, `HaveError<TError>()
 
 ## Migration
 
-Guide with before/after code: `docs/migrations/0.4-to-0.5.md`. Bump every Koto package at once, build, start once, run the tests, and do what the compiler, the start-up checks and the one-line tests say. What they do **not** say (preview.9 → preview.10):
+Guide with before/after code, a section per preview: `docs/migrations/0.4-to-0.5.md`. Bump every Koto package at once, build, start once, run the tests, do what they say. What they do **not** say (preview.9 → preview.10):
 
-1. On HTTP a success is the result itself, a void command answers 204; a field-bound domain refusal is 422, not 400. Clients change with the server.
-2. A non-nullable request value missing or `null` (body, route, query string) is 400 `general.value.is-required`: make optional ones `T?`. Plain FluentValidation rules answer `validation.<rule>.failed`.
-3. A write conflict repeats the command, then answers 409 `general.aggregate.conflict`; a domain event handler's refusal refuses the command; an integration event leaves only with the commit.
-4. Remote failures are 502/503/504/429; writes are retried only with `WithIdempotencyKey`.
-5. Deploy consumers once they have caught up (new table `koto.consumed_messages`); Marten outside `Development` checks the schema instead of changing it.
-
-From earlier previews and 0.4: the guide has a section per preview.
+1. On HTTP a success is the result itself (void: 204); a field-bound domain refusal is 422. Clients change with the server.
+2. A missing or `null` non-nullable request value is 400 `general.value.is-required` (in MVC a value type without a default too): make optional ones `T?`.
+3. A write conflict or a lock timeout repeats the command up to 5 times, then 409; a domain event handler's refusal refuses the command.
+4. Remote failures, an empty success and an unknown remote code are 502/503/504/429; writes are retried only with `WithIdempotencyKey`.
+5. Deploy consumers once they have caught up (`koto.consumed_messages`); Marten outside `Development` checks the schema.
+6. Only `TransactionBehavior` commits: a command that committed by itself becomes a saga, an outcome or a query (eight cases in the guide).

@@ -39,6 +39,24 @@ public class AppDbContext : KotoDbContext
 
 `StronglyTypedIdConvention` is applied automatically — no manual `HasConversion` calls needed.
 
+**A value object stored in a column.** KOTO005 reports `Email.Create(v).Value` inside `HasConversion`: a converter is an
+expression tree, so a statement that checks the result does not fit. Restore the value in a static method that checks it
+and throws on broken data; the converter calls the method:
+
+```csharp
+// An EF Core converter is an expression tree: restore the value in a method that checks the result.
+builder.Property(c => c.Email).HasConversion(email => email.Address, value => RestoreEmail(value));
+
+// The column was valid when it was written; a value that no longer parses is broken data, not a refusal.
+private static Email RestoreEmail(string value)
+{
+    var email = Email.Create(value);
+    return email.IsSuccess ? email.Value : throw new InvalidOperationException($"Stored email '{value}' is not valid.");
+}
+```
+
+Tightening a value's rule makes old rows unreadable: migrate the data to the new rule before you release it.
+
 ### Parallel requests cannot break an aggregate's rules
 
 Every aggregate root gets an optimistic concurrency token, with no code in your configuration:

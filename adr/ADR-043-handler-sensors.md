@@ -1,6 +1,6 @@
 # ADR-043: Датчики хендлера: вложенная команда, внешний вызов и второе соединение в транзакции команды
 
-**Статус:** ✅ Принято  
+**Статус:** ✅ Принято · **Ревизовано 2026-12-12** (датчик исходящего HTTP, текст 1102)  
 **Дата:** 2026-12-11  
 **Дополняет:** ADR-028 (анализаторы), ADR-035 (транзакция на время хендлера), ADR-039 (KOTO005 без ложных срабатываний),
 ADR-040 (доменные события в транзакции команды).  
@@ -98,3 +98,9 @@ KOTO005: проверка признаётся у `if` с любым `else`, у 
 - Предупреждение 1102 говорит по фактам попытки (B7): «outgoing calls inside it: N» или «made no outgoing calls: the
   command waited for rows or ran long queries». Повтор после конфликта считает свои вызовы заново.
 - Анализатор KOTO007 остаётся: он ловит вызов при сборке там, где видит его; датчик — там, где не видит.
+
+**Решения владельца 5 (п. 10, 11).** Ключ троттлинга 1110 — команда, метод и `scheme://host:port` (в тексте путь первого
+вызова за минуту). Тексты 1102 называют только вызовы через `IHttpClientFactory`: «HTTP calls through IHttpClientFactory
+inside it: N» / «made no HTTP calls through IHttpClientFactory: the command waited for rows or ran long queries»; без
+`AddKotoObservability` (отметка `services.WatchOutgoingCalls()`) — «HTTP calls are not counted in this service». После
+удаления `INonTransactionalCommand` вне транзакции команды остаются запросы и код вне диспетчера.

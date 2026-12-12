@@ -264,6 +264,14 @@ What ends in the dead letter queue stays in the message store (Postgres) until i
 `ReplayMatchingAsync(query)`; from the command line of the service, `dotnet run -- storage replay` (Program.cs ends
 with `return await app.RunJasperFxCommands(args);`). A replayed message runs the handler again.
 
+**After a crash.** A message a dead node had taken stays in the store; in Wolverine's default mode (`Balanced`) another
+node, or the restarted one, takes it over only once the dead node is declared stale (see the Koto.Messaging.Wolverine.Postgres
+README, "When a node dies"). A service with one replica sets `opts.Durability.Mode = DurabilityMode.Solo`: the node takes
+everything over at start. During a deployment with overlap two Solo nodes run together for a while, so a message may be
+handled twice — Koto's consumers skip the copy by their claim and mark, a plain Wolverine handler must be idempotent.
+With several replicas lower `opts.Durability.StaleNodeTimeout` only with care: a small value ejects a node that merely
+paused.
+
 ## Upgrading from 0.5.0-preview.9
 
 - `UseKotoKafka(kafka, group, assemblies)` → `UseKotoKafka(kafka, group, partitions: n, assemblies)`.

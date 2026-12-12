@@ -1,6 +1,6 @@
 # ADR-034: Датчики вместо конвенций в прикладном слое и на HTTP-краю
 
-**Статус:** ✅ Принято · **Ревизовано ADR-038, ADR-039 и ADR-042 (2026-12-11)**: `WithoutTransactions()` удалён (команда, которая коммитит сама, — `INonTransactionalCommand`)  
+**Статус:** ✅ Принято · **Ревизовано ADR-038, ADR-039 и ADR-042 (2026-12-11)**: `WithoutTransactions()` удалён; **2026-12-12**: удалён и `INonTransactionalCommand`, коммитит только `TransactionBehavior`  
 **Дата:** 2026-12-10  
 **Дополняет:** ADR-026 (модель ошибок), ADR-027 (простота счастливого пути), ADR-009 (валидация), ADR-012 (Clean и Vertical Slice).  
 **Источник:** ревью 0.5.0-preview.9 (`docs/koto-review-2026-12`: review-core Ф1–Ф4, Ф7, Ф8, Ф10–Ф12; probe-a п.1–4, 8; probe-b M6; runtime I5).
@@ -179,3 +179,11 @@ EF Core, Marten и Wolverine (другие потоки), а метка, кот�
    проверка идёт только для сборок с `ValidateHandlers = true`.
 4. **`Map<TException>` превращается во второй канал ошибок.** *Меры:* README и XML-док: только то, на что клиент
    может отреагировать; остальное — 500.
+
+## Ревизия 2026-12-12 (раунд 4)
+
+`INonTransactionalCommand` удалён (решение владельца 5.6): каждая команда исполняется в транзакции `TransactionBehavior`,
+`IUnitOfWork.CommitAsync` из хендлера во время команды — исключение (`CommandTransaction.EnsureTheCommandCommits`).
+Стартовая проверка «`IUnitOfWork` без `AddTransactionBehavior()`» больше не предлагает пометку команды. Новые датчики
+раунда: обработчик базового доменного события — ошибка старта; интеграционное событие без маршрута — ошибка старта и
+исключение коммита; `CompileWolverineHandlersOnStart` в тестовом хосте; три датчика `LockAsync`.

@@ -74,7 +74,7 @@ Write every aggregate to this recipe:
 |---|---|
 | A rule | One line: `if (<condition in business words>) return new <ErrorNamedAfterTheRule>(<its data>);` Rules first, then a blank line, then the change of state |
 | A condition that needs a name | A property or a private member that reads as a phrase: `IsCancelled`, `CancellableUntil` |
-| A number a rule uses | A public constant or `static readonly` field with a `<summary>` — never a literal inside the rule |
+| A number a rule uses | A public constant or `static readonly` field with a `<summary>` on the type that owns the rule (aggregate, entity, value object, fact) — never a literal inside the rule |
 | An operation that returns nothing | `public Result Cancel(...)`, ends with `return Result.Ok;` |
 | An operation that returns something | `public Result<T> …`, ends with `return value;` |
 | Creation | A private constructor and a static factory named by the business verb. `Result<Order> Place(...)`, `Result<Customer> Register(Email email)` when it can refuse; the aggregate itself when it cannot |
@@ -147,7 +147,7 @@ needed depends on who needs it. Take a non-nullable `string`.
 | The rule is about | It lives in |
 |---|---|
 | One value (format, length, range) | The value object's `Create` |
-| Whether a value is required | Whoever needs it. An aggregate: a non-nullable parameter (`Register(Email email)`). A request: the type — `string Email` must be sent, `string? Phone` may be absent (strict binding). The handler parses what it uses: `var phone = command.Phone is null ? null : Phone.Create(command.Phone); if (phone is { IsFailure: true }) return phone.Errors.ForField(nameof(command.Phone));` |
+| Whether a value is required | Whoever needs it. An aggregate: a non-nullable parameter (`Register(Email email)`). A request: the type — `string Email` must be sent, `string? Phone` may be absent; the handler parses what it uses and binds the refusal to the field |
 | The state of one aggregate | A method of that aggregate |
 | The state of two aggregates | The one that changes — see [A rule over two aggregates](#a-rule-over-two-aggregates) |
 | Something only storage or another service can answer (uniqueness, existence) | The handler — as an error record of the application project |
@@ -182,15 +182,32 @@ public sealed class CountTheOpenOrder(ICustomerRepository customers) : IDomainEv
 ```
 <!-- /snippet -->
 
-The handler runs inside the command's transaction, after A's changes are saved and before the commit: it sees them,
-and its refusal refuses the command — nothing is saved, the client gets the refusal (`shop.customer.too-many-open-orders`).
-No compensation, no idempotency of its own. Events its aggregate raises run the next round (at most ten: a cycle stops
-the command). It never sends a command (`KOTO006`); a slow call to another system does not belong here (`KOTO007`).
-Telling other services is the same kind of handler: it calls `IIntegrationEventPublisher`, and the event leaves with
-the commit (`Shop.Application/Orders/AnnounceTheCancellation.cs`).
+The handler runs in the command's transaction, after A's changes are saved: it sees them, and its refusal refuses the
+command — nothing is saved, the client gets the refusal. No compensation, no idempotency of its own; events its
+aggregate raises run the next round (ten at most). Telling other services is the same kind of handler calling
+`IIntegrationEventPublisher` (`Shop.Application/Orders/AnnounceTheCancellation.cs`).
 
 The read aggregate of the first two forms is not locked; a rule that must hold while B changes at the same moment means
 the data belongs in one aggregate. Test the rule on the aggregate and the order of refusals in a `Scenario`.
+
+**The price of the third form.** The command holds both rows until it commits; commands changing the same aggregates
+queue on them, every wait ends as a conflict and a repeat, opposite changes deadlock. In the review's transfer probe (40
+accounts, 50 requests at once) 11–15 % of transfers gave up with 409 at 3 attempts; at 200 the service collapsed. Ask
+first: can the invariant live in one aggregate? Can the second change come after the commit (an integration event)? If
+neither, lock both before reading them:
+
+```csharp
+await accounts.LockAsync([command.From, command.To], ct);   // the first line of the handler
+```
+
+Their rows are locked in the order of their ids until the commit, so the commands wait in turn — 0 conflicts and 0
+deadlocks at 50 and at 200 requests at once. A lock waits at most 2 s, then the attempt repeats. EF Core on PostgreSQL,
+Marten, `InMemoryRepository` (it really locks).
+
+**The second id is known only after reading the first** (the recipient is stored in the sender): read the id alone with a
+query of your repository that tracks nothing, `LockAsync([from, linked])`, then load both; if the reference differs
+now, `throw new DBConcurrencyException(…)` and the command repeats. If a domain event handler finds the second aggregate,
+move that lookup into the command the same way, or make the second change an integration event.
 
 ## Tests: the rules as sentences
 
@@ -238,13 +255,13 @@ Eight one-line tests every service has (`using Koto.Testing.Architecture;`, `usi
 [Fact] public void Every_error_is_named_by_a_test() => ErrorCatalog.ShouldBeCovered(typeof(ArchitectureTests).Assembly, typeof(Order).Assembly, typeof(PlaceOrderHandler).Assembly);
 [Fact] public void Every_error_reaches_clients_in_its_fullest_form() => ErrorCatalog.EnrichmentShouldBeComplete(typeof(Order).Assembly, typeof(PlaceOrderHandler).Assembly);
 [Fact] public void No_result_looks_like_the_envelope() => ResultShapes.ShouldNotLookLikeTheEnvelope(typeof(PlaceOrderHandler).Assembly);
-[Fact] public void The_domain_map_is_up_to_date() => DomainMap.ShouldBeUpToDate("../docs/domain-map.md", [typeof(Order).Assembly, typeof(PlaceOrderHandler).Assembly]);
+[Fact] public void The_domain_map_is_up_to_date() => DomainMap.ShouldBeUpToDate("../docs/domain-map.md", [typeof(Order).Assembly, typeof(PlaceOrderHandler).Assembly, typeof(ApplyPromoCodeEndpoint).Assembly]);
 ```
 
-`ShouldBeCovered` counts an error named (by type or by code) in a test that runs. The map test writes
-`docs/domain-map.md` from the code — operations with their refusals and events, entities and facts with their
-conditions, errors with their HTTP status, every command's answers and what its domain events set off in its
-transaction — and fails once when it changed: run again and commit. Read it first in an
+`ShouldBeCovered` counts an error named in a test that runs (`response.Should().BeRefusalWith<T>()` too). The map test
+writes `docs/domain-map.md` from the code — operations with refusals and events, entities and facts with conditions and
+numbers, errors with HTTP status, every command's answers (its endpoint's, marked `endpoint`) and the handlers its
+domain events set off, in run order — and fails once when it changed: run again and commit. Read it first in an
 unfamiliar service; after a change of behaviour read its diff (it shows no conditions: read those in the code diff).
 Never edit it by hand.
 

@@ -53,9 +53,15 @@ NOT_IN_CODE = {
     "DeadLetters": "IMessageStore.DeadLetters",
     "ReplayMatchingAsync": "IMessageStore.DeadLetters.ReplayMatchingAsync",
     "Development": "the ASP.NET Core environment name, not code",
+    # Wolverine's durability modes and saga type, named by the recovery line and the saga recipe of the skill.
+    "Balanced": "Wolverine's DurabilityMode.Balanced, the default",
+    "StaleNodeTimeout": "Wolverine's opts.Durability.StaleNodeTimeout",
+    "Saga": "Wolverine's Saga base type, named as the road not to take",
     # The user's own code in a recipe that samples/Shop does not have.
     "MeetupFull": "the error-model example of Enrich<TError>: Shop enriches nothing",
     "Decide": "a synchronous method of the user's handler",
+    "AwaitingHold": "the state of the intent in the saga recipe (saga probe), not in samples/Shop",
+    "HoldRequested": "the integration event of the saga recipe (saga probe), not in samples/Shop",
 }
 
 FENCE = re.compile(r"^\s*(```|~~~)")
