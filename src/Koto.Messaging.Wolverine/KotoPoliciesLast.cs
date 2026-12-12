@@ -1,4 +1,5 @@
 using Koto.Messaging.Wolverine.Consuming;
+using Koto.Messaging.Wolverine.Middleware;
 using Microsoft.Extensions.DependencyInjection;
 using Wolverine;
 using Wolverine.ErrorHandling;
@@ -26,6 +27,10 @@ internal sealed class KotoPoliciesLast(IServiceCollection registrations) : IAsyn
         // Wolverine handlers send commands; they do not touch storage (ADR-042). Checked while Wolverine builds its
         // handlers, before any listener starts; after the service's own middleware policies, so their classes count too.
         options.Policies.Add(new StorageInWolverineHandlersCheck(registrations));
+        // What the check cannot follow (a service built by a factory) is stopped at the write: every handler marks its
+        // flow, and storage refuses a save in it outside the transaction of a command. Added after the service's own
+        // middleware and put first into the handler's code, so that middleware runs inside the mark too.
+        options.Policies.Add(new WolverineHandlerFlowPolicy());
         // A consumer logs its own failed attempts; Wolverine's line for them is Debug.
         options.Policies.Add(new ConsumerFailureLog());
 
