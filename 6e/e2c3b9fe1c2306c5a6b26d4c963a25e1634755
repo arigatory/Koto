@@ -1,0 +1,19 @@
+docs/review-fixes/r4-messaging.md
+  s_33e1a94bdfcc5d::t_a57df3c207ef2a 1-162
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "6ee2c3b9fe1c2306c5a6b26d4c963a25e1634755",
+  "prompts": {},
+  "sessions": {
+    "s_33e1a94bdfcc5d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a5385c14-cfa5-4433-a8ff-647a3514c5ea",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
