@@ -1,0 +1,19 @@
+docs/review-fixes/r4-testing-map.md
+  s_c57601f078e6ac::t_79fd37bdd706ba 211-212
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "eee5f303caaede81d5daec014cc7905500b3e4be",
+  "prompts": {},
+  "sessions": {
+    "s_c57601f078e6ac": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4812a53c-9cf1-4cc1-a15e-51c90a861a38",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
