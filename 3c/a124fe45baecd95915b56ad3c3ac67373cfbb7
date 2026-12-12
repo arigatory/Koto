@@ -1,0 +1,59 @@
+tests/Koto.Messaging.Wolverine.Postgres.Tests/OneRoad/SideCommitInTheConsumersFlowTests.cs
+  s_21ef8194a1d2a9::t_69218321d152f0 1-2,4-113,115-166
+  s_21ef8194a1d2a9::t_6fd7f692fe8fe9 3,114
+tests/Koto.Application.Tests/CommandFlowTests.cs
+  s_21ef8194a1d2a9::t_6e379c13fa5eff 1-2,4-11,13-64,90-99,102,104,118-137,139-278,296-297
+  s_21ef8194a1d2a9::t_672e1cdcf55802 3,12,65-89,100-101,103,105-117,138,279-295
+src/Koto.Application/DomainEvents/DomainEventDispatcher.cs
+  s_21ef8194a1d2a9::t_016fef9df67ada 86,93
+tests/Koto.Infrastructure.EFCore.Tests/Consistency/CommitInTheHandlerTests.cs
+  s_21ef8194a1d2a9::t_9e9bb89b9e22b2 65
+tests/Koto.EventSourcing.Marten.Tests/MartenWithWolverineTests.cs
+  s_21ef8194a1d2a9::t_529128cb8c2c43 39-41,96-100,288
+  s_21ef8194a1d2a9::t_183867972ef7b5 57-73
+  s_21ef8194a1d2a9::t_34ab8272e95f3b 254,257,264-265,267-273,283-284
+src/Koto.Application/CQRS/NestedCommandException.cs
+  s_21ef8194a1d2a9::t_e38f0b1043d983 33-36,42,50,55-60,65-66,71,75,83-87,91,99-100,112-113,119,131,140,183-184,186-190,192-198,200,219-223
+  s_21ef8194a1d2a9::t_016fef9df67ada 31-32,37,40,44-48,51-54,61-62,68-70,72-73,76-78,81-82,88,94-95,97-98,101-111,114,121-122,126-130,132-136,142-143,145-149,152-180,199,201-211,215-218
+  s_21ef8194a1d2a9::t_5fd7a742664b20 41
+tests/Koto.Messaging.Wolverine.Tests/OneCommitPerMessageTests.cs
+  s_21ef8194a1d2a9::t_216f7b6cfae98a 1-5,7-78,80,86-87,89-96,98-193
+  s_21ef8194a1d2a9::t_2da72162e32b8a 6,79,81-85,88,97
+tests/Koto.EventSourcing.Marten.Tests/SideCommitInTheConsumersFlowTests.cs
+  s_21ef8194a1d2a9::t_e0199deb7eac14 1-2,4-158,160-185
+  s_21ef8194a1d2a9::t_6fd7f692fe8fe9 3,159
+src/Koto.Application/Pipeline/CommandTransaction.cs
+  s_21ef8194a1d2a9::t_016fef9df67ada 24-26,30-46
+  s_21ef8194a1d2a9::t_d8935695c7fca3 47
+src/Koto.Application/Pipeline/TransactionBehavior.cs
+  s_21ef8194a1d2a9::t_016fef9df67ada 137,151,167-168
+src/Koto.Messaging.Wolverine/Consuming/IntegrationEventConsumerBase.cs
+  s_21ef8194a1d2a9::t_016fef9df67ada 179-180,314-316,322,325,332
+  s_21ef8194a1d2a9::t_bc5d0ae597835f 47-54
+src/Koto.Application/CQRS/CqrsDispatcher.cs
+  s_21ef8194a1d2a9::t_016fef9df67ada 75,82
+tests/Koto.EventSourcing.Marten.Tests/SaveInsideTheCommandTests.cs
+  s_21ef8194a1d2a9::t_9e9bb89b9e22b2 139
+tests/Koto.Testing.Tests/InMemoryFailedCommitTests.cs
+  s_21ef8194a1d2a9::t_9e9bb89b9e22b2 88
+tests/Fixtures/Parcels/Audited.cs
+  s_21ef8194a1d2a9::t_ce69078b1121c3 1-71
+tests/Koto.Messaging.Wolverine.Postgres.Tests/OneRoad/ConsumerThroughCommandTests.cs
+  s_21ef8194a1d2a9::t_9e9bb89b9e22b2 174
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3ca124fe45baecd95915b56ad3c3ac67373cfbb7",
+  "prompts": {},
+  "sessions": {
+    "s_21ef8194a1d2a9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2f7ca1cf-8eae-44ce-a82d-3f7431aae936",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
