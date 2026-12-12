@@ -1,0 +1,32 @@
+tests/Koto.Messaging.Wolverine.Postgres.Tests/OneRoad/StorageInWolverineHandlersTests.cs
+  s_33e1a94bdfcc5d::t_539237d90bd26f 61,72,139-140
+  s_33e1a94bdfcc5d::t_3e988954274fcc 56-60,62-71,73-126,141-144,170-194
+  s_33e1a94bdfcc5d::t_6ecba5281d2685 195
+src/Koto.Messaging.Wolverine/KotoPoliciesLast.cs
+  s_33e1a94bdfcc5d::t_67e32c1c1f2673 1-2,13,17-20
+tests/Koto.EventSourcing.Marten.Tests/MartenWithWolverineTests.cs
+  s_33e1a94bdfcc5d::t_3e988954274fcc 93-105,292,298
+src/Koto.Messaging.Wolverine/Consuming/StorageInWolverineHandlersCheck.cs
+  s_33e1a94bdfcc5d::t_14f4b7ee256853 1-2,4-6,9,16-19,21-28,32-42,44-47,50,52-53,56,66-71,76,79-83,98,138-142,148-152,163-168
+src/Koto.Messaging.Wolverine/InProcessMessagingExtensions.cs
+  s_33e1a94bdfcc5d::t_67e32c1c1f2673 64-66
+  s_33e1a94bdfcc5d::t_8dc37ed191b29a 23-24
+src/Koto.Messaging.Wolverine/README.md
+  s_33e1a94bdfcc5d::t_4b4aafcde49c51 84-90
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "24b18c95003a5511757150f6956b4f9369ac2fcf",
+  "prompts": {},
+  "sessions": {
+    "s_33e1a94bdfcc5d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a5385c14-cfa5-4433-a8ff-647a3514c5ea",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
