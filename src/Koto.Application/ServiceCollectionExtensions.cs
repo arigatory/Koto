@@ -96,7 +96,7 @@ public static class ServiceCollectionExtensions
     /// <param name="services">The service collection.</param>
     /// <param name="configure">Configures pipeline behaviors, e.g. <c>o =&gt; o.AddLoggingBehavior().AddTransactionBehavior()</c>.</param>
     /// <param name="assemblies">Assemblies to scan for handler implementations.</param>
-    /// <exception cref="InvalidOperationException">A scanned command or query has no handler, several, or a result wrapper as its result type.</exception>
+    /// <exception cref="InvalidOperationException">A scanned command or query has no handler, several, or a result wrapper as its result type, or a query handler takes IUnitOfWork.</exception>
     public static IServiceCollection AddKotoApplication(
         this IServiceCollection services,
         Action<KotoApplicationOptions> configure,
@@ -152,7 +152,7 @@ public static class ServiceCollectionExtensions
                 throw new InvalidOperationException(
                     "Koto: commands and queries in the scanned assemblies are not wired correctly:\n - " +
                     string.Join("\n - ", problems) +
-                    "\nEvery command and query needs exactly one handler and a bare result type. " +
+                    "\nEvery command and query needs exactly one handler and a bare result type; a query handler does not write. " +
                     "Set KotoApplicationOptions.ValidateHandlers = false only if handlers are registered by hand.");
             }
         }
