@@ -40,6 +40,8 @@
     <ProjectReference Include="..\..\src\Koto.Testing.Integration\Koto.Testing.Integration.csproj" />
     <!-- An integration event the service forgot to route (owner decision 4 of round 4). -->
     <ProjectReference Include="..\Fixtures\ForgottenContracts\ForgottenContracts.csproj" />
+    <!-- A ledger service with Wolverine handlers on the one road and past it (the sensor at the point of the write). -->
+    <ProjectReference Include="..\Fixtures\Ledger\Ledger.csproj" />
   </ItemGroup>
 
 </Project>

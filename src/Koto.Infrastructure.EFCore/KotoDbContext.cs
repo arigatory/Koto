@@ -1,3 +1,4 @@
+using Koto.Application;
 using Koto.Domain;
 using Koto.Infrastructure.EFCore.Consistency;
 using Koto.Infrastructure.EFCore.Conventions;
@@ -16,7 +17,10 @@ namespace Koto.Infrastructure.EFCore;
 ///   <item>refuses a model in which <c>GetByIdAsync</c> would load an aggregate without its parts;</item>
 ///   <item>never drops domain events: a save of aggregates that still hold events throws. The unit of work
 ///   (<see cref="EfCoreUnitOfWork{TContext}"/>) takes them off the aggregates and hands them to their handlers in the
-///   transaction of the commit (ADR-040); nothing else saves aggregates with events.</item>
+///   transaction of the commit (ADR-040); nothing else saves aggregates with events;</item>
+///   <item>is not saved by a Wolverine handler (ADR-042): a save in the flow of one, outside the transaction of a
+///   command it sent, throws before anything is written (<see cref="WolverineHandlerFlow"/>). Such a handler reaches
+///   the context through a service the start-up check cannot follow (one built by a factory).</item>
 /// </list>
 /// </summary>
 public abstract class KotoDbContext : DbContext
@@ -28,7 +32,7 @@ public abstract class KotoDbContext : DbContext
     /// Integration events handed over by <c>IIntegrationEventPublisher</c> during the current unit of work. They live on the
     /// context (one per scope) so that the commit of <see cref="EfCoreUnitOfWork{TContext}"/> sends them.
     /// </summary>
-    internal List<Koto.Application.IIntegrationEvent> PendingIntegrationEvents { get; } = [];
+    internal List<IIntegrationEvent> PendingIntegrationEvents { get; } = [];
 
     // The transaction in which a repository took its locks (LockAsync): one call per transaction.
     internal object? LockedIn { get; set; }
@@ -36,6 +40,7 @@ public abstract class KotoDbContext : DbContext
     /// <inheritdoc/>
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
+        WolverineHandlerFlow.EnsureACommandWrites(GetType());
         PrepareSave();
         return base.SaveChanges(acceptAllChangesOnSuccess);
     }
@@ -43,6 +48,8 @@ public abstract class KotoDbContext : DbContext
     /// <inheritdoc/>
     public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
     {
+        // The sensor at the point of the write: one read of an AsyncLocal outside a Wolverine handler.
+        WolverineHandlerFlow.EnsureACommandWrites(GetType());
         PrepareSave();
         return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
     }

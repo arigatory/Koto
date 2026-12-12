@@ -46,6 +46,8 @@
     <Project Path="tests/Fixtures/StartupApp/StartupApp.csproj" />
     <Project Path="tests/Fixtures/Parcels/Parcels.csproj" />
     <Project Path="tests/Fixtures/Wallets/Wallets.csproj" />
+    <Project Path="tests/Fixtures/Ledger/Ledger.csproj" />
+    <Project Path="tests/Fixtures/Vaults/Vaults.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Koto.Analyzers.Tests/Koto.Analyzers.Tests.csproj" />

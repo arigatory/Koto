@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Test fixture: a ledger service with Wolverine handlers on the one road (ADR-042) and past it. A consumer, a plain
+    Wolverine handler and a scheduled job send commands; the handlers named against Wolverine's conventions reach the
+    DbContext through a service the start-up check cannot follow (a factory, a keyed service, IEnumerable) and save it
+    themselves (review5, probe5-consumer 4.1). Its own assembly, so that the hosts of other tests do not discover it.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\Koto.Messaging.Wolverine.Postgres\Koto.Messaging.Wolverine.Postgres.csproj" />
+    <ProjectReference Include="..\..\..\src\Koto.Infrastructure.EFCore\Koto.Infrastructure.EFCore.csproj" />
+    <ProjectReference Include="..\..\..\src\Koto.Scheduling\Koto.Scheduling.csproj" />
+  </ItemGroup>
+
+</Project>
