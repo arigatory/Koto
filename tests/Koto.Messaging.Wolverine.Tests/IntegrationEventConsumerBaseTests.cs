@@ -381,12 +381,13 @@ public class IntegrationEventConsumerBaseTests
         slow.Handled.Should().ContainSingle();
     }
 
-    // Wolverine runs the attempts of one copy one after another: the retry of a copy whose commit failed (its mark was
-    // rolled back with the work) takes the claim over at once instead of waiting for it to expire.
+    // Wolverine runs the attempts of one copy one after another, and a failed attempt releases its claim. When the release
+    // itself failed, the retry of the same copy takes the claim over once it has missed its renewals (half the claim
+    // timeout), not at once: a live claim with the same envelope id may belong to another copy (probe4-consumer 3).
     [Fact]
-    public async Task The_retry_of_the_same_copy_takes_its_unfinished_claim_over()
+    public async Task The_retry_of_a_copy_whose_release_failed_takes_its_claim_over_after_half_the_timeout()
     {
-        var store = Store();
+        var store = Store(TimeSpan.FromMilliseconds(600));
         var consumer = new WelcomeMailConsumer(store);
         var @event = new UserRegistered("ann") { OccurredAt = DateTimeOffset.UnixEpoch };
         var copy = EnvelopeFor(@event);
@@ -397,7 +398,7 @@ public class IntegrationEventConsumerBaseTests
         await consumer.HandleAsync(@event, copy, CancellationToken.None);
 
         consumer.Handled.Should().ContainSingle();
-        watch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(1));
+        watch.Elapsed.Should().BeGreaterThanOrEqualTo(TimeSpan.FromMilliseconds(250)).And.BeLessThan(TimeSpan.FromSeconds(2));
     }
 
     private static async Task<Exception?> Capture(Task task)

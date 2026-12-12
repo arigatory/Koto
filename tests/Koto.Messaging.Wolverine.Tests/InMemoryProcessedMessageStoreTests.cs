@@ -30,14 +30,25 @@ public sealed class InMemoryProcessedMessageStoreTests
         (await store.TryClaimAsync("mail", id, Guid.NewGuid())).Should().Be(MessageClaim.AlreadyProcessed);
     }
 
+    // probe4-consumer 3: two copies with one envelope id (a durable inbox recovered by another node while the first
+    // still worked) both took the claim and did the work twice. A live claim — renewed three times per timeout — is not
+    // taken over, even by its own holder; one without a renewal for half the timeout is (its release failed).
     [Fact]
-    public async Task The_next_attempt_of_the_same_copy_takes_its_claim_over()
+    public async Task A_claim_of_the_same_holder_is_taken_over_only_when_it_is_not_renewed_for_half_the_timeout()
     {
-        var store = Store(TimeProvider.System);
+        var time = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var store = Store(time, o => o.IdempotencyClaimTimeout = TimeSpan.FromMinutes(1));
         var id = Guid.NewGuid();
 
         (await store.TryClaimAsync("mail", id, Holder)).Should().Be(MessageClaim.Claimed);
-        (await store.TryClaimAsync("mail", id, Holder)).Should().Be(MessageClaim.Claimed);
+        time.Advance(TimeSpan.FromSeconds(20));
+        (await store.TryClaimAsync("mail", id, Holder)).Should().Be(MessageClaim.InProgress, "the claim is alive");
+        await store.RenewAsync("mail", id, Holder);
+        time.Advance(TimeSpan.FromSeconds(29));
+        (await store.TryClaimAsync("mail", id, Holder)).Should().Be(MessageClaim.InProgress, "renewed 29 s ago");
+        time.Advance(TimeSpan.FromSeconds(2));
+        (await store.TryClaimAsync("mail", id, Holder)).Should().Be(MessageClaim.Claimed, "no renewal for half the timeout");
+        (await store.TryClaimAsync("mail", id, Guid.NewGuid())).Should().Be(MessageClaim.InProgress, "another holder waits the whole timeout");
     }
 
     [Fact]

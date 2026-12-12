@@ -71,14 +71,15 @@ public sealed class PostgresProcessedMessageStore : IProcessedMessageStore
     {
         ArgumentException.ThrowIfNullOrEmpty(consumer);
 
-        // A new row, or an existing one left by an earlier attempt of the same copy, abandoned past its timeout, or
-        // completed longer ago than the window.
+        // A new row, or an existing one abandoned past its timeout (half of it for the same holder: a live claim is
+        // renewed three times per timeout, so a second copy with the same envelope id waits too), or completed longer
+        // ago than the window.
         var claim = _dataSource.CreateCommand(
             $"""
              INSERT INTO {QualifiedTable} AS p (consumer, message_id, holder, claimed_at, completed_at)
              VALUES ($1, $2, $3, now(), NULL)
              ON CONFLICT (consumer, message_id) DO UPDATE SET holder = $3, claimed_at = now(), completed_at = NULL
-             WHERE (p.completed_at IS NULL AND (p.holder = $3 OR p.claimed_at < now() - $4))
+             WHERE (p.completed_at IS NULL AND (p.claimed_at < now() - $4 OR (p.holder = $3 AND p.claimed_at < now() - $6)))
                 OR (p.completed_at IS NOT NULL AND p.completed_at < now() - $5)
              RETURNING 1
              """);
@@ -89,6 +90,7 @@ public sealed class PostgresProcessedMessageStore : IProcessedMessageStore
             claim.Parameters.AddWithValue(holder);
             claim.Parameters.AddWithValue(_claimTimeout);
             claim.Parameters.AddWithValue(_window);
+            claim.Parameters.AddWithValue(_claimTimeout / 2);
             if (await claim.ExecuteScalarAsync(ct).ConfigureAwait(false) is not null)
                 return MessageClaim.Claimed;
         }

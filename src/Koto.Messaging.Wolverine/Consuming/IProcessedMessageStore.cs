@@ -11,10 +11,11 @@ namespace Koto.Messaging.Wolverine.Consuming;
 /// <para>
 /// The claim is atomic: of two parallel copies of one message exactly one gets <see cref="MessageClaim.Claimed"/>.
 /// Each claim names its <c>holder</c>: the copy being handled (<c>IntegrationEventConsumerBase</c> passes the id of the
-/// Wolverine envelope). A claim left by the same holder is taken over at once: Wolverine runs the attempts of one copy one
-/// after another, so the earlier attempt is over (its commit failed, or its release did). A claim of another holder that
-/// is neither completed nor released blocks other copies for <see cref="KotoWolverineOptions.IdempotencyClaimTimeout"/>
-/// after its last renewal (<see cref="RenewAsync"/>); a completed entry is kept for
+/// Wolverine envelope). A claim that is neither completed nor released blocks other copies for
+/// <see cref="KotoWolverineOptions.IdempotencyClaimTimeout"/> after its last renewal (<see cref="RenewAsync"/>), and
+/// copies of the same holder for half of it: two copies may share an envelope id (a durable inbox recovered by another
+/// node while the first one still works), so only a claim that missed its renewals — an earlier attempt whose release
+/// failed — is taken over by its holder. A completed entry is kept for
 /// <see cref="KotoWolverineOptions.IdempotencyWindow"/>.
 /// </para>
 /// <para>

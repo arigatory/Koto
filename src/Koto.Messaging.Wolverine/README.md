@@ -144,7 +144,8 @@ public sealed class PaymentProcessedConsumer(
 Before the command the consumer **claims** the event atomically — of two parallel copies (two replicas after a
 rebalance, a producer that published twice) exactly one runs. The other waits for its outcome (up to 15 s) and is
 skipped as a duplicate, or does the work when the first copy failed and released the claim; a copy still blocked after
-the wait is rescheduled for later, without an error in the log. The claim is renewed while the command runs.
+the wait is rescheduled for later, without an error in the log. The claim is renewed while the command runs; a
+copy with the same envelope id (a durable inbox recovered by another node) waits for a live claim too.
 
 The mark "consumed" is written **in the transaction of the command**, right before it commits (through
 `ICommitParticipant`, the same for EF Core and Marten): the work and the mark commit together, and a failed commit

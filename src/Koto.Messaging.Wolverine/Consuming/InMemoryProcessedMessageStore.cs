@@ -63,10 +63,13 @@ public sealed class InMemoryProcessedMessageStore : IProcessedMessageStore
             {
                 if (entry.CompletedAt is { } completedAt && now - completedAt < _window)
                     return Task.FromResult(MessageClaim.AlreadyProcessed);
-                if (entry.CompletedAt is null && entry.Holder != holder && now - entry.ClaimedAt < _claimTimeout)
+                // A live claim is renewed three times per timeout: its own holder (a second copy with the same envelope
+                // id) waits too, until it misses renewals for half the timeout (its release failed).
+                var stale = entry.Holder == holder ? _claimTimeout / 2 : _claimTimeout;
+                if (entry.CompletedAt is null && now - entry.ClaimedAt < stale)
                     return Task.FromResult(MessageClaim.InProgress);
 
-                // An earlier attempt of the same copy, an abandoned claim or an entry older than the window.
+                // An earlier attempt of the same copy whose release failed, an abandoned claim or an entry older than the window.
                 entry.ClaimedAt = now;
                 entry.Holder = holder;
                 entry.CompletedAt = null;
