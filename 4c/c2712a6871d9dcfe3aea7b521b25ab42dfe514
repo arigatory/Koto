@@ -1,0 +1,19 @@
+samples/Bonus/Bonus.Worker/Program.cs
+  s_57d749cbe9265c::t_6c85a16bad33fb 55
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4cc2712a6871d9dcfe3aea7b521b25ab42dfe514",
+  "prompts": {},
+  "sessions": {
+    "s_57d749cbe9265c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7fee11fa-3d6b-4738-a3ab-8d6b658a5d59",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
