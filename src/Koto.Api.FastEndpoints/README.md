@@ -86,7 +86,7 @@ public sealed record RebuildIndexCommand : ICommand;
 
 public sealed class RebuildIndexEndpoint : CommandEndpoint<RebuildIndexCommand>
 {
-    public override void Configure() => Post("/index/rebuild");   // POST with no body → 200 envelope
+    public override void Configure() => Post("/index/rebuild");   // POST with no body → 204
 }
 ```
 
@@ -97,12 +97,16 @@ public sealed record ApproveSignalCommand(Guid SignalId) : ICommand;
 
 public sealed class ApproveSignalEndpoint : CommandEndpoint<ApproveSignalCommand>
 {
-    public override void Configure() => Post("/signals/{signalId}/approve");   // POST with no body → 200 envelope
+    public override void Configure() => Post("/signals/{signalId}/approve");   // POST with no body → 204
 }
 ```
 
 An endpoint with at least one property that is not a route parameter (in every route of the endpoint) is
 unchanged: a `POST` still needs `Content-Type: application/json`.
+A client that sends `Content-Type: application/json` on every request (a `fetch` helper) is answered as if the header
+were not there when the body is empty and none is expected — a GET, HEAD, DELETE or OPTIONS, or a request whose every
+property comes from the route or the query string: the route and the query string bind as usual, a missing value is
+`general.value.is-required` with its field. An empty body where one is expected stays `general.request.malformed`.
 A host that assigns `Config.Endpoints.Configurator` in `UseKotoFastEndpoints(c => …)` keeps this: its configurator
 runs after Koto's instead of replacing it.
 
@@ -219,7 +223,8 @@ status of its code, logged at Information.
 - A field-bound domain refusal answers 422, not 400: the status comes from the code alone.
 - A value of the wrong type (body, route, query string) is `general.request.malformed` with `field` (it was
   `validation.binding.failed`); a document that is not JSON and a `null` body are `general.request.malformed` without a
-  field. A GET is checked by strict binding too.
+  field. A GET is checked by strict binding too, and a GET (or a command with nothing in the body) with
+  `Content-Type: application/json` and no body reads the route and the query string instead of answering 400.
 - `KotoFastEndpointsConfig.ApplyKotoDefaults` is gone: a configurator assigned in `UseKotoFastEndpoints(c => …)` /
   `MapKotoFastEndpoints(c => …)` runs after Koto's own. Delete the call.
 - `GlobalExceptionHandler` and `Koto.Api.FastEndpoints.Middleware.CorrelationContext` / `ICorrelationIdAccessor` are
