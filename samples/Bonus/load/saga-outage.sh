@@ -1,12 +1,14 @@
 #!/bin/bash
 # The acceptance of the saga with a partner: the partner does the work and loses every answer, then is down for longer
 # than the deadline and than the retries of a message; the worker is killed with -9 during the outage and started again.
-# Passed: no snapshot with ours + theirs above what there was, equality at the end, every key agrees on both sides —
-# with the default retry policy and without replaying a dead letter.
+# Passed: no snapshot with ours + theirs above what there was, equality at the end, every key agrees on both sides,
+# and no dead letter: a step the partner did not answer is discarded, the job makes it.
 #
 # usage: saga-outage.sh <miles|gift-card|mixed> [withdrawals] [outage seconds]      (see w5.sh, w6.sh)
 #   TOP_UPS=n   top-ups to send (default: half of the withdrawals)     KILL=0      do not kill the worker
 #   LOSING=s    seconds of lost answers before the outage (20)         SETTLE=s    wait this long for the end (300)
+#   DEAD_LETTERS=any   do not require zero dead letters: a run on Koto's default retry policy (the rule in Program.cs
+#                      taken out), where the messages of the steps die during the outage and nothing is replayed
 reward=${1:?usage: saga-outage.sh <miles|gift-card|mixed> [withdrawals] [outage seconds]}
 withdrawals=${2:-100}
 outage=${3:-240}
@@ -111,4 +113,4 @@ sql 'select '"'withdrawal-'"' || "Id", "Status" from "Withdrawals"' >"$logs/ours
 sql 'select '"'top-up-'"' || "Id", case when "ReleasePending" then '"'ReleasePending'"' else "Status" end from "TopUps"' >>"$logs/ours.txt"
 dead=$(sql 'select count(*) from wolverine.wolverine_dead_letters' 2>/dev/null || echo "?")
 echo "dead letters: $dead, none replayed"
-python3 load/saga-check.py verdict "$PARTNER_URL" "$logs" "$initial" "$(sql 'select sum("Balance") from "Accounts"')"
+python3 load/saga-check.py verdict "$PARTNER_URL" "$logs" "$initial" "$(sql 'select sum("Balance") from "Accounts"')" "$dead"
