@@ -291,6 +291,29 @@ public class KotoStartupChecksTests
     }
 
     [Fact]
+    public void A_handler_of_a_base_event_type_or_an_interface_stops_the_start()
+    {
+        var services = new ServiceCollection();
+        services.AddKotoApplication(EventRules);
+
+        var thrown = Validate(services).Should().Throw<InvalidOperationException>().Which.Message;
+
+        // Owner's decision A3: Koto finds the handlers of an event by its exact type, so these would never run.
+        thrown.Should().Contain("EventRules.AuditEveryLedgerEvent handles EventRules.LedgerEvent, an abstract event")
+            .And.Contain("EventRules.AuditEveryEvent handles Koto.Domain.DomainEvent, an abstract event")
+            .And.Contain("EventRules.AuditAnyEvent handles Koto.Domain.IDomainEvent, an interface")
+            .And.Contain("handle each concrete event");
+    }
+
+    [Fact]
+    public void A_domain_event_handler_is_not_contravariant()
+    {
+        // The compiler must not promise what the dispatcher does not do: a handler of DomainEvent is no handler of an event.
+        typeof(IDomainEventHandler<>).GetGenericArguments()[0].GenericParameterAttributes
+            .HasFlag(System.Reflection.GenericParameterAttributes.Contravariant).Should().BeFalse();
+    }
+
+    [Fact]
     public void A_dependency_of_a_domain_event_handler_that_is_not_registered_stops_the_start()
     {
         var services = new ServiceCollection();
