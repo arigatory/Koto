@@ -1,0 +1,19 @@
+docs/review-fixes/r5-consumer.md
+  s_21ef8194a1d2a9::t_c50ce62e0d74d1 12,25-27,112-114,128-131,192-200,218-221,235-237,265-274,284-285,292-340
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c1dda87bd6f60aaf1a61e0e3b9afb30113b64d62",
+  "prompts": {},
+  "sessions": {
+    "s_21ef8194a1d2a9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2f7ca1cf-8eae-44ce-a82d-3f7431aae936",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
