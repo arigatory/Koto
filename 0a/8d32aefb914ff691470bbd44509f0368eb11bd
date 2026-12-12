@@ -1,0 +1,92 @@
+tests/Koto.EventSourcing.Marten.Tests/WolverineHandlerWritesTests.cs
+  s_9d938f29a11459::t_87ddf1a35871ef 1-32,52-62,64-66,68,70-76,78-86,93-135,152-345
+  s_9d938f29a11459::t_741c2425a76dbb 87-92
+  s_9d938f29a11459::t_f56262073a2ab7 33-51,63,67,69,77,136-151
+docs/review-fixes/r5-write-sensor.md
+  s_9d938f29a11459::t_fc530788596374 121,151-171,175-177
+  s_9d938f29a11459::t_a23d72e8b2b422 274-282,369-376
+  s_9d938f29a11459::t_dd65615e9788bf 1-120,122-150,172-174,178-273,283-368,377-395
+tests/Koto.Infrastructure.EFCore.Tests/Koto.Infrastructure.EFCore.Tests.csproj
+  s_9d938f29a11459::t_ef9f2422fa201c 42-43
+tests/Fixtures/Ledger/Ledger.csproj
+  s_9d938f29a11459::t_7cf3c65842464e 1-22
+src/Koto.Messaging.Wolverine/KotoPoliciesLast.cs
+  s_9d938f29a11459::t_0244a57183e144 2,30-33
+tests/Koto.Infrastructure.EFCore.Tests/OneRoad/WolverineHandlerWritesTests.cs
+  s_9d938f29a11459::t_88b2223ca35d00 107,109,126-132,134-140,168,178,188,199,211,229-230,232-233,235-236,324,326,345,347,363-364,369-371
+  s_9d938f29a11459::t_ef9f2422fa201c 1-55,58-67,71-83,85-94,101-106,108,110-125,133,157-167,169-177,179-187,189-198,200-210,212-228,231,234,237-323,325,327-344,346,348-362,365-368,372-373
+  s_9d938f29a11459::t_f56262073a2ab7 56-57,84,141-156
+  s_9d938f29a11459::t_3f77526a8e4745 68-70
+  s_9d938f29a11459::t_741c2425a76dbb 95-100
+tests/Fixtures/Ledger/Ledger.cs
+  s_9d938f29a11459::t_a8258f1ad8ee24 11
+  s_9d938f29a11459::t_5eaefb89c6abcc 1-10,12-293
+  s_9d938f29a11459::t_ef9f2422fa201c 294-313
+src/Koto.EventSourcing.Marten/ServiceCollectionExtensions.cs
+  s_9d938f29a11459::t_5aef1882a53a4a 104
+  s_9d938f29a11459::t_6a6ca678946ae0 105
+tests/Fixtures/Vaults/Vaults.csproj
+  s_9d938f29a11459::t_cc9b6852d55de6 1-23
+src/Koto.Messaging.Wolverine/Middleware/WolverineHandlerFlowFrame.cs
+  s_9d938f29a11459::t_0244a57183e144 1-20,26-42,44,49-50
+  s_9d938f29a11459::t_7ad71e74fe0183 25
+  s_9d938f29a11459::t_f3203a0df67d38 21-24
+  s_9d938f29a11459::t_3379d916416873 43,45-46,48
+  s_9d938f29a11459::t_88c45fe5ada9c5 47
+src/Koto.EventSourcing.Marten/WolverineHandlerSaves.cs
+  s_9d938f29a11459::t_5aef1882a53a4a 1-22
+tests/Koto.Messaging.Wolverine.Tests/WolverineHandlerFlowTests.cs
+  s_9d938f29a11459::t_159a7b7df3369e 71-72,74,77-78,80,83,86,313-315,317,320,323-324,333-334
+  s_9d938f29a11459::t_c24538b5196208 10
+  s_9d938f29a11459::t_25985c7d326a03 69-70,79,82,87-90,310-312,316,318,327-331
+  s_9d938f29a11459::t_8307d6bd59d778 136,147,151,156-158,474-481,485-486,490,530-545
+  s_9d938f29a11459::t_d4e854addbe4e5 181-189,191,197-209,389,393-412
+  s_9d938f29a11459::t_4f624832711727 454-455,458,460,463-466
+  s_9d938f29a11459::t_044c5c8ab33b83 1-9,11-68,91-135,137-146,148-150,152-155,159-180,190,192-196,210-248,253-272,274-309,335-388,390-392,413-453,456-457,459,461-462,467-473,482-484,487-489,491-529,546-547
+  s_9d938f29a11459::t_86b38c08c5908f 73,75-76,81,84-85,249-252,273,319,321-322,325-326,332
+src/Koto.Infrastructure.EFCore/KotoDbContext.cs
+  s_9d938f29a11459::t_d0d23312f9cf17 1,20-23,35,43,51
+  s_87022058204e02::t_2249ad1c8388a9 52
+tests/Koto.Messaging.Wolverine.Postgres.Tests/OneRoad/StorageInWolverineHandlersTests.cs
+  s_9d938f29a11459::t_d0dbfb77bab3a7 129-220,223-225,242-248,250-268,271,285-287
+src/Koto.Messaging.Wolverine/Consuming/StorageInWolverineHandlersCheck.cs
+  s_9d938f29a11459::t_075ba755d4dbb2 26-33,87,90,93,100-101,105-108,111,115,123-129,131-137,140-142,146-156
+  s_9d938f29a11459::t_3033d0fcd8abf0 130
+src/Koto.Messaging.Wolverine/InProcessMessagingExtensions.cs
+  s_9d938f29a11459::t_9ff08f95291ee1 25-28
+  s_9d938f29a11459::t_819c0c74549995 71-73
+tests/Fixtures/Vaults/Vaults.cs
+  s_9d938f29a11459::t_cc9b6852d55de6 1-232,246-298
+  s_9d938f29a11459::t_f56262073a2ab7 233-245
+tests/Koto.EventSourcing.Marten.Tests/Koto.EventSourcing.Marten.Tests.csproj
+  s_9d938f29a11459::t_cc9b6852d55de6 39-40
+src/Koto.Application/Pipeline/WolverineHandlerFlow.cs
+  s_9d938f29a11459::t_0e2480eb2a51e8 1-28,32,34-44,47-80,82-92
+  s_9d938f29a11459::t_7ad71e74fe0183 29-31,46,81
+  s_9d938f29a11459::t_3379d916416873 33
+  s_9d938f29a11459::t_35586ca6f2b61d 45
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0a8d32aefb914ff691470bbd44509f0368eb11bd",
+  "prompts": {},
+  "sessions": {
+    "s_87022058204e02": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5ba4fe84-33cb-4a42-ba41-2b3f855da620",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    },
+    "s_9d938f29a11459": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "50c9ea20-ea15-45a1-9e70-f590e257eb0c",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
