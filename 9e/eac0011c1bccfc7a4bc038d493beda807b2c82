@@ -1,0 +1,25 @@
+src/Koto.Testing/README.md
+  s_de4726c7bbe058::t_cbf7745d80c4de 244-247
+src/Koto.Infrastructure.EFCore/README.md
+  s_de4726c7bbe058::t_cbf7745d80c4de 63-69,177
+src/Koto.Application/README.md
+  s_de4726c7bbe058::t_fd6f71911479d8 178-181,193-214,277,292-293
+src/Koto.EventSourcing.Marten/README.md
+  s_de4726c7bbe058::t_cbf7745d80c4de 141-146,209
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9eeac0011c1bccfc7a4bc038d493beda807b2c82",
+  "prompts": {},
+  "sessions": {
+    "s_de4726c7bbe058": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b81ef2a6-3fc7-447f-945f-70f0200b6096",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
