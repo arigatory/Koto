@@ -26,6 +26,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- One Postgres container for the assembly, a database per test; Docker tests carry the trait Integration. -->
+    <Compile Include="..\Shared\TestDocker.cs" Link="Shared\TestDocker.cs" />
+    <Compile Include="..\Shared\TestPostgres.cs" Link="Shared\TestPostgres.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\Koto.Scheduling\Koto.Scheduling.csproj" />
   </ItemGroup>
 

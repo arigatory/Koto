@@ -8,8 +8,9 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Npgsql;
-using Testcontainers.PostgreSql;
+using Koto.Tests.Shared;
 using Wolverine;
+using Wolverine.Tracking;
 
 namespace Koto.EventSourcing.Marten.Tests;
 
@@ -164,20 +165,22 @@ public sealed class OpenAndIssueReceiptCommandHandler(
 /// 2): a consumer sends a command, the mark "consumed" commits in the command's transaction, and a Wolverine handler
 /// that touches storage stops the start.
 /// </summary>
+[Trait("Category", "Integration")] // Docker
 public sealed class MartenWithWolverineTests : IAsyncLifetime
 {
-    private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:17-alpine").Build();
+    private string _connectionString = "";
 
     private IHost _host = null!;
 
     private Task<IHost> StartAsync(Action<WolverineOptions>? extra = null)
     {
-        var connection = _postgres.GetConnectionString();
+        var connection = _connectionString;
         return Host.CreateDefaultBuilder()
             .UseEnvironment(Environments.Development) // a test host owns its schema, as WebApplicationFactory does
             .UseWolverine(opts =>
             {
                 opts.UseKotoInProcessMessaging(typeof(DepositRequestedConsumer).Assembly);
+                opts.PollOften();
                 extra?.Invoke(opts);
             })
             .ConfigureServices(services =>
@@ -193,7 +196,7 @@ public sealed class MartenWithWolverineTests : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        await _postgres.StartAsync();
+        _connectionString = await TestPostgres.CreateDatabaseAsync();
         _host = await StartAsync();
         DepositProbe.Services = _host.Services;
     }
@@ -202,7 +205,6 @@ public sealed class MartenWithWolverineTests : IAsyncLifetime
     {
         await _host.StopAsync();
         _host.Dispose();
-        await _postgres.DisposeAsync();
     }
 
     private async Task<AccountId> OpenAccountAsync()
@@ -222,7 +224,7 @@ public sealed class MartenWithWolverineTests : IAsyncLifetime
 
     private async Task<bool> ConsumedAsync(Guid eventId)
     {
-        await using var connection = new NpgsqlConnection(_postgres.GetConnectionString());
+        await using var connection = new NpgsqlConnection(_connectionString);
         await connection.OpenAsync();
         await using var command = new NpgsqlCommand(
             "SELECT count(*) FROM koto.consumed_messages WHERE consumer = $1 AND message_id = $2 AND completed_at IS NOT NULL",
@@ -235,18 +237,18 @@ public sealed class MartenWithWolverineTests : IAsyncLifetime
     private async Task<DepositRequested> RequestDepositAsync(AccountId account, int coins)
     {
         var requested = new DepositRequested { AccountId = account.Value, Coins = coins, OccurredAt = DateTimeOffset.UnixEpoch };
-        await using (var scope = _host.Services.CreateAsyncScope())
-            await scope.ServiceProvider.GetRequiredService<IMessageBus>().PublishAsync(requested);
+        await PublishAndWaitAsync(requested);
         return requested;
     }
 
-    private async Task SettleAsync(AccountId account, int balance)
-    {
-        var deadline = DateTime.UtcNow.AddSeconds(30);
-        while (DateTime.UtcNow < deadline && await BalanceAsync(account) != balance)
-            await Task.Delay(100);
-        await Task.Delay(TimeSpan.FromSeconds(1));
-    }
+    /// <summary>
+    /// Publishes and returns once Wolverine is done with everything the publish started: the consumer ran, its retries
+    /// included, and the message succeeded or went to the dead letters. Nothing of it runs later. A failed attempt is
+    /// part of some scenarios here, so exceptions do not fail the session; the checks after it do.
+    /// </summary>
+    private Task<ITrackedSession> PublishAndWaitAsync(object message) =>
+        _host.TrackActivity().Timeout(TimeSpan.FromSeconds(30)).DoNotAssertOnExceptionsDetected()
+            .ExecuteAndWaitAsync((Func<IMessageContext, Task>)(c => c.PublishAsync(message).AsTask()));
 
     // review3-runtime blocker 1: the mark used to be written before Marten committed, so a commit that lost a race left
     // the event "processed" and the deposit lost. Now the command repeats and the mark commits with its work.
@@ -257,7 +259,6 @@ public sealed class MartenWithWolverineTests : IAsyncLifetime
         DepositProbe.RivalOnce[account.Value] = true;
 
         var requested = await RequestDepositAsync(account, 10);
-        await SettleAsync(account, 10);
 
         (await BalanceAsync(account)).Should().Be(10);
         DepositProbe.Runs[account.Value].Should().Be(2, "the command lost the race and ran again");
@@ -273,7 +274,6 @@ public sealed class MartenWithWolverineTests : IAsyncLifetime
         DepositProbe.FailCommitOnce[account.Value] = true;
 
         var requested = await RequestDepositAsync(account, 10);
-        await SettleAsync(account, 10);
 
         (await BalanceAsync(account)).Should().Be(10);
         DepositProbe.Runs[account.Value].Should().Be(2, "Wolverine retried the message after the failed commit");
@@ -286,10 +286,8 @@ public sealed class MartenWithWolverineTests : IAsyncLifetime
         var account = await OpenAccountAsync();
 
         var requested = await RequestDepositAsync(account, 10);
-        await SettleAsync(account, 10);
-        await using (var scope = _host.Services.CreateAsyncScope())
-            await scope.ServiceProvider.GetRequiredService<IMessageBus>().PublishAsync(requested);
-        await Task.Delay(TimeSpan.FromSeconds(2));
+        (await BalanceAsync(account)).Should().Be(10);
+        await PublishAndWaitAsync(requested);   // the same event again, handled to the end
 
         (await BalanceAsync(account)).Should().Be(10);
         DepositProbe.Runs[account.Value].Should().Be(1);

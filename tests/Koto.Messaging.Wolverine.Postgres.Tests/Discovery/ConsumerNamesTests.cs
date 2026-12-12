@@ -13,12 +13,15 @@ using Parcels;
 using Wolverine;
 using Wolverine.Runtime.Handlers;
 
+using Koto.Tests.Shared;
+
 namespace Koto.Messaging.Wolverine.Postgres.Tests.Discovery;
 
 /// <summary>
 /// probe4-consumer 5: a consumer without the <c>Consumer</c> suffix was not found by Wolverine, and the event was
 /// silently not handled. A class derived from a Koto consumer base is a Wolverine handler whatever its name.
 /// </summary>
+[Trait("Category", "Integration")] // Docker
 public sealed class ConsumerNamesTests(OutboxPostgres postgres) : IClassFixture<OutboxPostgres>
 {
     [Fact]
@@ -29,6 +32,7 @@ public sealed class ConsumerNamesTests(OutboxPostgres postgres) : IClassFixture<
             .UseWolverine(opts =>
             {
                 opts.UseKotoDurableOutbox(db);
+                opts.PollOften();
                 opts.UseKotoInProcessMessaging(typeof(ParcelRequestedConsumer).Assembly);
             })
             .ConfigureServices(services =>

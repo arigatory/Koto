@@ -3,7 +3,7 @@ using System.Data.Common;
 using AwesomeAssertions;
 using Koto.Application;
 using Microsoft.Extensions.DependencyInjection;
-using Testcontainers.PostgreSql;
+using Koto.Tests.Shared;
 
 namespace Koto.EventSourcing.Marten.Tests;
 
@@ -40,17 +40,18 @@ public sealed class LockedRuns
 /// <see cref="MartenEventSourcedRepository{TAgg,TId}.LockAsync"/> (B4): crossing payments between event-sourced tills
 /// lock both streams in the order of their ids and never lose a race.
 /// </summary>
+[Trait("Category", "Integration")] // Docker
 public sealed class LockTests : IAsyncLifetime
 {
-    private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:17-alpine").Build();
+    private string _connectionString = "";
     private ServiceProvider _provider = null!;
 
     public async Task InitializeAsync()
     {
-        await _postgres.StartAsync();
+        _connectionString = await TestPostgres.CreateDatabaseAsync();
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddKotoMartenWithoutOutbox(_postgres.GetConnectionString());
+        services.AddKotoMartenWithoutOutbox(_connectionString);
         services.AddKotoApplication(o => { o.AddTransactionBehavior(); o.ValidateHandlers = false; });
         services.AddTransient<ICommandHandler<PayLocked>, PayLockedHandler>();
         services.AddTransient<IDomainEventHandler<TillPaid>, CreditThePayee>();
@@ -61,7 +62,6 @@ public sealed class LockTests : IAsyncLifetime
     public async Task DisposeAsync()
     {
         await _provider.DisposeAsync();
-        await _postgres.DisposeAsync();
     }
 
     private async Task<TillId> OpenAsync(int coins)

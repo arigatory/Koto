@@ -6,7 +6,7 @@ using Wolverine;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Npgsql;
-using Testcontainers.PostgreSql;
+using Koto.Tests.Shared;
 
 namespace Koto.EventSourcing.Marten.Tests;
 
@@ -27,23 +27,10 @@ public sealed class WriteUnregisteredNoteHandler(global::Marten.IDocumentSession
 /// service whose database was not migrated stops at start, not at its first request. An application that owns its
 /// schema says so with one line: <c>AddKotoMarten(…).ApplyAllDatabaseChangesOnStartup()</c>.
 /// </summary>
-public sealed class SchemaOnStartupTests : IAsyncLifetime
+[Trait("Category", "Integration")] // Docker
+public sealed class SchemaOnStartupTests
 {
-    private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:17-alpine").Build();
-
-    public Task InitializeAsync() => _postgres.StartAsync();
-
-    public Task DisposeAsync() => _postgres.DisposeAsync().AsTask();
-
-    private async Task<string> FreshDatabaseAsync()
-    {
-        var name = "schema_" + Guid.NewGuid().ToString("N")[..8];
-        await using var connection = new NpgsqlConnection(_postgres.GetConnectionString());
-        await connection.OpenAsync();
-        await using var command = new NpgsqlCommand($"CREATE DATABASE {name}", connection);
-        await command.ExecuteNonQueryAsync();
-        return new NpgsqlConnectionStringBuilder(_postgres.GetConnectionString()) { Database = name }.ConnectionString;
-    }
+    private static Task<string> FreshDatabaseAsync() => TestPostgres.CreateDatabaseAsync();
 
     // The Marten service of MartenWithWolverineTests: Wolverine over Marten, consumers, the application's handlers.
     private static Task<IHost> StartAsync(string environment, string connectionString, bool applyChanges = false) =>

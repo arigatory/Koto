@@ -5,7 +5,7 @@ using Koto.Application;
 using Koto.Domain;
 using Marten;
 using Microsoft.Extensions.DependencyInjection;
-using Testcontainers.PostgreSql;
+using Koto.Tests.Shared;
 
 namespace Koto.EventSourcing.Marten.Tests;
 
@@ -16,24 +16,24 @@ public sealed record InsufficientCoins() : Error("wallet.account.insufficient-co
 /// both win. The second commit is a concurrency conflict, thrown as <see cref="DBConcurrencyException"/> — the contract
 /// the retrying TransactionBehavior recognises (ADR-029, ADR-030).
 /// </summary>
+[Trait("Category", "Integration")] // Docker
 public sealed class OptimisticConcurrencyTests : IAsyncLifetime
 {
-    private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:17-alpine").Build();
+    private string _connectionString = "";
     private ServiceProvider _provider = null!;
 
     public async Task InitializeAsync()
     {
-        await _postgres.StartAsync();
+        _connectionString = await TestPostgres.CreateDatabaseAsync();
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddKotoMartenWithoutOutbox(_postgres.GetConnectionString());
+        services.AddKotoMartenWithoutOutbox(_connectionString);
         _provider = services.BuildServiceProvider();
     }
 
     public async Task DisposeAsync()
     {
         await _provider.DisposeAsync();
-        await _postgres.DisposeAsync();
     }
 
     private async Task<Account> SavedAccountAsync(int coins)

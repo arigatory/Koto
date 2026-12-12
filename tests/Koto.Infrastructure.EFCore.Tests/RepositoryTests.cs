@@ -2,7 +2,7 @@ using AwesomeAssertions;
 using Koto.Domain;
 using Koto.Infrastructure.EFCore;
 using Microsoft.EntityFrameworkCore;
-using Testcontainers.PostgreSql;
+using Koto.Tests.Shared;
 
 namespace Koto.Infrastructure.EFCore.Tests;
 
@@ -42,21 +42,20 @@ public sealed class TestDbContext : KotoDbContext
 // Fixture — one PostgreSQL container shared across all tests in this class
 // ---------------------------------------------------------------------------
 
+[Trait("Category", "Integration")] // Docker
 public sealed class RepositoryTests : IAsyncLifetime
 {
-    private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:17-alpine")
-        .WithDatabase("koto_tests")
-        .Build();
+    private string _connectionString = "";
 
     private TestDbContext _context = null!;
     private Repository<TestAggregate, TestId> _repo = null!;
 
     public async Task InitializeAsync()
     {
-        await _postgres.StartAsync();
+        _connectionString = await TestPostgres.CreateDatabaseAsync();
 
         var opts = new DbContextOptionsBuilder<TestDbContext>()
-            .UseNpgsql(_postgres.GetConnectionString())
+            .UseNpgsql(_connectionString)
             .Options;
 
         _context = new TestDbContext(opts);
@@ -67,7 +66,6 @@ public sealed class RepositoryTests : IAsyncLifetime
     public async Task DisposeAsync()
     {
         await _context.DisposeAsync();
-        await _postgres.DisposeAsync();
     }
 
     // -----------------------------------------------------------------------

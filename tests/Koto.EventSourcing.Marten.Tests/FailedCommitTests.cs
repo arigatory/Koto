@@ -4,7 +4,7 @@ using Koto.Domain;
 using Marten;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
-using Testcontainers.PostgreSql;
+using Koto.Tests.Shared;
 
 namespace Koto.EventSourcing.Marten.Tests;
 
@@ -80,16 +80,17 @@ public sealed class OpenTabHandler(IEventSourcedRepository<Tab, TabId> tabs, IDo
 /// <c>session.Connection</c> is never committed by the next command of the scope, and the connection does not wait
 /// "idle in transaction" for the scope to end.
 /// </summary>
+[Trait("Category", "Integration")] // Docker
 public sealed class FailedCommitTests : IAsyncLifetime
 {
-    private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:17-alpine").Build();
+    private string _connectionString = "";
 
     private ServiceProvider _provider = null!;
 
     public async Task InitializeAsync()
     {
-        await _postgres.StartAsync();
-        await using (var connection = new NpgsqlConnection(_postgres.GetConnectionString()))
+        _connectionString = await TestPostgres.CreateDatabaseAsync();
+        await using (var connection = new NpgsqlConnection(_connectionString))
         {
             await connection.OpenAsync();
             await using var create = new NpgsqlCommand("CREATE TABLE tab_audit(tag text)", connection);
@@ -98,7 +99,7 @@ public sealed class FailedCommitTests : IAsyncLifetime
 
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddKotoMartenWithoutOutbox(_postgres.GetConnectionString());
+        services.AddKotoMartenWithoutOutbox(_connectionString);
         services.AddKotoApplication(o => { o.AddTransactionBehavior(); o.ValidateHandlers = false; });
         services.AddTransient<ICommandHandler<OpenTab>, OpenTabHandler>();
         services.AddTransient<IDomainEventHandler<TabOpened>, OnTabOpened>();
@@ -108,12 +109,11 @@ public sealed class FailedCommitTests : IAsyncLifetime
     public async Task DisposeAsync()
     {
         await _provider.DisposeAsync();
-        await _postgres.DisposeAsync();
     }
 
     private async Task<long> ScalarAsync(string sql, string? tag = null)
     {
-        await using var connection = new NpgsqlConnection(_postgres.GetConnectionString());
+        await using var connection = new NpgsqlConnection(_connectionString);
         await connection.OpenAsync();
         await using var command = new NpgsqlCommand(sql, connection);
         if (tag is not null)
@@ -124,7 +124,8 @@ public sealed class FailedCommitTests : IAsyncLifetime
     private Task<long> AuditRowsAsync(string tag) => ScalarAsync("SELECT count(*) FROM tab_audit WHERE tag = $1", tag);
 
     private Task<long> IdleInTransactionAsync() =>
-        ScalarAsync("SELECT count(*) FROM pg_stat_activity WHERE state LIKE 'idle in transaction%'");
+        // The container is shared by the assembly: only the connections of this test's database count.
+        ScalarAsync("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND state LIKE 'idle in transaction%'");
 
     private static async Task<object> SendAsync(ICqrsDispatcher dispatcher, ICommand command)
     {

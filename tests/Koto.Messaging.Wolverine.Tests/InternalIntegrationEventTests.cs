@@ -7,7 +7,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using ParcelContracts;
-using Testcontainers.Kafka;
 using Wolverine;
 using Wolverine.Runtime;
 
@@ -44,20 +43,19 @@ public sealed class LetterRequestedConsumer(
     protected override ValueTask<ICommandBase> ToCommandAsync(LetterRequested @event, CancellationToken ct) => new(new SendLetter(@event.UserId));
 }
 
-public sealed class InternalIntegrationEventTests : IAsyncLifetime
+[Trait("Category", "Integration")] // Docker
+public sealed class InternalIntegrationEventTests(KafkaFixture kafka) : IClassFixture<KafkaFixture>, IAsyncLifetime
 {
     public sealed class Letters
     {
         public ConcurrentBag<Guid> Sent { get; } = [];
     }
 
-    private readonly KafkaContainer _kafka = new KafkaBuilder("confluentinc/cp-kafka:7.6.1").Build();
     private readonly Letters _letters = new();
     private IHost _host = null!;
 
     public async Task InitializeAsync()
     {
-        await _kafka.StartAsync();
 
         var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = Environments.Development });
         builder.Services.AddKotoWolverine();
@@ -66,7 +64,7 @@ public sealed class InternalIntegrationEventTests : IAsyncLifetime
         builder.Services.AddTransient<ICommandHandler<SendLetter>, SendLetterHandler>();
         builder.UseWolverine(o =>
         {
-            o.UseKotoKafka(_kafka.GetBootstrapAddress(), "internal-event-tests", partitions: 1);
+            o.UseKotoKafka(kafka.BootstrapAddress, "internal-event-tests", partitions: 1);
             o.Discovery.DisableConventionalDiscovery().IncludeType(typeof(LetterRequestedConsumer));
             o.PublishIntegrationEvents(typeof(ParcelShipped).Assembly);   // the contracts: ParcelShipped, ParcelLost
         });
@@ -78,7 +76,6 @@ public sealed class InternalIntegrationEventTests : IAsyncLifetime
     {
         await _host.StopAsync();
         _host.Dispose();
-        await _kafka.DisposeAsync();
     }
 
     private Uri[] Destinations(object message) =>
@@ -89,7 +86,7 @@ public sealed class InternalIntegrationEventTests : IAsyncLifetime
 
     private IReadOnlyList<string> Topics()
     {
-        using var admin = new AdminClientBuilder(new AdminClientConfig { BootstrapServers = _kafka.GetBootstrapAddress() }).Build();
+        using var admin = new AdminClientBuilder(new AdminClientConfig { BootstrapServers = kafka.BootstrapAddress }).Build();
         return admin.GetMetadata(TimeSpan.FromSeconds(10)).Topics.Select(t => t.Topic).ToList();
     }
 

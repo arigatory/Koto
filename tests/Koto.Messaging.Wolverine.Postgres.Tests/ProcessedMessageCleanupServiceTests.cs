@@ -5,10 +5,13 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Wolverine;
 
+using Koto.Tests.Shared;
+
 namespace Koto.Messaging.Wolverine.Postgres.Tests;
 
 // probe-b M3: a normal stop printed "fail: BackgroundService failed … OperationCanceledException".
 [Collection(nameof(PostgresCollection))]
+[Trait("Category", "Integration")] // Docker
 public sealed class ProcessedMessageCleanupServiceTests(PostgresContainerFixture fixture)
 {
     private sealed class RecordingProvider : ILoggerProvider
@@ -37,12 +40,13 @@ public sealed class ProcessedMessageCleanupServiceTests(PostgresContainerFixture
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = Environments.Production });
         builder.Logging.AddProvider(logs);
         builder.Services.AddKotoWolverine();
-        builder.Services.AddPostgresProcessedMessageStore(fixture.Container.GetConnectionString(),
+        builder.Services.AddPostgresProcessedMessageStore(fixture.ConnectionString,
             o => o.CleanupInterval = TimeSpan.FromMilliseconds(intervalMs));
         builder.UseWolverine(o =>
         {
             o.Discovery.DisableConventionalDiscovery();
-            o.UseKotoDurableOutbox(fixture.Container.GetConnectionString());
+            o.UseKotoDurableOutbox(fixture.ConnectionString);
+            o.PollOften();
         });
 
         using (var host = builder.Build())

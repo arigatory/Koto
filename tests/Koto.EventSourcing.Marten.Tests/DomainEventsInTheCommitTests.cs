@@ -4,7 +4,7 @@ using Koto.Application;
 using Koto.Domain;
 using Marten;
 using Microsoft.Extensions.DependencyInjection;
-using Testcontainers.PostgreSql;
+using Koto.Tests.Shared;
 
 namespace Koto.EventSourcing.Marten.Tests;
 
@@ -146,18 +146,19 @@ public sealed class WriteTheJournal(
 /// <see cref="MartenUnitOfWork.CommitAsync"/>, append to other streams in the same commit, see the staged aggregates
 /// through the repository, and a refusal rolls every stream back.
 /// </summary>
+[Trait("Category", "Integration")] // Docker
 public sealed class DomainEventsInTheCommitTests : IAsyncLifetime
 {
-    private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:17-alpine").Build();
+    private string _connectionString = "";
 
     private ServiceProvider _provider = null!;
 
     public async Task InitializeAsync()
     {
-        await _postgres.StartAsync();
+        _connectionString = await TestPostgres.CreateDatabaseAsync();
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddKotoMartenWithoutOutbox(_postgres.GetConnectionString());
+        services.AddKotoMartenWithoutOutbox(_connectionString);
         services.AddKotoApplication(o => { o.AddTransactionBehavior(); o.ValidateHandlers = false; });
         services.AddTransient<ICommandHandler<PayFromTill>, PayFromTillHandler>();
         services.AddTransient<IDomainEventHandler<TillPaid>, CreditThePayee>();
@@ -168,7 +169,6 @@ public sealed class DomainEventsInTheCommitTests : IAsyncLifetime
     public async Task DisposeAsync()
     {
         await _provider.DisposeAsync();
-        await _postgres.DisposeAsync();
     }
 
     private async Task<TillId> OpenAsync(int coins, bool closed = false)

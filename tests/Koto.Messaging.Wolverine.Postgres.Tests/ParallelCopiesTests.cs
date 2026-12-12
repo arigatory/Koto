@@ -12,6 +12,7 @@ namespace Koto.Messaging.Wolverine.Postgres.Tests;
 
 // runtime I8, probe-b I6 (runs/8: received 55, processed_messages 54): two copies of one event on two replicas.
 [Collection(nameof(PostgresCollection))]
+[Trait("Category", "Integration")] // Docker
 public sealed class ParallelCopiesTests(PostgresContainerFixture fixture)
 {
     // A test double, consumed directly: not a message of any host.
@@ -61,8 +62,8 @@ public sealed class ParallelCopiesTests(PostgresContainerFixture fixture)
     [Fact]
     public async Task Two_replicas_receiving_one_event_at_once_consume_it_once_and_the_loser_is_retried()
     {
-        await using var replicaA = NpgsqlDataSource.Create(fixture.Container.GetConnectionString());
-        await using var replicaB = NpgsqlDataSource.Create(fixture.Container.GetConnectionString());
+        await using var replicaA = NpgsqlDataSource.Create(fixture.ConnectionString);
+        await using var replicaB = NpgsqlDataSource.Create(fixture.ConnectionString);
         var consumed = new Counter();
         var a = new LedgerConsumer(Replica(replicaA), consumed);
         var b = new LedgerConsumer(Replica(replicaB), consumed);

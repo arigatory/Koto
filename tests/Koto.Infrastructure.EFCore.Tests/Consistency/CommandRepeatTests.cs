@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Npgsql;
-using Testcontainers.PostgreSql;
+using Koto.Tests.Shared;
 using Wolverine;
 using Wolverine.EntityFrameworkCore;
 using Wolverine.Postgresql;
@@ -162,18 +162,19 @@ public sealed class BumpTallyHandler(
 /// nothing of a losing attempt survives — not its rows, not its raw SQL, not the events waiting for the commit. The
 /// domain event handler runs again with the repeat, and one set of integration events leaves (ADR-040).
 /// </summary>
+[Trait("Category", "Integration")] // Docker
 public sealed class CommandRepeatTests : IAsyncLifetime
 {
     private static readonly TimeSpan Settle = TimeSpan.FromSeconds(3);
 
-    private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:17-alpine").Build();
+    private string _connectionString = "";
 
     private IHost _host = null!;
 
     public async Task InitializeAsync()
     {
-        await _postgres.StartAsync();
-        var connection = _postgres.GetConnectionString();
+        _connectionString = await TestPostgres.CreateDatabaseAsync();
+        var connection = _connectionString;
         Rival.ConnectionString = connection;
 
         _host = await Host.CreateDefaultBuilder()
@@ -181,6 +182,7 @@ public sealed class CommandRepeatTests : IAsyncLifetime
             {
                 opts.Discovery.IncludeAssembly(typeof(TallyBumpedOutsideHandler).Assembly);
                 opts.PersistMessagesWithPostgresql(connection);
+                opts.PollOften();
                 opts.Policies.UseDurableOutboxOnAllSendingEndpoints();
                 opts.UseEntityFrameworkCoreTransactions();
             })
@@ -208,7 +210,6 @@ public sealed class CommandRepeatTests : IAsyncLifetime
     {
         await _host.StopAsync();
         _host.Dispose();
-        await _postgres.DisposeAsync();
     }
 
     /// <summary>The publisher of a service without Koto.Messaging.Wolverine: hands the event to the unit of work.</summary>
@@ -232,7 +233,7 @@ public sealed class CommandRepeatTests : IAsyncLifetime
 
     private async Task<long> Scalar(string sql)
     {
-        await using var connection = new NpgsqlConnection(_postgres.GetConnectionString());
+        await using var connection = new NpgsqlConnection(_connectionString);
         await connection.OpenAsync();
         await using var command = new NpgsqlCommand(sql, connection);
         return Convert.ToInt64(await command.ExecuteScalarAsync());

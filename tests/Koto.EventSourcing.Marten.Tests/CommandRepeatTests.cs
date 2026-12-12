@@ -7,7 +7,7 @@ using Marten;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Npgsql;
-using Testcontainers.PostgreSql;
+using Koto.Tests.Shared;
 using Wolverine;
 
 namespace Koto.EventSourcing.Marten.Tests;
@@ -140,24 +140,25 @@ public sealed class WithdrawFromPurseHandler(
 /// A Marten command is repeated in its own scope after a full rollback (ADR-035, review 2026-12 round 2: N1, N4):
 /// the outbox of a losing attempt never sends anything, the handler's SQL is part of the command.
 /// </summary>
+[Trait("Category", "Integration")] // Docker
 public sealed class CommandRepeatTests : IAsyncLifetime
 {
     private static readonly TimeSpan Settle = TimeSpan.FromSeconds(3);
 
-    private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:17-alpine").Build();
+    private string _connectionString = "";
 
     private IHost _host = null!;
 
     public async Task InitializeAsync()
     {
-        await _postgres.StartAsync();
+        _connectionString = await TestPostgres.CreateDatabaseAsync();
 
         _host = await Host.CreateDefaultBuilder()
             .UseEnvironment(Environments.Development) // a test host owns its schema, as WebApplicationFactory does
-            .UseWolverine(opts => opts.Discovery.IncludeAssembly(typeof(PurseWithdrawnHandler).Assembly))
+            .UseWolverine(opts => opts.PollOften().Discovery.IncludeAssembly(typeof(PurseWithdrawnHandler).Assembly))
             .ConfigureServices(services =>
             {
-                services.AddKotoMarten(_postgres.GetConnectionString());
+                services.AddKotoMarten(_connectionString);
                 services.AddKotoWolverine(o => o.AllowInMemoryProcessedMessageStore = true); // a test host: no consumers
                 services.AddKotoApplication(o => { o.AddTransactionBehavior(); o.ValidateHandlers = false; });
                 services.AddTransient<ICommandHandler<WithdrawFromPurse>, WithdrawFromPurseHandler>();
@@ -165,7 +166,7 @@ public sealed class CommandRepeatTests : IAsyncLifetime
             .StartAsync();
         PurseRival.Services = _host.Services;
 
-        await using var connection = new NpgsqlConnection(_postgres.GetConnectionString());
+        await using var connection = new NpgsqlConnection(_connectionString);
         await connection.OpenAsync();
         await using var create = new NpgsqlCommand("CREATE TABLE purse_audit(tag text)", connection);
         await create.ExecuteNonQueryAsync();
@@ -175,7 +176,6 @@ public sealed class CommandRepeatTests : IAsyncLifetime
     {
         await _host.StopAsync();
         _host.Dispose();
-        await _postgres.DisposeAsync();
     }
 
     private async Task<PurseId> Open(int coins)
@@ -189,7 +189,7 @@ public sealed class CommandRepeatTests : IAsyncLifetime
 
     private async Task<long> Audited(string tag)
     {
-        await using var connection = new NpgsqlConnection(_postgres.GetConnectionString());
+        await using var connection = new NpgsqlConnection(_connectionString);
         await connection.OpenAsync();
         await using var count = new NpgsqlCommand("SELECT count(*) FROM purse_audit WHERE tag = $1", connection);
         count.Parameters.AddWithValue(tag);

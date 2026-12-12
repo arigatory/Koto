@@ -3,7 +3,7 @@ using Koto.Application;
 using Koto.Domain;
 using Marten;
 using Microsoft.Extensions.DependencyInjection;
-using Testcontainers.PostgreSql;
+using Koto.Tests.Shared;
 
 namespace Koto.EventSourcing.Marten.Tests;
 
@@ -58,27 +58,25 @@ public sealed record ProcessedOperation(string Id);
 /// <summary>A document nobody registered with Marten (<c>opts.Schema.For&lt;T&gt;()</c>).</summary>
 public sealed record UnregisteredNote(string Id);
 
+[Trait("Category", "Integration")] // Docker
 public sealed class MartenUnitOfWorkTests : IAsyncLifetime
 {
-    private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:17-alpine")
-        .WithImage("postgres:17-alpine")
-        .Build();
+    private string _connectionString = "";
 
     private ServiceProvider _provider = null!;
 
     public async Task InitializeAsync()
     {
-        await _postgres.StartAsync();
+        _connectionString = await TestPostgres.CreateDatabaseAsync();
 
         var services = new ServiceCollection();
-        services.AddKotoMartenWithoutOutbox(_postgres.GetConnectionString(), o => o.Schema.For<ProcessedOperation>());
+        services.AddKotoMartenWithoutOutbox(_connectionString, o => o.Schema.For<ProcessedOperation>());
         _provider = services.BuildServiceProvider();
     }
 
     public async Task DisposeAsync()
     {
         await _provider.DisposeAsync();
-        await _postgres.DisposeAsync();
     }
 
     [Fact]

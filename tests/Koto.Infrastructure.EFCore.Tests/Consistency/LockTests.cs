@@ -49,6 +49,7 @@ public sealed class TransferMoneyHandler(IRepository<Account, AccountId> account
 /// <see cref="Repository{TAgg,TId}.LockAsync"/> (B4): a command over two aggregates other commands change at the same
 /// time locks their rows in the order of their ids, so crossing transfers neither conflict nor deadlock.
 /// </summary>
+[Trait("Category", "Integration")] // Docker
 public sealed class LockTests(PostgresFixture postgres) : IClassFixture<PostgresFixture>
 {
     private ServiceProvider Service(HandlerRuns? runs = null)
@@ -124,6 +125,16 @@ public sealed class LockTests(PostgresFixture postgres) : IClassFixture<Postgres
         runs.Count.Should().BeGreaterThan(300);
     }
 
+    private async Task<bool> WaitingForARowLockAsync()
+    {
+        await using var connection = new Npgsql.NpgsqlConnection(postgres.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = new Npgsql.NpgsqlCommand(
+            "SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid WHERE NOT l.granted AND a.datname = current_database()",
+            connection);
+        return (long)(await command.ExecuteScalarAsync())! > 0;
+    }
+
     [Fact]
     public async Task A_lock_waits_for_the_command_that_holds_the_row()
     {
@@ -137,7 +148,9 @@ public sealed class LockTests(PostgresFixture postgres) : IClassFixture<Postgres
         await using var second = service.CreateAsyncScope();
         await second.ServiceProvider.GetRequiredService<IUnitOfWork>().BeginTransactionAsync();
         var waiting = second.ServiceProvider.GetRequiredService<IRepository<Account, AccountId>>().LockAsync(accounts);
-        await Task.Delay(300);
+        // Postgres itself says the second transaction waits for the row lock: a fact, where a pause only hoped so.
+        await Koto.Testing.Integration.Eventually.AssertAsync(
+            WaitingForARowLockAsync, TimeSpan.FromSeconds(10), "the second lock waits in Postgres", TimeSpan.FromMilliseconds(20));
         waiting.IsCompleted.Should().BeFalse();
 
         await firstUow.RollbackAsync();

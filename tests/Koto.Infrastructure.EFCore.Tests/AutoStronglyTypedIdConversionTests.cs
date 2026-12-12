@@ -3,7 +3,7 @@ using Koto.Domain;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
-using Testcontainers.PostgreSql;
+using Koto.Tests.Shared;
 
 namespace Koto.Infrastructure.EFCore.Tests;
 
@@ -43,19 +43,18 @@ public sealed class ShipmentDbContext(DbContextOptions<ShipmentDbContext> option
     }
 }
 
+[Trait("Category", "Integration")] // Docker
 public sealed class AutoStronglyTypedIdConversionTests : IAsyncLifetime
 {
-    private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:17-alpine")
-        .WithImage("postgres:17-alpine")
-        .Build();
+    private string _connectionString = "";
 
     private ShipmentDbContext _context = null!;
 
     public async Task InitializeAsync()
     {
-        await _postgres.StartAsync();
+        _connectionString = await TestPostgres.CreateDatabaseAsync();
         _context = new ShipmentDbContext(new DbContextOptionsBuilder<ShipmentDbContext>()
-            .UseNpgsql(_postgres.GetConnectionString())
+            .UseNpgsql(_connectionString)
             .Options);
         var creator = _context.Database.GetService<IRelationalDatabaseCreator>();
         await creator.CreateTablesAsync();
@@ -64,7 +63,6 @@ public sealed class AutoStronglyTypedIdConversionTests : IAsyncLifetime
     public async Task DisposeAsync()
     {
         await _context.DisposeAsync();
-        await _postgres.DisposeAsync();
     }
 
     [Fact]
