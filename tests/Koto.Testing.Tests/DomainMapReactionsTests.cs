@@ -1,4 +1,6 @@
 using AwesomeAssertions;
+using Koto.Application;
+using Microsoft.Extensions.DependencyInjection;
 using Koto.Testing.Catalog;
 using Points.Application;
 using Points.Domain;
@@ -30,6 +32,7 @@ public class DomainMapReactionsTests
             - `PointsSent` → `CreditTheRecipient`: changes `Account` (`Account.Receive`); raises `PointsReceived`
               - `PointsReceived` → `RecordTheReceipt`: changes `Ledger` (`Ledger.Record`); raises `ReceiptRecorded`
                 - `ReceiptRecorded` → `TopUpOnReceipt`: changes `Account` (`Account.Receive`); raises `PointsReceived` (a loop: the commit stops it)
+            - `PointsSent` → `AddToTheStatement`
 
             """);
     }
@@ -54,7 +57,7 @@ public class DomainMapReactionsTests
     {
         Map.Should().Contain("""
             - `PointsSent(AccountId From, AccountId To, int Points)`
-              - handled by `AnnounceTheTransfer`, `CreditTheRecipient`
+              - handled by `AnnounceTheTransfer`, `CreditTheRecipient`, `AddToTheStatement`
             - `ReceiptRecorded(AccountId Account)`
               - handled by `TopUpOnReceipt`
             """);
@@ -72,6 +75,7 @@ public class DomainMapReactionsTests
               - `IsNone` → `bool` — No points at all.
               - `Of(int points)` → `Bonus`
             - `TransferLimit(int PerDay, int SentToday)` — What the bank knows about the sender today: a fact from outside the account.
+              - `UsualPerDay` = 10 — How many transfers a day allows when the bank says nothing else.
               - `IsReached` → `bool` — The sender has sent as many transfers today as a day allows.
 
             """);
@@ -85,10 +89,29 @@ public class DomainMapReactionsTests
             ## Entities
 
             - `Receipt` (inside `Ledger`) — One line of the statement.
+              - `LargeFrom` = 100 — From this many points a receipt is large.
               - `IsEmpty` → `bool` — A receipt of nothing, kept for the record.
               - `IsLarge(int threshold)` → `bool` — A receipt the statement shows in bold.
 
             """);
+    }
+
+    [Fact]
+    public void The_handlers_of_an_event_are_listed_in_the_order_they_run()
+    {
+        // review4-core Н4-2: the map sorted by the short name, the handlers run in the order of their full names.
+        var services = new ServiceCollection().AddKotoApplication(typeof(SendPointsHandler).Assembly);
+        var running = services.Where(service => service.ServiceType == typeof(IDomainEventHandler<PointsSent>))
+            .Select(service => $"`{service.ImplementationType!.Name}`");
+
+        Map.Should().Contain($"- handled by {string.Join(", ", running)}\n");
+    }
+
+    [Fact]
+    public void A_handler_of_the_base_event_is_not_shown_at_any_event_because_it_never_runs()
+    {
+        // review4-core Н4-1: Koto resolves the handlers of an event's own type; IDomainEventHandler<DomainEvent> is not one.
+        Map.Should().NotContain(nameof(AuditEveryEvent));
     }
 
     private static string Section(string heading)

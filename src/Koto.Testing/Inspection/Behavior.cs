@@ -247,15 +247,18 @@ internal sealed class Behavior
             reactions);
     }
 
-    /// <summary>The handlers of a domain event (ADR-040), by name.</summary>
+    /// <summary>
+    /// The handlers of a domain event (ADR-040) as Koto runs them: those of the event's own type — a handler of a base
+    /// type or an interface is never called for it — in the order of their full names, the order they are registered in.
+    /// </summary>
     public IEnumerable<(Type Handler, MethodInfo Handle)> EventHandlersOf(Type @event) =>
-        from type in Types
-        where type is { IsAbstract: false, IsInterface: false }
-        from contract in type.GetInterfaces()
-        where contract.IsGenericType && contract.GetGenericTypeDefinition().FullName == DomainEventHandler
-              && contract.GetGenericArguments()[0].IsAssignableFrom(@event)
-        orderby type.Name
-        select (type, type.GetInterfaceMap(contract).TargetMethods[0]);
+        (from type in Types
+         where type is { IsAbstract: false, IsInterface: false }
+         from contract in type.GetInterfaces()
+         where contract.IsGenericType && contract.GetGenericTypeDefinition().FullName == DomainEventHandler
+               && contract.GetGenericArguments()[0] == @event
+         select (type, type.GetInterfaceMap(contract).TargetMethods[0]))
+        .OrderBy(handler => handler.type.FullName, StringComparer.Ordinal);
 
     // The handlers of each event, in the command's transaction, and the handlers of the events they raise in turn,
     // until an event comes round again. Their refusals join the command's trail: they are the command's answers.

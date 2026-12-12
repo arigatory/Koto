@@ -54,7 +54,7 @@ Operations:
 
 - `CustomerRegisteredDomainEvent(CustomerId CustomerId, Email Email)`
 - `OrderCancelledDomainEvent(OrderId OrderId, string Reason)`
-  - handled by `AnnounceTheCancellation`, `FreeTheOrderSlot`
+  - handled by `FreeTheOrderSlot`, `AnnounceTheCancellation`
 - `OrderPlacedDomainEvent(OrderId OrderId, CustomerId CustomerId)`
   - handled by `CountTheOpenOrder`
 
@@ -85,8 +85,8 @@ Calls `Order.Cancel`. Raises `OrderCancelledDomainEvent`.
 
 In the same transaction:
 
-- `OrderCancelledDomainEvent` → `AnnounceTheCancellation`: publishes `OrderCancelledIntegrationEvent`
 - `OrderCancelledDomainEvent` → `FreeTheOrderSlot`: changes `Customer` (`Customer.ReleaseOrder`)
+- `OrderCancelledDomainEvent` → `AnnounceTheCancellation`: publishes `OrderCancelledIntegrationEvent`
 
 | Answer | HTTP | Field | Error | From |
 |---|---|---|---|---|
