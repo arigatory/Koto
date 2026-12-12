@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using Xunit.Abstractions;
 using Xunit.Sdk;
 
@@ -12,19 +13,26 @@ namespace Koto.Tests.Shared;
 /// </summary>
 internal sealed class DockerTestFramework(IMessageSink messageSink) : XunitTestFramework(messageSink)
 {
-    protected override ITestFrameworkExecutor CreateExecutor(AssemblyName assemblyName) =>
-        new Executor(assemblyName, SourceInformationProvider, DiagnosticMessageSink);
+    protected override ITestFrameworkExecutor CreateExecutor(AssemblyName assemblyName)
+    {
+        ContainerStart.Log = text => DiagnosticMessageSink.OnMessage(new DiagnosticMessage(text));
+        return new Executor(assemblyName, SourceInformationProvider, DiagnosticMessageSink);
+    }
 
     private sealed class Executor(AssemblyName assemblyName, ISourceInformationProvider sources, IMessageSink diagnostics)
         : XunitTestFrameworkExecutor(assemblyName, sources, diagnostics)
     {
         protected override void RunTestCases(
-            IEnumerable<IXunitTestCase> testCases, IMessageSink executionMessageSink, ITestFrameworkExecutionOptions executionOptions) =>
-            base.RunTestCases(testCases.Select(Guard), executionMessageSink, executionOptions);
+            IEnumerable<IXunitTestCase> testCases, IMessageSink executionMessageSink, ITestFrameworkExecutionOptions executionOptions)
+        {
+            // One per run, not per process: a test host that runs the tests twice reports the failure twice.
+            var reported = new StrongBox<bool>();
+            base.RunTestCases(testCases.Select(testCase => Guard(testCase, reported)), executionMessageSink, executionOptions);
+        }
 
-        private static IXunitTestCase Guard(IXunitTestCase testCase) =>
+        private static IXunitTestCase Guard(IXunitTestCase testCase, StrongBox<bool> reported) =>
             testCase.Traits.TryGetValue("Category", out var categories) && categories.Contains("Integration")
-                ? new DockerTestCase(testCase)
+                ? new DockerTestCase(testCase, reported)
                 : testCase;
     }
 }
@@ -32,10 +40,10 @@ internal sealed class DockerTestFramework(IMessageSink messageSink) : XunitTestF
 /// <summary>A test that needs the container: it runs only if the container started.</summary>
 internal sealed partial class DockerTestCase : LongLivedMarshalByRefObject, IXunitTestCase
 {
-    private static int _reported;
+    private readonly StrongBox<bool> _reported = new();
     private IXunitTestCase test;
 
-    public DockerTestCase(IXunitTestCase test) => this.test = test;
+    public DockerTestCase(IXunitTestCase test, StrongBox<bool> reported) => (this.test, _reported) = (test, reported);
 
     /// <summary>For the serializer of xUnit.</summary>
     public DockerTestCase() => test = null!;
@@ -61,7 +69,9 @@ internal sealed partial class DockerTestCase : LongLivedMarshalByRefObject, IXun
 
     private RunSummary Report(IMessageBus bus, ContainerStartException failure)
     {
-        var fails = Interlocked.Exchange(ref _reported, 1) == 0;
+        bool fails;
+        lock (_reported)
+            (fails, _reported.Value) = (!_reported.Value, true);
         var result = new XunitTest(this, DisplayName);
         bus.QueueMessage(new TestCaseStarting(this));
         bus.QueueMessage(new TestStarting(result));
