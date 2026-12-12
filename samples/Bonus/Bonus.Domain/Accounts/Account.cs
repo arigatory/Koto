@@ -42,6 +42,9 @@ public sealed class Account : AggregateRoot<AccountId>
     /// <summary>Points of a withdrawal the partner never credited come back, to a frozen account too.</summary>
     public void TakeBack(Points points) => Balance += points.Count;
 
+    /// <summary>Points the partner set aside for a top-up arrive, to an account frozen meanwhile too.</summary>
+    public void Accept(Points points) => Balance += points.Count;
+
     public Result Freeze()
     {
         if (IsFrozen) return new AccountAlreadyFrozen(Id);

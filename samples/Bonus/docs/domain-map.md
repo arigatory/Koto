@@ -18,10 +18,35 @@ Operations:
 - `Receive(Points points)` → `Result`
   - refuses: `FrozenAccountCannotReceive`
 - `TakeBack(Points points)` → `void` — Points of a withdrawal the partner never credited come back, to a frozen account too.
+- `Accept(Points points)` → `void` — Points the partner set aside for a top-up arrive, to an account frozen meanwhile too.
 - `Freeze()` → `Result`
   - refuses: `AccountAlreadyFrozen`
 - `Unfreeze()` → `Result`
   - refuses: `AccountNotFrozen`
+
+### TopUp
+
+Points that come to the account from the member's balance at the partner. The partner only sets them aside (a hold): the member gets them here once the hold is confirmed, and not before. Its id comes from the client and is the key of every call to the partner.
+
+Rules in numbers:
+
+- `PartnerDeadline` = 2 minutes — A top-up waits this long for the partner's answer.
+- `DeadlinePassed` = bonus.top-up.deadline-passed — The reason of a top-up the partner did not answer in time.
+- `WaitsForThePartner` = topUp => ((Convert(topUp.Status, Int32) == 0) OrElse topUp.ReleasePending) — What still waits for the partner. The job reads exactly these, so a state left out here would wait for ever.
+
+Operations:
+
+- `DeadlineHasPassed(DateTimeOffset requestedAt, DateTimeOffset now)` → `bool`
+- `Request(TopUpId id, Account account, Points points, DateTimeOffset now)` → `Result<TopUp>`
+  - refuses: `FrozenAccountCannotReceive`
+  - raises: `TopUpRequestedDomainEvent`
+- `AcceptRepeat(AccountId accountId, int points)` → `Result` — The same request again is fine: it was already taken. The same id for another request is refused.
+  - refuses: `TopUpAlreadyRequestedDifferently`
+- `ConfirmHold()` → `Result` — The partner holds the points: they arrive here. A hold that comes after the refusal is released.
+  - raises: `TopUpCreditedDomainEvent`
+- `Expire()` → `Result` — The deadline refuses at once: a hold gave the member nothing, so a hold released late is points that waited, never points twice. The partner may hold them all the same (the answer was lost): the release is pending.
+- `ConfirmRelease()` → `Result` — The partner confirmed the release: it holds nothing under this key.
+- `Refuse(string reason)` → `Result` — The partner refused with a code of its own: it holds nothing under this key and never will.
 
 ### Transfer
 
@@ -45,22 +70,31 @@ Operations:
 
 ### Withdrawal
 
-Points that leave the account for the partner's loyalty programme. Its id comes from the client.
+Points that leave the account for the partner's programme. Its id comes from the client and is the key of every call to the partner. What the partner may already have given the member comes back only after it confirmed the cancellation.
 
 Rules in numbers:
 
-- `PartnerDeadline` = 2 minutes — A withdrawal waits this long for the partner; then it is refused and the points come back.
+- `PartnerDeadline` = 2 minutes — A withdrawal waits this long for the partner's answer.
+- `DeadlinePassed` = bonus.withdrawal.deadline-passed — The reason of a withdrawal the partner cancelled after the deadline.
+- `WaitsForThePartner` = withdrawal => ((Convert(withdrawal.Status, Int32) == 0) OrElse (Convert(withdrawal.Status, Int32) == 1)) — What still waits for the partner. The job reads exactly these, so a state left out here would wait for ever.
 
 Operations:
 
 - `DeadlineHasPassed(DateTimeOffset requestedAt, DateTimeOffset now)` → `bool`
-- `Request(WithdrawalId id, AccountId accountId, Points points, DateTimeOffset now)` → `Withdrawal`
+- `CanBeCancelled(Reward reward)` → `bool` — Whether the partner can take back what it credited: miles yes, a gift card no.
+- `Request(WithdrawalId id, AccountId accountId, Points points, Reward reward, DateTimeOffset now)` → `Withdrawal`
   - raises: `WithdrawalRequestedDomainEvent`
-- `ConfirmCredit()` → `Result` — The partner credited the points. A credit that comes after the refusal is recorded and cancelled.
-  - raises: `CreditCameAfterRefusalDomainEvent`, `WithdrawalCreditedDomainEvent`
-- `Refuse(string reason)` → `Result` — The partner refused, or did not answer before the deadline: the points come back.
+- `AcceptRepeat(AccountId accountId, int points, Reward reward)` → `Result` — The same request again is fine: it was already taken. The same id for another request is refused.
+  - refuses: `WithdrawalAlreadyRequestedDifferently`
+- `ConfirmCredit()` → `Result` — The partner credited the points. While cancelling, only the answer to the cancellation decides.
+- `Refuse(string reason)` → `Result` — The partner refused with a code of its own: it credited nothing under this key and never will. The points come back.
   - refuses: `WithdrawalAlreadyCredited`
   - raises: `WithdrawalRefusedDomainEvent`
+- `StartCancelling()` → `Result` — The deadline of miles. Nothing comes back yet: the partner may have credited them and lost the answer.
+  - refuses: `WithdrawalCannotBeCancelled`
+- `ConfirmCancel()` → `Result` — The partner confirmed the cancellation: it holds nothing under this key. Only now do the points come back.
+  - raises: `WithdrawalRefusedDomainEvent`
+- `RejectCancel()` → `Result` — The partner rejected the cancellation — the member has spent the miles: it was a credit after all.
 
 ## Value objects
 
@@ -70,14 +104,15 @@ Operations:
 
 ## Domain events
 
-- `CreditCameAfterRefusalDomainEvent(WithdrawalId WithdrawalId)`
-  - handled by `CancelAtThePartner`
+- `TopUpCreditedDomainEvent(TopUpId TopUpId, AccountId AccountId, int Points)`
+  - handled by `CreditTheAccount`
+- `TopUpRequestedDomainEvent(TopUpId TopUpId, AccountId AccountId, Points Points, DateTimeOffset RequestedAt)`
+  - handled by `AskThePartnerToHold`
 - `TransferMadeDomainEvent(TransferId TransferId, AccountId From, AccountId To, Points Points, DateTimeOffset MadeAt)`
   - handled by `AnnounceTheTransfer`, `CreditTheRecipient`, `DebitTheSender`
-- `WithdrawalCreditedDomainEvent(WithdrawalId WithdrawalId)`
 - `WithdrawalRefusedDomainEvent(WithdrawalId WithdrawalId, AccountId AccountId, int Points)`
-  - handled by `CancelAtThePartner`, `ReturnThePoints`
-- `WithdrawalRequestedDomainEvent(WithdrawalId WithdrawalId, AccountId AccountId, Points Points, DateTimeOffset RequestedAt)`
+  - handled by `ReturnThePoints`
+- `WithdrawalRequestedDomainEvent(WithdrawalId WithdrawalId, AccountId AccountId, Points Points, Reward Reward, DateTimeOffset RequestedAt)`
   - handled by `AskThePartnerToCredit`, `DebitTheAccount`
 
 ## Errors
@@ -91,28 +126,83 @@ Operations:
 | `bonus.account.not-found` | 404 | `AccountNotFound` | `accountId`: Guid |
 | `bonus.account.not-frozen` | 422 | `AccountNotFrozen` | `accountId`: Guid |
 | `bonus.points.not-positive` | 422 | `PointsMustBePositive` | `count`: int |
+| `bonus.top-up.already-requested-differently` | 409 | `TopUpAlreadyRequestedDifferently` | `topUpId`: Guid |
+| `bonus.top-up.not-found` | 404 | `TopUpNotFound` | `topUpId`: Guid |
 | `bonus.transfer.already-made-differently` | 409 | `TransferAlreadyMadeDifferently` | `transferId`: Guid |
 | `bonus.transfer.same-account` | 422 | `TransferToTheSameAccount` | `accountId`: Guid |
 | `bonus.withdrawal.already-credited` | 409 | `WithdrawalAlreadyCredited` | `withdrawalId`: Guid |
-| `bonus.withdrawal.already-requested` | 409 | `WithdrawalAlreadyRequested` | `withdrawalId`: Guid |
+| `bonus.withdrawal.already-requested-differently` | 409 | `WithdrawalAlreadyRequestedDifferently` | `withdrawalId`: Guid |
+| `bonus.withdrawal.cannot-be-cancelled` | 422 | `WithdrawalCannotBeCancelled` | `withdrawalId`: Guid, `reward`: Reward |
 | `bonus.withdrawal.not-found` | 404 | `WithdrawalNotFound` | `withdrawalId`: Guid |
 
 ## Commands
 
-### ConfirmPartnerCreditCommand
+### ConfirmCancelCommand
 
-`ConfirmPartnerCreditCommand(Guid WithdrawalId)`
+`ConfirmCancelCommand(Guid WithdrawalId, Guid AccountId)`
 
-Calls `Withdrawal.ConfirmCredit`. Raises `CreditCameAfterRefusalDomainEvent`, `WithdrawalCreditedDomainEvent`.
+Calls `Withdrawal.ConfirmCancel`. Raises `WithdrawalRefusedDomainEvent`.
 
 In the same transaction:
 
-- `CreditCameAfterRefusalDomainEvent` → `CancelAtThePartner`: publishes `PartnerCreditCancelRequested`
+- `WithdrawalRefusedDomainEvent` → `ReturnThePoints`: calls `Points.Create`; changes `Account` (`Account.TakeBack`)
+
+| Answer | HTTP | Field | Error | From |
+|---|---|---|---|---|
+| `general.value.is-required` | 400 | `withdrawalId`, `accountId` | `ValueIsRequired` | binding |
+| `bonus.withdrawal.not-found` | 404 |  | `WithdrawalNotFound` | handler |
+| `bonus.account.not-found` | 404 |  | `AccountNotFound` | `ReturnThePoints` |
+| `bonus.points.not-positive` | 422 |  | `PointsMustBePositive` | `Points.Create` |
+
+### ConfirmCreditCommand
+
+`ConfirmCreditCommand(Guid WithdrawalId)`
+
+Calls `Withdrawal.ConfirmCredit`.
 
 | Answer | HTTP | Field | Error | From |
 |---|---|---|---|---|
 | `general.value.is-required` | 400 | `withdrawalId` | `ValueIsRequired` | binding |
 | `bonus.withdrawal.not-found` | 404 |  | `WithdrawalNotFound` | handler |
+
+### ConfirmHoldCommand
+
+`ConfirmHoldCommand(Guid TopUpId, Guid AccountId)`
+
+Calls `TopUp.ConfirmHold`. Raises `TopUpCreditedDomainEvent`.
+
+In the same transaction:
+
+- `TopUpCreditedDomainEvent` → `CreditTheAccount`: calls `Points.Create`; changes `Account` (`Account.Accept`)
+
+| Answer | HTTP | Field | Error | From |
+|---|---|---|---|---|
+| `general.value.is-required` | 400 | `topUpId`, `accountId` | `ValueIsRequired` | binding |
+| `bonus.top-up.not-found` | 404 |  | `TopUpNotFound` | handler |
+| `bonus.account.not-found` | 404 |  | `AccountNotFound` | `CreditTheAccount` |
+| `bonus.points.not-positive` | 422 |  | `PointsMustBePositive` | `Points.Create` |
+
+### ConfirmReleaseCommand
+
+`ConfirmReleaseCommand(Guid TopUpId)`
+
+Calls `TopUp.ConfirmRelease`.
+
+| Answer | HTTP | Field | Error | From |
+|---|---|---|---|---|
+| `general.value.is-required` | 400 | `topUpId` | `ValueIsRequired` | binding |
+| `bonus.top-up.not-found` | 404 |  | `TopUpNotFound` | handler |
+
+### ExpireTopUpCommand
+
+`ExpireTopUpCommand(Guid TopUpId)`
+
+Calls `TopUp.Expire`.
+
+| Answer | HTTP | Field | Error | From |
+|---|---|---|---|---|
+| `general.value.is-required` | 400 | `topUpId` | `ValueIsRequired` | binding |
+| `bonus.top-up.not-found` | 404 |  | `TopUpNotFound` | handler |
 
 ### FreezeAccountCommand
 
@@ -147,6 +237,17 @@ Calls `Points.Create`, `Account.Open`.
 | `general.value.is-required` | 400 | `accountId`, `welcomePoints` | `ValueIsRequired` | binding |
 | `bonus.points.not-positive` | 422 | `welcomePoints` | `PointsMustBePositive` | `Points.Create` |
 
+### RefuseTopUpCommand
+
+`RefuseTopUpCommand(Guid TopUpId, string Reason)`
+
+Calls `TopUp.Refuse`.
+
+| Answer | HTTP | Field | Error | From |
+|---|---|---|---|---|
+| `general.value.is-required` | 400 | `topUpId`, `reason` | `ValueIsRequired` | binding |
+| `bonus.top-up.not-found` | 404 |  | `TopUpNotFound` | handler |
+
 ### RefuseWithdrawalCommand
 
 `RefuseWithdrawalCommand(Guid WithdrawalId, Guid AccountId, string Reason)`
@@ -155,7 +256,6 @@ Calls `Withdrawal.Refuse`. Raises `WithdrawalRefusedDomainEvent`.
 
 In the same transaction:
 
-- `WithdrawalRefusedDomainEvent` → `CancelAtThePartner`: publishes `PartnerCreditCancelRequested`
 - `WithdrawalRefusedDomainEvent` → `ReturnThePoints`: calls `Points.Create`; changes `Account` (`Account.TakeBack`)
 
 | Answer | HTTP | Field | Error | From |
@@ -165,6 +265,47 @@ In the same transaction:
 | `bonus.withdrawal.already-credited` | 409 |  | `WithdrawalAlreadyCredited` | `Withdrawal.Refuse` |
 | `bonus.account.not-found` | 404 |  | `AccountNotFound` | `ReturnThePoints` |
 | `bonus.points.not-positive` | 422 |  | `PointsMustBePositive` | `Points.Create` |
+
+### RejectCancelCommand
+
+`RejectCancelCommand(Guid WithdrawalId)`
+
+Calls `Withdrawal.RejectCancel`.
+
+| Answer | HTTP | Field | Error | From |
+|---|---|---|---|---|
+| `general.value.is-required` | 400 | `withdrawalId` | `ValueIsRequired` | binding |
+| `bonus.withdrawal.not-found` | 404 |  | `WithdrawalNotFound` | handler |
+
+### StartCancellingCommand
+
+`StartCancellingCommand(Guid WithdrawalId)`
+
+Calls `Withdrawal.StartCancelling`.
+
+| Answer | HTTP | Field | Error | From |
+|---|---|---|---|---|
+| `general.value.is-required` | 400 | `withdrawalId` | `ValueIsRequired` | binding |
+| `bonus.withdrawal.not-found` | 404 |  | `WithdrawalNotFound` | handler |
+| `bonus.withdrawal.cannot-be-cancelled` | 422 |  | `WithdrawalCannotBeCancelled` | `Withdrawal.StartCancelling` |
+
+### TopUpPointsCommand
+
+`TopUpPointsCommand(Guid TopUpId, Guid AccountId, int Points)` → `TopUpDto`
+
+Calls `TopUp.AcceptRepeat`, `Points.Create`, `TopUp.Request`. Raises `TopUpRequestedDomainEvent`.
+
+In the same transaction:
+
+- `TopUpRequestedDomainEvent` → `AskThePartnerToHold`: publishes `PartnerHoldRequested`
+
+| Answer | HTTP | Field | Error | From |
+|---|---|---|---|---|
+| `general.value.is-required` | 400 | `topUpId`, `accountId`, `points` | `ValueIsRequired` | binding |
+| `bonus.top-up.already-requested-differently` | 409 |  | `TopUpAlreadyRequestedDifferently` | `TopUp.AcceptRepeat` |
+| `bonus.account.not-found` | 404 |  | `AccountNotFound` | handler |
+| `bonus.points.not-positive` | 422 | `points` | `PointsMustBePositive` | `Points.Create` |
+| `bonus.account.frozen-cannot-receive` | 422 |  | `FrozenAccountCannotReceive` | `TopUp.Request` |
 
 ### TransferPointsCommand
 
@@ -203,9 +344,9 @@ Calls `Account.Unfreeze`.
 
 ### WithdrawPointsCommand
 
-`WithdrawPointsCommand(Guid WithdrawalId, Guid AccountId, int Points)`
+`WithdrawPointsCommand(Guid WithdrawalId, Guid AccountId, int Points, Reward Reward)` → `WithdrawalDto`
 
-Calls `Points.Create`, `Withdrawal.Request`. Raises `WithdrawalRequestedDomainEvent`.
+Calls `Withdrawal.AcceptRepeat`, `Points.Create`, `Withdrawal.Request`. Raises `WithdrawalRequestedDomainEvent`.
 
 In the same transaction:
 
@@ -214,8 +355,8 @@ In the same transaction:
 
 | Answer | HTTP | Field | Error | From |
 |---|---|---|---|---|
-| `general.value.is-required` | 400 | `withdrawalId`, `accountId`, `points` | `ValueIsRequired` | binding |
-| `bonus.withdrawal.already-requested` | 409 |  | `WithdrawalAlreadyRequested` | handler |
+| `general.value.is-required` | 400 | `withdrawalId`, `accountId`, `points`, `reward` | `ValueIsRequired` | binding |
+| `bonus.withdrawal.already-requested-differently` | 409 |  | `WithdrawalAlreadyRequestedDifferently` | `Withdrawal.AcceptRepeat` |
 | `bonus.points.not-positive` | 422 | `points` | `PointsMustBePositive` | `Points.Create` |
 | `bonus.account.not-found` | 404 |  | `AccountNotFound` | `DebitTheAccount` |
 | `bonus.account.frozen-cannot-send` | 422 |  | `FrozenAccountCannotSend` | `Account.Send` |
@@ -223,9 +364,29 @@ In the same transaction:
 
 ## Queries
 
-### FindOverdueWithdrawalsQuery
+### CountOverdueTopUpsQuery
 
-`FindOverdueWithdrawalsQuery(DateTimeOffset? RequestedAfter, int Take)` → `IReadOnlyList<OverdueWithdrawal>`
+`CountOverdueTopUpsQuery()` → `int`
+
+### CountOverdueWithdrawalsQuery
+
+`CountOverdueWithdrawalsQuery()` → `int`
+
+### FindWaitingTopUpsQuery
+
+`FindWaitingTopUpsQuery(Guid? After, int Take)` → `IReadOnlyList<WaitingTopUp>`
+
+### FindWaitingWithdrawalsQuery
+
+`FindWaitingWithdrawalsQuery(Guid? After, int Take)` → `IReadOnlyList<WaitingWithdrawal>`
+
+### GetTopUpQuery
+
+`GetTopUpQuery(Guid TopUpId)` → `TopUpDto`
+
+| Answer | HTTP | Field | Error | From |
+|---|---|---|---|---|
+| `bonus.top-up.not-found` | 404 |  | `TopUpNotFound` | handler |
 
 ### GetWithdrawalQuery
 
