@@ -47,7 +47,7 @@ public sealed class ProcessedMessageStoreStartupCheckTests
         Koto.Application.ICqrsDispatcher dispatcher, IProcessedMessageStore store, ILogger<IntegrationEventConsumerBase<StockReserved>> log)
         : IntegrationEventConsumerBase<StockReserved>(dispatcher, store, log)
     {
-        protected override Koto.Application.ICommandBase ToCommand(StockReserved @event) => new ReserveStock();
+        protected override ValueTask<Koto.Application.ICommandBase> ToCommandAsync(StockReserved @event, CancellationToken ct) => new(new ReserveStock());
     }
 
     public sealed record PingSent(string Text);

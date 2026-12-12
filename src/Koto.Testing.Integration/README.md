@@ -1,6 +1,6 @@
 # Koto.Testing.Integration
 
-Building blocks for integration tests of Koto microservices (WebApplicationFactory + Testcontainers style). `WebApplicationFactory` runs the host in `Development`, so a Marten service under test creates its schema itself; outside `Development` `AddKotoMarten` only checks it (see the Koto.EventSourcing.Marten README). Extracted from real service suites by the rule of three: test auth, async-effect assertions, parallel commands, and a convention-driven Kafka test producer kept getting copy-pasted between test projects.
+Building blocks for integration tests of Koto microservices (WebApplicationFactory + Testcontainers style). `WebApplicationFactory` runs the host in `Development`, so a Marten service under test creates its schema itself; outside `Development` `AddKotoMarten` only checks it (see the Koto.EventSourcing.Marten README). Extracted from real service suites by the rule of three: test auth, async-effect assertions, parallel commands, and a convention-driven Kafka test producer kept getting copy-pasted between test projects. One more piece builds the code of every Wolverine handler while the test host starts.
 
 ## Header test authentication
 
@@ -39,6 +39,21 @@ var results = await Concurrently.SendAsync(app.Services, 10, _ => new Withdraw(a
 (await BalanceOf(accountId)).Should().Be(3);              // never below zero
 results.Count(r => r.IsSuccess).Should().Be(1);
 ```
+
+## Wolverine handlers built at start
+
+Wolverine generates the code of a handler on its first message. A dependency it cannot generate code for (a service
+the container builds with a factory) then fails that message, and the message ends in the dead letter queue. In the
+test host, build every handler while the host starts, so the test fails there:
+
+```csharp
+builder.ConfigureServices(services => services
+    .AddHeaderTestAuthentication()
+    .CompileWolverineHandlersOnStart());
+```
+
+The host does not start, and the exception names each handler and Wolverine's reason. The order of the registrations
+does not matter.
 
 ## RawJsonKafkaProducer
 

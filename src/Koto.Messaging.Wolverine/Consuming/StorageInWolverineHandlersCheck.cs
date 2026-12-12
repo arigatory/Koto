@@ -60,7 +60,7 @@ internal sealed class StorageInWolverineHandlersCheck(IServiceCollection registr
             string.Join("\n - ", problems) +
             "\nA Wolverine handler sends a command through ICqrsDispatcher, and the command's handler changes the " +
             "aggregates; a consumer of an integration event derives from IntegrationEventConsumerBase<TEvent> and returns " +
-            "the command from ToCommand. The command commits, handles its domain events and publishes its integration events.");
+            "the command from ToCommandAsync. The command commits, handles its domain events and publishes its integration events.");
     }
 
     // The handler classes of a chain and the classes of the middleware Wolverine wove into it.

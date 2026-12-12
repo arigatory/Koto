@@ -41,7 +41,7 @@ public sealed class ParcelShippedConsumer(
     ICqrsDispatcher dispatcher, IProcessedMessageStore store, ILogger<IntegrationEventConsumerBase<ParcelShipped>> logger)
     : IntegrationEventConsumerBase<ParcelShipped>(dispatcher, store, logger)
 {
-    protected override ICommandBase ToCommand(ParcelShipped @event) => new RecordShipment(@event.ParcelId);
+    protected override ValueTask<ICommandBase> ToCommandAsync(ParcelShipped @event, CancellationToken ct) => new(new RecordShipment(@event.ParcelId));
 }
 
 // runtime I10, I11: no key, no headers on the wire; auto-created topics had one partition.

@@ -16,5 +16,5 @@ internal sealed class HiddenConsumer(
     ICqrsDispatcher dispatcher, IProcessedMessageStore store, ILogger<IntegrationEventConsumerBase<HiddenlyConsumed>> logger)
     : IntegrationEventConsumerBase<HiddenlyConsumed>(dispatcher, store, logger)
 {
-    protected override ICommandBase ToCommand(HiddenlyConsumed consumed) => new RecordGift(consumed.Id);
+    protected override ValueTask<ICommandBase> ToCommandAsync(HiddenlyConsumed consumed, CancellationToken ct) => new(new RecordGift(consumed.Id));
 }

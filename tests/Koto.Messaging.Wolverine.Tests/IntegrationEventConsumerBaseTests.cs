@@ -62,7 +62,7 @@ public class IntegrationEventConsumerBaseTests
     private sealed class EarlyConsumer(FakeDispatcher dispatcher, IProcessedMessageStore store)
         : IntegrationEventConsumerBase<UserRegistered>(dispatcher, store, NullLogger<IntegrationEventConsumerBase<UserRegistered>>.Instance)
     {
-        protected override ICommandBase ToCommand(UserRegistered @event) => new Welcome(@event.Name);
+        protected override ValueTask<ICommandBase> ToCommandAsync(UserRegistered @event, CancellationToken ct) => new(new Welcome(@event.Name));
 
         protected override bool IsTooEarly(IReadOnlyList<Koto.Domain.Error> errors) => errors.Any(e => e is UserNotYetKnown);
     }
@@ -88,7 +88,7 @@ public class IntegrationEventConsumerBaseTests
         public TimeSpan Delay { get => Dispatcher.Delay; set => Dispatcher.Delay = value; }
         public string? SeenCorrelationId => Dispatcher.SeenCorrelationId;
 
-        protected override ICommandBase ToCommand(UserRegistered @event) => new Welcome(@event.Name);
+        protected override ValueTask<ICommandBase> ToCommandAsync(UserRegistered @event, CancellationToken ct) => new(new Welcome(@event.Name));
     }
 
     private sealed class WalletConsumer(IProcessedMessageStore store)
@@ -96,10 +96,26 @@ public class IntegrationEventConsumerBaseTests
     {
         public int Handled { get; private set; }
 
-        protected override ICommandBase ToCommand(UserRegistered @event)
+        protected override ValueTask<ICommandBase> ToCommandAsync(UserRegistered @event, CancellationToken ct)
         {
             Handled++;
-            return new Welcome(@event.Name);
+            return new(new Welcome(@event.Name));
+        }
+    }
+
+    public sealed record Refuse(string Name) : ICommand;
+
+    /// <summary>The consumer of a saga (owner decision 5.2): a call to another system, then the command with its outcome.</summary>
+    private sealed class HoldConsumer(FakeDispatcher dispatcher, IProcessedMessageStore store, bool walletFails)
+        : IntegrationEventConsumerBase<UserRegistered>(dispatcher, store, NullLogger<IntegrationEventConsumerBase<UserRegistered>>.Instance)
+    {
+        public List<Guid> Calls { get; } = [];
+
+        protected override async ValueTask<ICommandBase> ToCommandAsync(UserRegistered @event, CancellationToken ct)
+        {
+            await Task.Delay(20, ct);   // the wallet answers
+            Calls.Add(@event.EventId);
+            return walletFails ? new Refuse(@event.Name) : new Welcome(@event.Name);
         }
     }
 
@@ -137,6 +153,23 @@ public class IntegrationEventConsumerBaseTests
         await consumer.HandleAsync(@event, EnvelopeFor(@event), CancellationToken.None);
 
         consumer.Handled.Should().ContainSingle().Which.Should().Be(new Welcome("ann"));
+    }
+
+    // Owner decision 5.2: ToCommandAsync calls another system before the command; a redelivery calls it no more.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_consumer_calls_another_system_then_sends_the_outcome_once(bool walletFails)
+    {
+        var dispatcher = new FakeDispatcher();
+        var consumer = new HoldConsumer(dispatcher, Store(), walletFails);
+        var @event = new UserRegistered("ann") { OccurredAt = DateTimeOffset.UnixEpoch };
+
+        await consumer.HandleAsync(@event, EnvelopeFor(@event), CancellationToken.None);
+        await consumer.HandleAsync(@event, EnvelopeFor(@event), CancellationToken.None);
+
+        consumer.Calls.Should().Equal(@event.EventId);
+        dispatcher.Sent.Should().ContainSingle().Which.Should().Be(walletFails ? new Refuse("ann") : new Welcome("ann"));
     }
 
     // Owner's decision 3 of round 3: "too early" is retried by Wolverine's policy without a mark; other refusals are final.
@@ -325,7 +358,7 @@ public class IntegrationEventConsumerBaseTests
         FakeDispatcher dispatcher, IProcessedMessageStore store, ILogger<IntegrationEventConsumerBase<UserRegistered>> logger)
         : IntegrationEventConsumerBase<UserRegistered>(dispatcher, store, logger)
     {
-        protected override ICommandBase ToCommand(UserRegistered @event) => new Welcome(@event.Name);
+        protected override ValueTask<ICommandBase> ToCommandAsync(UserRegistered @event, CancellationToken ct) => new(new Welcome(@event.Name));
     }
 
     // ── Trouble with the deduplication state (rereview-runtime N14, N15) ──

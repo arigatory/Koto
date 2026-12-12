@@ -71,6 +71,10 @@ services.AddServiceHttpClient<IPaymentService, PaymentServiceHttpClient>(
     baseUrl: config["Services:Payment:BaseUrl"]!);
 ```
 
+The interface is registered with a factory. A Wolverine consumer may take it in its constructor:
+`UseKotoInProcessMessaging` (Koto.Messaging.Wolverine) lets Wolverine resolve it from the container, whichever of the
+two the service calls first.
+
 ### Resilience
 
 The standard resilience pipeline is applied automatically:

@@ -131,10 +131,29 @@ public sealed class PaymentProcessedConsumer(
     ILogger<IntegrationEventConsumerBase<PaymentProcessed>> logger)
     : IntegrationEventConsumerBase<PaymentProcessed>(dispatcher, store, logger)
 {
-    protected override ICommandBase ToCommand(PaymentProcessed payment) =>
-        new MarkOrderPaidCommand(payment.OrderId);
+    protected override ValueTask<ICommandBase> ToCommandAsync(PaymentProcessed payment, CancellationToken ct) =>
+        new(new MarkOrderPaidCommand(payment.OrderId));
 }
 ```
+
+**A call to another system.** When the event asks for something another system keeps (a hold in a wallet) and the
+service stores the outcome, the call goes in `ToCommandAsync`, before the command and outside its transaction, with
+the event's id as the idempotency key; the command records the outcome:
+
+```csharp
+protected override async ValueTask<ICommandBase> ToCommandAsync(HoldRequested requested, CancellationToken ct)
+{
+    var hold = await wallet.HoldAsync(requested.ParticipationId, requested.Amount, ct);   // Idempotency-Key: the intent's id
+    return hold.IsSuccess
+        ? new ConfirmHold(requested.ParticipationId)
+        : new RefuseHold(requested.ParticipationId, hold.FirstError);
+}
+```
+
+The claim is renewed while the call runs. A retry after a crash calls again, so the call must be idempotent. Nothing
+in `ToCommandAsync` commits: a command sent from it instead of returned makes its commit throw, because the message of
+a consumer commits once, with the mark "consumed". A client of `AddServiceHttpClient` can be a constructor parameter
+of the consumer: `UseKotoInProcessMessaging` lets Wolverine resolve it from the container, whichever is registered first.
 
 **Names.** Wolverine finds a public class derived from `IntegrationEventConsumerBase<T>` or
 `IntegrationCommandConsumerBase<T>` in the scanned assemblies whatever its name — `CreditOnTransfer` as well as
@@ -144,10 +163,11 @@ public sealed class PaymentProcessedConsumer(
 Before the command the consumer **claims** the event atomically — of two parallel copies (two replicas after a
 rebalance, a producer that published twice) exactly one runs. The other waits for its outcome (up to 15 s) and is
 skipped as a duplicate, or does the work when the first copy failed and released the claim; a copy still blocked after
-the wait is rescheduled for later, without an error in the log. The claim is renewed while the command runs; a
+the wait is rescheduled for later, without an error in the log. The claim is renewed while `ToCommandAsync` and the
+command run; a
 copy with the same envelope id (a durable inbox recovered by another node) waits for a live claim too.
 
-The mark "consumed" is written **in the transaction of the command**, right before it commits (through
+The mark "consumed" is written **in the transaction of the command `ToCommandAsync` returned**, right before it commits (through
 `ICommitParticipant`, the same for EF Core and Marten): the work and the mark commit together, and a failed commit
 leaves the event to Wolverine's retry. The store's table must be in the command's database. With the in-memory store
 the mark follows the commit (at least once). The mark is never written before the commit.
@@ -187,7 +207,7 @@ builder.Services.AddKotoWolverine(o => o.AllowInMemoryProcessedMessageStore = tr
 `Warning`. A failed attempt is logged by the consumer: a command that has not answered yet ("too early", or it gave up
 on write conflicts) at `Warning` without a stack trace — routine, not an alert — and an exception once at `Error` with
 it: with `AddLoggingBehavior()` the command's exception (a failed commit included) is the behavior's line and the
-consumer adds only a `Debug` line; an exception outside the command (the claim, `ToCommand`) is the consumer's.
+consumer adds only a `Debug` line; an exception outside the command (the claim, `ToCommandAsync`) is the consumer's.
 Wolverine's own line for the attempt is `Debug`, and it logs the move to the dead letter queue at `Warning`. EF Core
 logs a database error other than a lost race itself. Trouble with the
 deduplication state is `Warning` (a failed renewal or release) or `Error` (the mark could not be written). Metrics on
@@ -263,8 +283,9 @@ with `return await app.RunJasperFxCommands(args);`). A replayed message runs the
 - `UseKotoKafka` turns on durable local queues: the service needs `UseKotoDurableOutbox` or `AddKotoMarten`.
 - Domain events no longer travel through Wolverine: `DomainEventTranslator<,>`, `DomainEventHandler<TEvent>` and the
   domain event JSON settings are gone; write an `IDomainEventHandler<TEvent>` (Koto.Application), ADR-040.
-- `IntegrationEventConsumerBase<T>`: `ConsumeAsync` → `ToCommand`, the constructor takes `ICqrsDispatcher`; the mark is
-  written in the command's transaction. `IProcessedMessageStore.TransactionOf` and `MessageInProgressException` are gone.
+- `IntegrationEventConsumerBase<T>`: `ConsumeAsync` → `ToCommandAsync(event, ct)` returning
+  `ValueTask<ICommandBase>` (a call to another system goes there, before the command), the constructor takes
+  `ICqrsDispatcher`; the mark is written in the command's transaction, and a commit inside `ToCommandAsync` throws. `IProcessedMessageStore.TransactionOf` and `MessageInProgressException` are gone.
 - A Wolverine handler that takes storage stops the start; Koto handlers are not Wolverine handlers (ADR-042).
 
 Guide with before/after code: [From 0.5.0-preview.9 to preview.10](https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md#from-050-preview9-to-preview10).
