@@ -1,0 +1,24 @@
+tests/Koto.Api.FastEndpoints.Tests/OneHostAtATime.cs
+  s_9bf04b7b5058fb::t_8b460b8c8ac3d1 1-4,7
+  s_9bf04b7b5058fb::t_e1ead721169e3a 5-6
+tests/Koto.Api.FastEndpoints.Tests/MappedEndpointTests.cs
+  s_9bf04b7b5058fb::t_e1ead721169e3a 6-7,9-11,22-39,57,59,85,87,112,114
+docs/review-fixes/r5-tests.md
+  s_9bf04b7b5058fb::t_c2c9933c1a4133 117-189
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d4bbba5f4621cf7984d60c8b762ff4aad03475f8",
+  "prompts": {},
+  "sessions": {
+    "s_9bf04b7b5058fb": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7027849b-54c1-4186-b4bc-1c93041474c9",
+        "model": "unknown"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
