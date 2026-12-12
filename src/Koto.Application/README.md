@@ -177,7 +177,9 @@ and rolls back on a failed `AppResult` or an exception — the handler's own SQL
 A lost write race is a result, not a 500. When the save meets a concurrent change (`System.Data.DBConcurrencyException`,
 which the EF Core and Marten units of work throw, or SQLSTATE `40001` / `40P01`), the behavior rolls the attempt back —
 tracked changes, SQL, the events waiting for the commit — and runs the handler again **in the same DI scope**, up to
-`AddTransactionBehavior(maxAttempts: 3)` times, then answers `AggregateConflict` (`general.aggregate.conflict`, 409). The
+`AddTransactionBehavior(maxAttempts: 3)` times, then answers `AggregateConflict` (`general.aggregate.conflict`, 409).
+Before each repeat it waits a random 5–25 ms times the number of the attempt that lost (jitter: the second attempt
+waits 5–25 ms, the third 10–50 ms), so the requests that collided do not meet again at once. The
 repeat sees what the request put into the scope (the current user, the tenant); behaviors registered before
 `TransactionBehavior` (logging, validation) run once. A unique violation (`23505`) is repeated the same way — on the next
 attempt the handler usually sees the winning row and answers with its own error — and ends as `AggregateAlreadyExists`
@@ -185,14 +187,18 @@ attempt the handler usually sees the winning row and answers with its own error 
 
 A repeat is visible without being loud: the request counts once in `koto.requests`; each lost race adds a `koto.conflict`
 event to the request's span and counts in `koto.conflicts` (`koto.conflict.outcome`: `retried` / `gave-up`), the span
-gets `koto.attempts`, and the log gets one `Debug` line without a stack trace. When the attempts run out, the failed
-result is logged at `Information` like any other.
+gets `koto.attempts`, and the log gets one `Debug` line without a stack trace (EF Core's own line about the failed
+statement is lowered to `Debug` without the exception as well, see Koto.Infrastructure.EFCore). When the attempts run
+out, the failed result is logged at `Information` like any other.
 
 Every attempt records how long it held its transaction in `koto.transaction.duration` (`koto.transaction.outcome`:
 `committed` / `rolled-back`); one held longer than `AddTransactionBehavior(slowTransaction: …)` (default 500 ms,
 `Timeout.InfiniteTimeSpan` turns it off) is logged at `Warning`: its connection was taken from the pool all that time,
 usually by a call to another system. Make that call before or after the command, or make the command
-`INonTransactionalCommand`. A short computation without network or side effects between the read and the write
+`INonTransactionalCommand`. An attempt that lost a race for a row (a deadlock, a serialization failure, a lock
+timeout, a row changed by another command) spent its time waiting for that row, and its warning says so instead
+(`TransactionBehavior[1103]`, "it waited for a row lock"): commands that change the same aggregates at the same time
+wait for each other, and a deadlock costs PostgreSQL's `deadlock_timeout` (1 s). A short computation without network or side effects between the read and the write
 (a password hash, tens of milliseconds) may stay inside, as long as a rate limiter stands before the command.
 
 ## Domain events

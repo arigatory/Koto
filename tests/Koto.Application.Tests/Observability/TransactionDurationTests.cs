@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using System.Data;
+using System.Data.Common;
 using System.Diagnostics.Metrics;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
@@ -22,6 +24,26 @@ public sealed class TransactionDurationTests
             await Task.Delay(command.Milliseconds, ct);
             return AppResult.Ok;
         }
+    }
+
+    /// <summary>Waits, then loses the race for a row the way the database reports it.</summary>
+    private sealed record WaitAndLose(int Milliseconds, string Failure) : ICommand;
+
+    private sealed class WaitAndLoseHandler : ICommandHandler<WaitAndLose>
+    {
+        public async Task<AppResult> HandleAsync(WaitAndLose command, CancellationToken ct = default)
+        {
+            await Task.Delay(command.Milliseconds, ct);
+            throw command.Failure == "changed"
+                ? new DBConcurrencyException("Another request changed Account at the same time.")
+                : new FakeDbException(command.Failure);
+        }
+    }
+
+    /// <summary>The stand-in for a provider exception that carries a SQLSTATE (Npgsql's PostgresException does).</summary>
+    private sealed class FakeDbException(string sqlState) : DbException("database said no")
+    {
+        public override string SqlState { get; } = sqlState;
     }
 
     private sealed class Uow : IUnitOfWork
@@ -49,17 +71,32 @@ public sealed class TransactionDurationTests
         }
     }
 
-    private static async Task SendAsync(Wait command, Warnings warnings, TimeSpan? slowTransaction)
+    private static async Task SendAsync(ICommandBase command, Warnings warnings, TimeSpan? slowTransaction)
     {
         var services = new ServiceCollection();
         services.AddSingleton(warnings);
         services.AddSingleton(typeof(ILogger<>), typeof(WarningLogger<>));
         services.AddScoped<IUnitOfWork, Uow>();
-        services.AddKotoApplication(o => { o.AddTransactionBehavior(slowTransaction: slowTransaction); o.ValidateHandlers = false; });
+        services.AddKotoApplication(o => { o.AddTransactionBehavior(maxAttempts: command is WaitAndLose ? 1 : 3, slowTransaction: slowTransaction); o.ValidateHandlers = false; });
         services.AddTransient<ICommandHandler<Wait>, WaitHandler>();
+        services.AddTransient<ICommandHandler<WaitAndLose>, WaitAndLoseHandler>();
         await using var provider = services.BuildServiceProvider();
         await using var scope = provider.CreateAsyncScope();
-        (await scope.ServiceProvider.GetRequiredService<ICqrsDispatcher>().SendAsync(command)).IsSuccess.Should().BeTrue();
+        var dispatcher = scope.ServiceProvider.GetRequiredService<ICqrsDispatcher>();
+        if (command is Wait wait)
+        {
+            (await dispatcher.SendAsync(wait)).IsSuccess.Should().BeTrue();
+            return;
+        }
+
+        try
+        {
+            _ = await dispatcher.SendAsync((WaitAndLose)command);
+        }
+        catch (DbException)
+        {
+            // A lock timeout the behavior does not repeat reaches the caller; the log line is what this test reads.
+        }
     }
 
     [Fact]
@@ -93,6 +130,27 @@ public sealed class TransactionDurationTests
         var warning = warnings.Entries.Should().ContainSingle().Subject;
         warning.Id.Id.Should().Be(1102);
         warning.Message.Should().Contain(nameof(Wait)).And.Contain("INonTransactionalCommand");
+    }
+
+    /// <summary>
+    /// probe4-transfer Н3, the owner's decision 6: under contention the slow attempts are those that waited for a row
+    /// (a deadlock costs deadlock_timeout, 1 s); the warning names the wait, not a call to another system.
+    /// </summary>
+    [Theory]
+    [InlineData("40P01", "deadlock")]
+    [InlineData("40001", "serialization failure")]
+    [InlineData("55P03", "lock timeout")]
+    [InlineData("changed", "changed by another command")]
+    public async Task A_slow_attempt_that_lost_a_race_for_a_row_says_it_waited_for_the_row(string failure, string named)
+    {
+        var warnings = new Warnings();
+
+        await SendAsync(new WaitAndLose(60, failure), warnings, slowTransaction: TimeSpan.FromMilliseconds(10));
+
+        var warning = warnings.Entries.Should().ContainSingle().Subject;
+        warning.Id.Id.Should().Be(1103);
+        warning.Message.Should().Contain(nameof(WaitAndLose)).And.Contain("waited for a row lock").And.Contain(named)
+            .And.NotContain("another system");
     }
 
     [Fact]
