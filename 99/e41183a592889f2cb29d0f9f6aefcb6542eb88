@@ -1,0 +1,19 @@
+tests/Koto.Messaging.Wolverine.Postgres.Tests/Discovery/NotYetLogTests.cs
+  s_7aec302a0f678f::t_051b69974cdb2d 87,127
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "99e41183a592889f2cb29d0f9f6aefcb6542eb88",
+  "prompts": {},
+  "sessions": {
+    "s_7aec302a0f678f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "39bc28fb-acc4-4f4c-8cd8-d4e21b09f8e2",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
