@@ -16,7 +16,23 @@ public sealed class InMemoryStore
     private readonly Dictionary<(Type Type, object Id), Row> _rows = [];
     private readonly List<IIntegrationEvent> _published = [];
 
+    private readonly Dictionary<(Type Type, object Id), SemaphoreSlim> _locks = [];
+
     internal object Gate { get; } = new();
+
+    // How long a lock waits for another unit of work to let go, as lock_timeout on the database (LockAsync sets 2 s).
+    internal static readonly TimeSpan LockTimeout = TimeSpan.FromSeconds(2);
+
+    // The lock of a row: taken by LockAsync until the end of the transaction, and by a commit that writes the row.
+    internal SemaphoreSlim LockOf((Type Type, object Id) key)
+    {
+        lock (Gate)
+        {
+            if (!_locks.TryGetValue(key, out var gate))
+                _locks[key] = gate = new SemaphoreSlim(1, 1);
+            return gate;
+        }
+    }
 
     // Call under Gate.
     internal Dictionary<(Type Type, object Id), Row> Rows => _rows;
@@ -69,13 +85,22 @@ public sealed class InMemoryStore
 /// <see cref="InMemoryStore.Published"/>, and a rollback drops it;</description></item>
 /// <item><description>a rollback discards the changes, the copies and the events: the next read starts over. A failed
 /// commit (a conflict, a refusal of a domain event handler) does the same.</description></item>
+/// <item><description>it locks as a database does (<see cref="InMemoryRepository{TAgg,TId}.LockAsync"/>): a lock is held
+/// until the commit or the rollback, another lock of the same aggregate waits for it at most two seconds and then loses
+/// the race (<see cref="System.Data.DBConcurrencyException"/>), and a commit that changes a locked aggregate waits for
+/// the lock as an <c>UPDATE</c> waits for a locked row. Disposing the unit of work (the end of the scope) releases its
+/// locks.</description></item>
 /// </list>
 /// With <c>AddTransactionBehavior()</c> every command commits or rolls back by itself. An aggregate is copied field
 /// by field (it needs no constructor, setters or serializer contract); a change is what makes the copy differ from
 /// what was read, as a database writes only the rows that changed.
 /// </summary>
-public sealed class InMemoryUnitOfWork : IUnitOfWork, IIntegrationEventOutbox, IIntegrationEventPublisher
+public sealed class InMemoryUnitOfWork : IUnitOfWork, IIntegrationEventOutbox, IIntegrationEventPublisher, IDisposable
 {
+    // The locks this unit of work holds until its transaction ends.
+    private readonly HashSet<(Type Type, object Id)> _held = [];
+    private bool _inTransaction;
+    private bool _locked;
     // What this unit of work has read or added, by key: its own instance, and what it was when read.
     private readonly Dictionary<(Type Type, object Id), Tracked> _tracked = [];
     private readonly DomainEventDispatcher? _domainEvents;
@@ -103,7 +128,79 @@ public sealed class InMemoryUnitOfWork : IUnitOfWork, IIntegrationEventOutbox, I
     public IReadOnlyList<IDomainEvent> CommittedEvents => _committedEvents;
 
     /// <inheritdoc/>
-    public Task BeginTransactionAsync(CancellationToken ct = default) => Task.CompletedTask;
+    public Task BeginTransactionAsync(CancellationToken ct = default)
+    {
+        _inTransaction = true;
+        _locked = false;
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Releases the locks the unit of work still holds.</summary>
+    public void Dispose() => EndTransaction();
+
+    private void EndTransaction()
+    {
+        _inTransaction = false;
+        _locked = false;
+        foreach (var key in _held)
+            Store.LockOf(key).Release();
+        _held.Clear();
+    }
+
+    // The three mistakes LockAsync refuses (B4), then the locks in a stable order, so two units of work never wait for
+    // each other in a circle.
+    internal async Task LockAsync(Type type, IEnumerable<object> ids, CancellationToken ct)
+    {
+        if (!_inTransaction)
+        {
+            throw new InvalidOperationException(
+                $"LockAsync of {type.Name} runs outside the transaction of a command: a lock lasts until the transaction " +
+                "ends, and without one it would end with the statement. Call it in the handler of a command " +
+                "(AddTransactionBehavior opens its transaction).");
+        }
+
+        if (_locked)
+        {
+            throw new InvalidOperationException(
+                $"LockAsync of {type.Name} is called a second time in this transaction. The order between two calls is " +
+                "not the order of the ids, so two commands could still wait for each other in a circle: put every id into " +
+                "one call at the start of the handler.");
+        }
+
+        var keys = ids.Distinct().Select(id => (Type: type, Id: id)).ToList();
+        foreach (var key in keys)
+        {
+            if (_tracked.ContainsKey(key))
+            {
+                throw new InvalidOperationException(
+                    $"{type.Name} {key.Id} was already read in this unit of work, before LockAsync: its version was read " +
+                    "before the lock, so the lock would not protect it. Lock first, then read: await " +
+                    "repository.LockAsync([first, second], ct) at the start of the handler, then GetByIdAsync.");
+            }
+        }
+
+        if (keys.Count == 0)
+            return;
+        _locked = true;
+        await AcquireAsync(keys, ct).ConfigureAwait(false);
+    }
+
+    private async Task AcquireAsync(IEnumerable<(Type Type, object Id)> keys, CancellationToken ct)
+    {
+        foreach (var key in keys.Where(key => !_held.Contains(key)).OrderBy(Order, StringComparer.Ordinal))
+        {
+            if (!await Store.LockOf(key).WaitAsync(InMemoryStore.LockTimeout, ct).ConfigureAwait(false))
+            {
+                throw new System.Data.DBConcurrencyException(
+                    $"{key.Type.Name} {key.Id}: waited longer than {InMemoryStore.LockTimeout.TotalSeconds} s for the lock " +
+                    "another unit of work holds (lock timeout).");
+            }
+
+            _held.Add(key);
+        }
+    }
+
+    private static string Order((Type Type, object Id) key) => $"{key.Type.FullName}\u0000{key.Id}";
 
     /// <inheritdoc/>
     /// <exception cref="System.Data.DBConcurrencyException">
@@ -121,6 +218,8 @@ public sealed class InMemoryUnitOfWork : IUnitOfWork, IIntegrationEventOutbox, I
             await RollbackAsync(CancellationToken.None).ConfigureAwait(false);
             throw;
         }
+
+        EndTransaction();
     }
 
     private async Task CommitOnceAsync(CancellationToken ct)
@@ -131,9 +230,12 @@ public sealed class InMemoryUnitOfWork : IUnitOfWork, IIntegrationEventOutbox, I
         else
             TakeRaised(events);
 
+        // An aggregate that was read and is written now waits for the lock another unit of work holds on it, as an
+        // UPDATE waits for a locked row; the lock is held until the end of the commit.
+        var writes = _tracked.Where(entry => entry.Value.IsWritten).ToList();
+        await AcquireAsync(writes.Where(entry => entry.Value.Version is not null).Select(entry => entry.Key), ct).ConfigureAwait(false);
         lock (Store.Gate)
         {
-            var writes = _tracked.Where(entry => entry.Value.IsWritten).ToList();
             foreach (var (key, tracked) in writes)
             {
                 var row = Store.Rows.GetValueOrDefault(key);
@@ -200,6 +302,7 @@ public sealed class InMemoryUnitOfWork : IUnitOfWork, IIntegrationEventOutbox, I
         _tracked.Clear();
         _outbox.Clear();
         _committedEvents = [];
+        EndTransaction();
         return Task.CompletedTask;
     }
 
@@ -317,6 +420,18 @@ public class InMemoryRepository<TAgg, TId> : IRepository<TAgg, TId>
     {
         ArgumentNullException.ThrowIfNull(aggregate);
         _unitOfWork.Delete(typeof(TAgg), aggregate.Id, aggregate);
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// Locks for real, as the database does: until the commit or the rollback of the unit of work, in a stable order;
+    /// another lock of the same aggregate waits at most two seconds, then throws
+    /// <see cref="System.Data.DBConcurrencyException"/> and <c>TransactionBehavior</c> repeats the command.
+    /// </remarks>
+    public Task LockAsync(IEnumerable<TId> ids, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+        return _unitOfWork.LockAsync(typeof(TAgg), ids.Cast<object>(), ct);
     }
 }
 
