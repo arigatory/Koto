@@ -29,6 +29,8 @@ public static class ServiceCollectionExtensions
     /// migration did not run stops at start with the list of differences, not at its first request. An application that
     /// owns its schema adds one line: <c>services.AddKotoMarten(…).ApplyAllDatabaseChangesOnStartup();</c>. Wolverine's
     /// envelope tables are not the application's: Wolverine creates and updates them in every environment.
+    /// The check and the migration see the registered document types only (<c>opts.Schema.For&lt;T&gt;()</c>,
+    /// projections): a commit that writes a type registered nowhere throws, in every environment.
     /// </para>
     /// <para>
     /// With async projections and more than one replica pass <see cref="DaemonMode.HotCold"/>: one node runs the
@@ -103,6 +105,8 @@ public static class ServiceCollectionExtensions
         });
         if (!ownsTheSchema)
             marten.AssertDatabaseMatchesConfigurationOnStartup();
+        // A document type registered nowhere is refused at commit, in every environment (review4-runtime 7).
+        RegisteredDocuments.RememberWhenBuilt(services);
 
         // Marten learns event types on the first append, too late for the schema check and for applying the schema on
         // start: the events of the domain's event-sourced aggregates are registered up front.

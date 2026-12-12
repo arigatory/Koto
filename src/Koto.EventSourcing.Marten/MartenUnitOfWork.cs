@@ -233,6 +233,8 @@ public sealed class MartenUnitOfWork : IUnitOfWork, IIntegrationEventOutbox
                 _integrationEvents.Clear();
             }
 
+            RegisteredDocuments.Check(_session);
+
             // Marten commits only when there is work: the SQL the handler ran itself and the participants' writes too.
             if (_active || _participants.Length > 0)
                 _session.QueueSqlCommand("SELECT 1");

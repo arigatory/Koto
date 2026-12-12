@@ -55,6 +55,9 @@ public sealed class Account : EventSourcedAggregateRoot<AccountId>
 
 public sealed record ProcessedOperation(string Id);
 
+/// <summary>A document nobody registered with Marten (<c>opts.Schema.For&lt;T&gt;()</c>).</summary>
+public sealed record UnregisteredNote(string Id);
+
 public sealed class MartenUnitOfWorkTests : IAsyncLifetime
 {
     private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:17-alpine")
@@ -68,7 +71,7 @@ public sealed class MartenUnitOfWorkTests : IAsyncLifetime
         await _postgres.StartAsync();
 
         var services = new ServiceCollection();
-        services.AddKotoMartenWithoutOutbox(_postgres.GetConnectionString());
+        services.AddKotoMartenWithoutOutbox(_postgres.GetConnectionString(), o => o.Schema.For<ProcessedOperation>());
         _provider = services.BuildServiceProvider();
     }
 
@@ -193,5 +196,29 @@ public sealed class MartenUnitOfWorkTests : IAsyncLifetime
         await using var read = _provider.CreateAsyncScope();
         (await read.ServiceProvider.GetRequiredService<IEventSourcedRepository<Account, AccountId>>().GetByIdAsync(account.Id))!
             .Balance.Should().Be(5, "the unit of work still commits what was staged");
+    }
+
+    // review4-runtime 7: outside Development Marten does not create tables, so a document type the service did not
+    // register failed with 42P01 at its first request in production only. The commit refuses it in every environment,
+    // with the line to add, before anything is written.
+    [Fact]
+    public async Task A_commit_with_a_document_type_that_was_not_registered_throws_and_writes_nothing()
+    {
+        var account = Account.Open();
+
+        await using (var scope = _provider.CreateAsyncScope())
+        {
+            scope.ServiceProvider.GetRequiredService<IEventSourcedRepository<Account, AccountId>>().Append(account);
+            scope.ServiceProvider.GetRequiredService<IDocumentSession>().Store(new UnregisteredNote("note:1"));
+            var commit = () => scope.ServiceProvider.GetRequiredService<IUnitOfWork>().CommitAsync();
+
+            (await commit.Should().ThrowAsync<InvalidOperationException>())
+                .WithMessage("*UnregisteredNote*")
+                .WithMessage("*opts.Schema.For<UnregisteredNote>()*");
+        }
+
+        await using var read = _provider.CreateAsyncScope();
+        (await read.ServiceProvider.GetRequiredService<IEventSourcedRepository<Account, AccountId>>().GetByIdAsync(account.Id))
+            .Should().BeNull();
     }
 }

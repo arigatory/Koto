@@ -92,7 +92,10 @@ Defaults worth knowing:
   - The application owns its schema: one line, `builder.Services.AddKotoMarten(connectionString).ApplyAllDatabaseChangesOnStartup();`.
 
   The event types of the domain's event-sourced aggregates (the aggregates the application's handlers name) are
-  registered up front, so both the check and the migration see the event store. The library's own tables — Wolverine's
+  registered up front, so both the check and the migration see the event store. **Register every document type** the
+  service stores (`opts => opts.Schema.For<Receipt>()`; projections register theirs): the check and the migration see
+  only registered types. A commit that writes a type registered nowhere throws in every environment and names the line
+  to add — in Development Marten would create its table on the fly, and in production the table would be missing. The library's own tables — Wolverine's
   (envelopes, nodes) and `koto.consumed_messages` — create themselves when the host starts,
   in every environment, so the database user in production needs the right to create tables; migrations
   manage only the schema of the domain. A test host runs in `Development`
