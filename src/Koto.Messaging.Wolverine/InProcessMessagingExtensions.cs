@@ -5,7 +5,6 @@ using Koto.Messaging.Wolverine.Middleware;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Wolverine;
-using Wolverine.ErrorHandling;
 
 namespace Koto.Messaging.Wolverine;
 
@@ -66,18 +65,9 @@ public static class InProcessMessagingExtensions
         var registrations = options.Services;
         options.Services.AddSingleton<IHostedService>(sp => new StorageInWolverineHandlersCheck(sp, registrations));
 
-        // Without a policy Wolverine moves a message to dead letter right after the first exception — and with
-        // subscriptions to several sources the race "the prerequisite event has not been handled yet" is a normal
-        // situation: the handler throws, and the message must be RETRIED, not lost. Fast inline retries absorb short
-        // races; delayed ones cover long tails (with a durable queue they also survive a restart); dead letter comes
-        // only after all attempts. A handler's own rule (static Configure(HandlerChain)) is read first; a service-wide
-        // rule added after this one is not: this one matches every exception.
-        options.Policies.OnException<Exception>()
-            .RetryWithCooldown(
-                TimeSpan.FromMilliseconds(200), TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(3))
-            .Then.ScheduleRetry(
-                TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(60))
-            .Then.MoveToErrorQueue();
+        // The Koto retry policy (fast retries, delayed ones, then dead letter) goes after everything the service
+        // configures, so a service-wide rule for an exception type wins over it in any order.
+        options.Services.AddSingleton<IAsyncWolverineExtension, KotoPoliciesLast>();
 
         return options;
     }

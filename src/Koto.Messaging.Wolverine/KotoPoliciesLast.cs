@@ -1,0 +1,31 @@
+using Wolverine;
+using Wolverine.ErrorHandling;
+
+namespace Koto.Messaging.Wolverine;
+
+/// <summary>
+/// What Koto adds to Wolverine after the service has said everything: the configuration of <c>UseWolverine</c>,
+/// <c>ConfigureWolverine</c> and the extensions are applied by then (Wolverine applies async extensions when its runtime
+/// starts, before it builds the handlers). Registered once by <c>UseKotoInProcessMessaging</c>.
+/// </summary>
+internal sealed class KotoPoliciesLast : IAsyncWolverineExtension
+{
+    public ValueTask Configure(WolverineOptions options)
+    {
+        // Without a policy Wolverine moves a message to dead letter right after the first exception — and with
+        // subscriptions to several sources the race "the prerequisite event has not been handled yet" is a normal
+        // situation: the message must be RETRIED, not lost. Fast inline retries absorb short races; delayed ones cover
+        // long tails (with a durable queue they also survive a restart); dead letter comes only after all attempts.
+        // Wolverine takes the first rule that matches: a handler's own rule (static Configure(HandlerChain)) comes
+        // first, then the service-wide rules in the order they were added. This one matches every exception, so it is
+        // added last: a service-wide rule for an exception type wins wherever the service wrote it (owner decision 5).
+        options.Policies.OnException<Exception>()
+            .RetryWithCooldown(
+                TimeSpan.FromMilliseconds(200), TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(3))
+            .Then.ScheduleRetry(
+                TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(60))
+            .Then.MoveToErrorQueue();
+
+        return ValueTask.CompletedTask;
+    }
+}

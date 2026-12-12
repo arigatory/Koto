@@ -188,13 +188,13 @@ an event published from an HTTP request carries that request's `X-Correlation-ID
 (without one Wolverine moves a message to the dead letter queue after its first exception):
 
 1. inline retries after 200 ms → 1 s → 3 s — they absorb short races between topics ("the event this
-   one depends on has not been consumed yet" is routine when a service subscribes to several topics;
-   the consumer simply throws);
+   one depends on has not been consumed yet" is routine when a service subscribes to several topics);
 2. scheduled retries after 10 s → 30 s → 60 s (with a durable inbox they survive a restart);
 3. only then the dead letter queue.
 
-The pattern for a consumer: when something the event depends on is not there yet, throw, so that the retry
-happens; a silent `return` loses the data for good.
+A consumer does not throw to be retried: its command answers, and `IsTooEarly(errors)` says which refusal means "not
+yet" (see [Implementing a consumer](#implementing-a-consumer)). A hand-written Wolverine handler throws; a silent
+`return` loses the message for good.
 
 A handler that calls an outside system (SMTP, a cache) gives itself a longer tail with Wolverine's rule for one
 handler; it is read before the policy above, the other handlers keep it:
@@ -211,8 +211,14 @@ public static class LetterRequestedHandler
 }
 ```
 
-A service-wide `opts.Policies.OnException<MyException>()` added after `UseKotoKafka` / `UseKotoInProcessMessaging`
-does not change anything: the policy above matches every exception first.
+A service-wide rule for an exception type wins over the policy above, wherever it is written — before or after
+`UseKotoKafka` / `UseKotoInProcessMessaging`, or in `services.ConfigureWolverine(...)`: Koto adds its catch-all policy
+last, when the Wolverine runtime starts. Wolverine takes the first rule that matches: the handler's own rule, then the
+service-wide ones.
+
+```csharp
+opts.Policies.OnException<SmtpException>().MoveToErrorQueue();
+```
 
 What ends in the dead letter queue stays in the message store (Postgres) until it is replayed: in code,
 `IMessageStore.DeadLetters` — `QueryAsync(new DeadLetterEnvelopeQuery(TimeRange.AllTime()))`, then
