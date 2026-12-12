@@ -8,9 +8,10 @@ namespace Koto.Application;
 /// factory hides it from that check, so the write itself is checked here: a save of the service's storage in the flow
 /// of a Wolverine handler, outside the transaction of a command that handler sent, throws before anything is written.
 /// <para>
-/// <c>Koto.Messaging.Wolverine</c> marks the flow around every handler (<see cref="Enter"/>, <see cref="Leave"/>);
-/// neither switches the check off for a handler: an extra <see cref="Enter"/> only adds a run, and
-/// <see cref="Leave"/> ends the run it is given, which a handler does not have.
+/// <c>Koto.Messaging.Wolverine</c> marks the flow around every handler (<see cref="Enter"/>, <see cref="Leave"/>).
+/// Neither switches the check off for a handler, in any order: <see cref="Enter"/> only adds a run on top of the
+/// handler's, <see cref="Leave"/> only ends the run it is given, which is never the handler's own (that one is a
+/// local of the generated code), and the check looks past the runs that are over for one that still goes.
 /// <c>KotoDbContext</c> and the Marten session call <see cref="EnsureACommandWrites"/> before they save. Outside a
 /// Wolverine handler (a request, a scheduled job, a test) the check reads one <see cref="AsyncLocal{T}"/> and returns:
 /// it writes nothing into the flow and allocates nothing.
@@ -29,20 +30,19 @@ public static class WolverineHandlerFlow
     public static Run Enter(Type message)
     {
         ArgumentNullException.ThrowIfNull(message);
-        // A handler invoked inline from another one (IMessageBus.InvokeAsync) returns to it. A run that has ended is
-        // not kept: a flow that captured it (a timer that fires the next attempt, and that one the next) would
-        // otherwise grow a chain of them.
-        var outer = Current.Value is { Running: true } running ? running : null;
-        return Current.Value = new Run(message, outer, RunningCommand.TransactionIsOpen);
+        // On top of the run that goes in this flow: a handler invoked inline from another one
+        // (IMessageBus.InvokeAsync) is inside that one. The runs that are over are left behind: a flow that captured
+        // one (a timer that fires the next attempt, and that one the next) would otherwise grow a chain of them.
+        return Current.Value = new Run(message, Going(Current.Value), RunningCommand.TransactionIsOpen);
     }
 
     /// <summary>
-    /// The handler of <paramref name="run"/> is over, with or without an exception. The run is ended as well as taken
-    /// out of the flow: whatever captured the flow while the handler ran (a timer, a queue Wolverine built, a task
-    /// nobody awaited) holds a run that has ended and is not a Wolverine handler any more.
+    /// The handler of <paramref name="run"/> is over, with or without an exception. The run itself is ended, wherever
+    /// it is kept: whatever captured the flow while the handler ran (a timer, a queue Wolverine built, a task nobody
+    /// awaited) holds a run that is over and is not a Wolverine handler any more.
     /// <para>
-    /// Only the run that was given ends. The run of the handler is known to the handler's generated code alone, so a
-    /// handler cannot leave its own flow: a run it entered itself ends, and the flow goes back to the handler's.
+    /// Nothing else changes: the flow is not touched, and no other run ends. So leaving cannot take a handler out of
+    /// its flow, whatever is left and in whatever order.
     /// </para>
     /// </summary>
     /// <param name="run">What <see cref="Enter"/> returned.</param>
@@ -50,8 +50,6 @@ public static class WolverineHandlerFlow
     {
         ArgumentNullException.ThrowIfNull(run);
         run.Running = false;
-        if (ReferenceEquals(Current.Value, run))
-            Current.Value = run.Outer;
     }
 
     /// <summary>
@@ -63,7 +61,7 @@ public static class WolverineHandlerFlow
     /// <param name="storage">What is being saved (the type of the DbContext, <c>IDocumentSession</c>); named by the exception.</param>
     public static void EnsureACommandWrites(Type storage)
     {
-        if (Current.Value is not { Running: true } run)
+        if (Going(Current.Value) is not { } run)
             return;
         if (RunningCommand.TransactionIsOpen && !run.InsideACommand)
             return;
@@ -78,6 +76,16 @@ public static class WolverineHandlerFlow
                 ? " This handler was invoked from inside a command, in a scope of its own: its save is not part of that " +
                   "command's transaction."
                 : ""));
+    }
+
+    // The run that still goes in a flow that holds this one: itself, or the nearest one it was entered on top of. A
+    // run that is over stays in the flows that hold it (a handler that returned, a run left in an awaited method);
+    // the handler it was entered in may still go.
+    private static Run? Going(Run? run)
+    {
+        while (run is { Running: false })
+            run = run.Outer;
+        return run;
     }
 
     /// <summary>
@@ -95,7 +103,7 @@ public static class WolverineHandlerFlow
 
         internal Type Message { get; }
 
-        /// <summary>The handler that invoked this one inline, to return to.</summary>
+        /// <summary>The run that went in the flow when this one was entered: the handler that invoked this one inline.</summary>
         internal Run? Outer { get; }
 
         /// <summary>

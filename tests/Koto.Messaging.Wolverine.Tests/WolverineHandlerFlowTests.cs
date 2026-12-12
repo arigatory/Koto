@@ -41,17 +41,58 @@ public static class SavesSynchronously
     public static void Handle(SaveNow message) => Storage.Save(message.Label);
 }
 
-public sealed record SaveAfterLeaving(string Label);
+/// <summary>What a handler does with runs of its own before it saves.</summary>
+public enum Leaving
+{
+    /// <summary>Leaves its run twice.</summary>
+    Twice,
 
-/// <summary>Tries to switch the sensor off: leaves the only run it can get, one it entered itself.</summary>
+    /// <summary>Enters two runs and leaves the outer one first (the recheck of round 5, В1).</summary>
+    OutOfOrder,
+
+    /// <summary>Leaves its run in a method it awaits: the flow of the handler keeps the run that is over.</summary>
+    InAnAwaitedMethod,
+
+    /// <summary>After that, enters one more run and leaves it.</summary>
+    AndOneMoreAfterThat,
+}
+
+public sealed record SaveAfterLeaving(string Label, Leaving Leaving);
+
+/// <summary>Tries to switch the sensor off with the only runs it can get, the ones it enters itself.</summary>
 public static class LeavesThenSaves
 {
-    public static void Handle(SaveAfterLeaving message)
+    public static async Task Handle(SaveAfterLeaving message)
     {
         var own = WolverineHandlerFlow.Enter(typeof(SaveAfterLeaving));
-        WolverineHandlerFlow.Leave(own);
-        WolverineHandlerFlow.Leave(own); // once more: it is not the run of this flow any more
+        switch (message.Leaving)
+        {
+            case Leaving.Twice:
+                WolverineHandlerFlow.Leave(own);
+                WolverineHandlerFlow.Leave(own);
+                break;
+            case Leaving.OutOfOrder:
+                var inner = WolverineHandlerFlow.Enter(typeof(SaveAfterLeaving));
+                WolverineHandlerFlow.Leave(own);
+                WolverineHandlerFlow.Leave(inner);
+                break;
+            case Leaving.InAnAwaitedMethod:
+                await LeaveElsewhereAsync(own);
+                break;
+            case Leaving.AndOneMoreAfterThat:
+                await LeaveElsewhereAsync(own);
+                WolverineHandlerFlow.Leave(WolverineHandlerFlow.Enter(typeof(SaveAfterLeaving)));
+                break;
+        }
+
         Storage.Save(message.Label);
+    }
+
+    // What an awaited method does to the flow does not come back: the handler keeps the run, which is over now.
+    private static async Task LeaveElsewhereAsync(WolverineHandlerFlow.Run run)
+    {
+        await Task.Yield();
+        WolverineHandlerFlow.Leave(run);
     }
 }
 
@@ -581,16 +622,61 @@ public class WolverineHandlerFlowTests
         save.Should().NotThrow();
     }
 
-    // The same from inside a handler: the only run its code can end is one it entered itself.
-    [Fact]
-    public async Task A_handler_cannot_leave_its_own_flow()
+    // The same from inside a handler: the only runs its code can end are the ones it entered itself, and no order of
+    // entering and leaving them takes the handler out of its flow (the recheck of round 5, В1).
+    [Theory]
+    [InlineData(Leaving.Twice)]
+    [InlineData(Leaving.OutOfOrder)]
+    [InlineData(Leaving.InAnAwaitedMethod)]
+    [InlineData(Leaving.AndOneMoreAfterThat)]
+    public async Task A_handler_cannot_leave_its_own_flow(Leaving leaving)
     {
         using var host = await StartAsync(null, typeof(LeavesThenSaves));
         var label = Label();
 
-        await InvokeAsync(host, new SaveAfterLeaving(label));
+        await InvokeAsync(host, new SaveAfterLeaving(label, leaving));
 
         Storage.Of(label).Should().Contain($"{Refused} SaveAfterLeaving");
         await host.StopAsync();
+    }
+
+    // The probe of the recheck, without a host: two runs of its own, the outer one left first.
+    [Fact]
+    public void Two_runs_left_out_of_order_do_not_take_the_handler_out_of_its_flow()
+    {
+        var save = () => WolverineHandlerFlow.EnsureACommandWrites(typeof(Storage));
+        var handlers = WolverineHandlerFlow.Enter(typeof(SaveNow));
+        var first = WolverineHandlerFlow.Enter(typeof(SaveInside));
+        var second = WolverineHandlerFlow.Enter(typeof(SaveInside));
+
+        WolverineHandlerFlow.Leave(first);
+        WolverineHandlerFlow.Leave(second);
+
+        save.Should().Throw<InvalidOperationException>("the handler still runs").WithMessage("*while Wolverine handled SaveNow*");
+        WolverineHandlerFlow.Leave(handlers);
+        save.Should().NotThrow();
+    }
+
+    // A flow that captured a run keeps it. The next handler in that flow (an attempt off a timer, and the next one off
+    // the timer of that) must not hold on to it, or the runs would pile up.
+    [Fact]
+    public void A_run_that_is_over_is_not_kept_by_the_next_one()
+    {
+        var (over, next) = OneRunAfterAnother();
+
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+
+        over.IsAlive.Should().BeFalse();
+        WolverineHandlerFlow.Leave(next);
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static (WeakReference Over, WolverineHandlerFlow.Run Next) OneRunAfterAnother()
+    {
+        var first = WolverineHandlerFlow.Enter(typeof(SaveNow));
+        WolverineHandlerFlow.Leave(first);
+        return (new WeakReference(first), WolverineHandlerFlow.Enter(typeof(SaveLater)));
     }
 }

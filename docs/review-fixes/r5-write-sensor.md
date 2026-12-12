@@ -31,8 +31,8 @@
 ```csharp
 public static void EnsureACommandWrites(Type storage)
 {
-    if (Current.Value is not { Running: true } run)          // не хендлер Wolverine: одно чтение AsyncLocal
-        return;
+    if (Going(Current.Value) is not { } run)                 // не хендлер Wolverine: одно чтение AsyncLocal
+        return;                                              // Going: сам прогон или ближайший идущий над ним
     if (RunningCommand.TransactionIsOpen && !run.InsideACommand) // команда, отправленная хендлером, пишет
         return;
     throw new InvalidOperationException(…);
@@ -75,16 +75,20 @@ public override async Task HandleAsync(MessageContext context, CancellationToken
 
 - **Вход.** `Enter` пишет в `AsyncLocal<Run?>` объект `Run` (тип сообщения, внешний хендлер, «вызван изнутри команды»).
   Кадр синхронный, запись происходит в самом методе хендлера: всё, что он ждёт, отметку видит; тот, кто его вызвал, — нет.
-- **Выход.** `Leave(run)` в `finally` (исключение хендлера тоже) делает две вещи: возвращает в поток внешний хендлер
-  (вложенный `InvokeAsync`) и **гасит сам объект** (`Run.Running = false`, `volatile`). Гасится только переданный
-  прогон, а из потока он убирается, только если он в нём текущий. Прогон хендлера лежит в локальной переменной
-  сгенерированного кода, коду хендлера он недоступен: выключить датчик вызовом `Leave` нельзя, лишний `Enter` только
-  добавляет прогон. Второе — главное: таймер,
-  очередь, фоновая задача, которые захватили `ExecutionContext` во время хендлера, держат погашенный `Run` и хендлером
-  больше не считаются. Просто убрать значение из `AsyncLocal` для этого мало — копия контекста осталась бы «в хендлере»
-  навсегда.
+- **Выход.** `Leave(run)` в `finally` (исключение хендлера тоже) делает одно: **гасит переданный объект**
+  (`Run.Running = false`, `volatile`). Поток он не трогает и никакой другой прогон не гасит. Таймер, очередь, фоновая
+  задача, которые захватили `ExecutionContext` во время хендлера, держат погашенный `Run` и хендлером больше не
+  считаются. Просто убрать значение из `AsyncLocal` для этого мало — копия контекста осталась бы «в хендлере» навсегда.
+- **Проверка смотрит сквозь погашенные прогоны** (`Going`): от прогона в потоке идёт вверх по `Outer` до первого
+  идущего. Вложенный хендлер закончился — идёт внешний; все закончились — потока хендлера нет. `Enter` ставит новый
+  прогон на ближайший идущий, погашенные за собой не тянет.
+- **Не выключатель** (ревью, В1 и перепроверка). Прогон хендлера лежит в локальной переменной сгенерированного кода,
+  коду хендлера он недоступен. Всё, что код может, — завести свои прогоны поверх (`Enter`) и погасить их (`Leave`),
+  в любом порядке и в любом потоке; прогон хендлера при этом остаётся идущим и остаётся в цепочке, и проверка его
+  находит.
 - **Следующее сообщение.** `HandleAsync` вызывается из асинхронных методов Wolverine (`Executor`), запись в `AsyncLocal`
-  наружу из них не выходит; для синхронного хендлера (`Task.CompletedTask`) значение возвращает `Leave`.
+  наружу из них не выходит; если бы вышла (синхронный хендлер, `Task.CompletedTask`), в потоке остался бы погашенный
+  прогон, сквозь который проверка смотрит.
 - **Хендлер, вызванный изнутри команды** (`IMessageBus.InvokeAsync` из хендлера команды). Транзакция команды в потоке
   открыта, но у такого хендлера свой scope и своё соединение, его запись в транзакцию команды не входит. `Enter`
   запоминает `RunningCommand.TransactionIsOpen` на входе (`InsideACommand`), и запись такого хендлера — исключение
@@ -128,21 +132,22 @@ public override async Task HandleAsync(MessageContext context, CancellationToken
 | 4 | Путь HTTP-команды не дорожает | код: вне хендлера `EnsureACommandWrites` — `if (Current.Value is not { Running: true } run) return;`, `Enter` вызывает только сгенерированный код хендлера Wolverine. Тест `Outside_a_handler_the_check_allocates_nothing_and_writes_nothing_into_the_flow`: 10 000 вызовов, `GC.GetAllocatedBytesForCurrentThread()` не изменился (0 байт), `ExecutionContext.Capture()` — тот же объект (запись в `AsyncLocal` заменила бы его) |
 | 5 | Стартовая проверка: ключевые регистрации, `IEnumerable<>`, `Lazy<>`, `Func<>` | `tests/Koto.Messaging.Wolverine.Postgres.Tests/OneRoad/StorageInWolverineHandlersTests.cs`, семь новых строк `A_wolverine_handler_that_takes_storage_stops_the_start` (ключ у параметра хендлера; `IEnumerable<ParcelDb>`; `Lazy<ParcelDb>`; `Func<ParcelDb>`; ключ у параметра конструктора сервиса; `[FromKeyedServices] IEnumerable<IParcelWriter>`; `Lazy<IEnumerable<ParcelService>>`) и `A_wolverine_handler_that_takes_a_keyed_service_without_storage_starts` (тот же интерфейс под другим ключом — старт проходит). Точные формы пробы: `The_forms_of_the_probe_the_registrations_show_stop_the_start` в файлах EF и Marten. До правки: `Failed: 7, Passed: 14, Total: 21` |
 | 5 | Текст README: что ловит проверка, что датчик, чего не видит никто | раздел «Тексты» ниже |
-| 6 | Публичный API минимален, настроек «выключить» нет | один публичный тип `WolverineHandlerFlow` (три метода и непрозрачный `Run`) в Koto.Application; в Koto.Messaging.Wolverine, EFCore и Marten публичного API не прибавилось; опций нет. `Leave` не выключатель: `Leaving_a_run_that_is_not_the_handlers_does_not_take_the_handler_out_of_its_flow`, `A_handler_cannot_leave_its_own_flow`, на хранилище — `A_handler_that_leaves_a_run_of_its_own_before_it_saves_writes_nothing` (EF и Marten) |
+| 6 | Публичный API минимален, настроек «выключить» нет | один публичный тип `WolverineHandlerFlow` (три метода и непрозрачный `Run`) в Koto.Application; в Koto.Messaging.Wolverine, EFCore и Marten публичного API не прибавилось; опций нет. `Leave` не выключатель: `Leaving_a_run_that_is_not_the_handlers_does_not_take_the_handler_out_of_its_flow`, `Two_runs_left_out_of_order_do_not_take_the_handler_out_of_its_flow`, `A_handler_cannot_leave_its_own_flow` (четыре последовательности), на хранилище — `A_handler_that_leaves_a_run_of_its_own_before_it_saves_writes_nothing` (EF и Marten) |
 | 7 | Ложных срабатываний на законных дорогах нет | полные тесты своих пакетов зелёные (ниже): существующие консьюмеры, outbox, саги через `ToCommandAsync`, Marten с Wolverine |
 
-Проверки (после исправлений по ревью, на дереве, слитом с `fix/review-2026-12`):
+Проверки (после перепроверки, на дереве, слитом с `fix/review-2026-12` `e8e8c2a`: сага и поток Б):
 
 ```
 dotnet build Koto.slnx                         0 Warning(s), 0 Error(s)
 scripts/test-fast.sh --all                     все проекты Passed (17 сборок)
-dotnet test tests/Koto.Application.Tests                    Passed 208
-dotnet test tests/Koto.Testing.Tests                        Passed 171, Skipped 1 (был пропущен и до меня)
-dotnet test tests/Koto.Infrastructure.EFCore.Tests          Passed 88
-dotnet test tests/Koto.EventSourcing.Marten.Tests           Passed 69
-dotnet test tests/Koto.Messaging.Wolverine.Tests            Passed 70
-dotnet test tests/Koto.Messaging.Wolverine.Postgres.Tests   Passed 86
+dotnet test tests/Koto.Application.Tests                    Passed 235
+dotnet test tests/Koto.Testing.Tests                        Passed 172, Skipped 1 (был пропущен и до меня)
+dotnet test tests/Koto.Infrastructure.EFCore.Tests          Passed 89
+dotnet test tests/Koto.EventSourcing.Marten.Tests           Passed 73
+dotnet test tests/Koto.Messaging.Wolverine.Tests            Passed 88
+dotnet test tests/Koto.Messaging.Wolverine.Postgres.Tests   Passed 92
 dotnet test tests/Koto.Testing.Integration.Tests            Passed 17
+dotnet test samples/Bonus/Bonus.Tests                       Passed 138 (с Integration)
 python3 scripts/sync-snippets.py --check       out of date: nothing
 python3 scripts/check-skill-names.py           329 references, all known
 ```
@@ -155,14 +160,15 @@ python3 scripts/check-skill-names.py           329 references, all known
 
 | Мутация | Файл тестов | Что упало |
 |---|---|---|
-| политика отметки не добавлена (`KotoPoliciesLast`) | `WolverineHandlerFlowTests` | 14 из 19 |
+| политика отметки не добавлена (`KotoPoliciesLast`) | `WolverineHandlerFlowTests` | 17 из 24 |
 | кадр в конце кода хендлера, а не первым | то же | `A_middleware_the_service_added_first_runs_in_the_flow_of_the_handler` |
 | кадр не зовёт `Leave` | то же | `Work_that_captured_the_flow_of_a_handler_saves_once_the_handler_is_over` (обе строки) |
 | `Leave` после кода хендлера, без `try/finally` | то же | `Work_that_captured…(theHandlerFails: True)` |
-| `Leave` не гасит `Run` | то же | `Work_that_captured…` (обе строки) |
-| `Leave` не возвращает внешний хендлер | то же | `Leaving_a_handler_invoked_from_another_one_returns_to_that_one`, `Leaving_a_run_that_is_not_the_handlers…`, `A_handler_cannot_leave_its_own_flow` |
-| `Leave` гасит текущий прогон, а не переданный (как до ревью) | то же; EF; Marten | `Leaving_a_run_that_is_not_the_handlers…`, `A_handler_cannot_leave_its_own_flow`; по одному `A_handler_that_leaves_a_run_of_its_own_before_it_saves_writes_nothing` |
-| `Leave` убирает из потока любой прогон, не только текущий | `WolverineHandlerFlowTests` | `Leaving_a_run_that_is_not_the_handlers…` |
+| `Leave` не гасит `Run` | то же | 7: `Work_that_captured…` (обе строки), `Leaving_restores_the_flow_as_it_was`, `Leaving_a_handler_invoked_from_another_one…`, `Leaving_a_run_that_is_not_the_handlers…`, `Two_runs_left_out_of_order…`, `A_run_that_is_over_is_not_kept…` |
+| `Leave` гасит идущий прогон потока, а не переданный (выключатель, как до ревью) | то же; EF; Marten | `Leaving_a_run_that_is_not_the_handlers…`, `A_handler_cannot_leave_its_own_flow`; по одному `A_handler_that_leaves_a_run_of_its_own_before_it_saves_writes_nothing` |
+| проверка не смотрит сквозь погашенные прогоны (форма до перепроверки) | то же; EF; Marten | `Two_runs_left_out_of_order…`, `A_handler_cannot_leave_its_own_flow` (3 строки из 4), `Leaving_a_handler_invoked_from_another_one…`, `Leaving_a_run_that_is_not_the_handlers…`; по одному `A_handler_that_leaves_a_run…` |
+| `Enter` не помнит прогон, на который встал | `WolverineHandlerFlowTests` | те же 7 |
+| `Enter` тянет за собой погашенный прогон | то же | `A_run_that_is_over_is_not_kept_by_the_next_one` |
 | `InsideACommand` всегда `false` | то же | `A_handler_invoked_from_inside_a_command_does_not_save` |
 | условие `InsideACommand` перевёрнуто | то же | 3 теста: `The_command_a_handler_sends_saves…`, `A_handler_invoked_from_inside_a_command…`, `The_handler_of_a_message_a_command_handed_to_Wolverine…` |
 | нет проверки в `KotoDbContext.SaveChanges(bool)` | EF `WolverineHandlerWritesTests` | `A_handler_that_saves_through_a_service_registered_with_a_factory…(sync: True)` |
@@ -367,7 +373,8 @@ IEnumerable/Lazy/Func.`
    > при сборке сервиса и в работе, которую хендлер не дождался. Написанный руками `MessageHandler<T>`
    > (`AddMessageHandler`, `RegisterStickyMessageHandler`) не получает ни отметки, ни стартовой проверки: обе видят
    > только хендлеры, для которых Wolverine генерирует код. Отметка не выключатель: `Leave` гасит только прогон,
-   > который ему дали, а прогон хендлера знает лишь сгенерированный код. Хранилище в памяти Koto.Testing отказывает
+   > который ему дали, прогон хендлера знает лишь сгенерированный код, а проверка смотрит сквозь погашенные прогоны
+   > до идущего. Хранилище в памяти Koto.Testing отказывает
    > так же, как EF и Marten.
 
 4. **`PLAN.md`**, история `0.5.0-preview.10`: «Датчик в точке записи: сохранение `KotoDbContext` и сессии Marten
@@ -410,7 +417,7 @@ IEnumerable/Lazy/Func.`
 
 | Замечание | Ответ |
 |---|---|
-| **В1.** Публичные `Enter()`/`Leave()` — выключатель датчика: `WolverineHandlerFlow.Leave()` в хендлере, и запись проходит; во вложенном вызове лишний `Leave()` снимает отметку и с внешнего хендлера | **Исправлено, как предложил ревьюер.** `Enter(Type)` возвращает `WolverineHandlerFlow.Run` — публичный класс без публичных членов и без публичного конструктора; `Leave(Run run)` гасит только переданный прогон и убирает его из потока, только если он в нём текущий. Сгенерированный код держит прогон в локальной `kotoWolverineHandlerRun`. Хендлеру достать прогон своего потока неоткуда: единственный прогон, который он может погасить, — тот, что сам завёл лишним `Enter`, и после его `Leave` поток возвращается к прогону хендлера. Тесты: `Leaving_a_run_that_is_not_the_handlers_does_not_take_the_handler_out_of_its_flow` (свой лишний прогон, прогон другого потока, уже погашенный прогон — отметка хендлера на месте), `A_handler_cannot_leave_its_own_flow` (из настоящего хендлера, `Leave` дважды). Проба ревьюера `kind: leave` под новым API вошла в набор на обоих хранилищах: хендлер `LeavesThenWrites` в фикстурах `Ledger` и `Vaults`, тест `A_handler_that_leaves_a_run_of_its_own_before_it_saves_writes_nothing` — исключение датчика, строки нет. Мутация «`Leave` гасит текущий прогон» (поведение до ревью) роняет все четыре теста |
+| **В1.** Публичные `Enter()`/`Leave()` — выключатель датчика: `WolverineHandlerFlow.Leave()` в хендлере, и запись проходит; во вложенном вызове лишний `Leave()` снимает отметку и с внешнего хендлера | **Исправлено** (форма `Leave` после перепроверки стала строже — см. «Перепроверка»). `Enter(Type)` возвращает `WolverineHandlerFlow.Run` — публичный класс без публичных членов и без публичного конструктора; `Leave(Run run)` гасит только переданный прогон и убирает его из потока, только если он в нём текущий. Сгенерированный код держит прогон в локальной `kotoWolverineHandlerRun`. Хендлеру достать прогон своего потока неоткуда: единственный прогон, который он может погасить, — тот, что сам завёл лишним `Enter`, и после его `Leave` поток возвращается к прогону хендлера. Тесты: `Leaving_a_run_that_is_not_the_handlers_does_not_take_the_handler_out_of_its_flow` (свой лишний прогон, прогон другого потока, уже погашенный прогон — отметка хендлера на месте), `A_handler_cannot_leave_its_own_flow` (из настоящего хендлера, `Leave` дважды). Проба ревьюера `kind: leave` под новым API вошла в набор на обоих хранилищах: хендлер `LeavesThenWrites` в фикстурах `Ledger` и `Vaults`, тест `A_handler_that_leaves_a_run_of_its_own_before_it_saves_writes_nothing` — исключение датчика, строки нет. Мутация «`Leave` гасит текущий прогон» (поведение до ревью) роняет все четыре теста |
 | **М1.** `IDocumentStore.BulkInsertAsync` и другие операции хранилища Marten мимо сессии не видны | Не чинил, как и предложено. Строка добавлена в таблицу README (раздел «Тексты»), в текст ревизии ADR-042 («Чужие файлы», п. 3) и в «Не сделано» — для потока Е |
 | **М2.** Ручной `MessageHandler<T>` (`AddMessageHandler`, `RegisterStickyMessageHandler`) не отмечается и не проверяется при старте | Строка добавлена туда же: таблица README, ревизия ADR-042, «Не сделано». В коде — предложение в XML-доке `StorageInWolverineHandlersCheck` |
 | **М3.** `KeyOf` не учитывает `FromKeyedServicesAttribute.LookupMode` | **Исправлено, несколько строк.** `KeyOf(parameter, inherited)`: `InheritKey` — ключ текущего шага обхода (у параметра хендлера его нет), `[FromKeyedServices(null)]` и параметр без атрибута — без ключа. Тесты в `StorageInWolverineHandlersTests`: `ShipsAtTheStorageDesk` (сервис под ключом берёт писателя «под своим ключом»; до правки проверка его не видела), `StampsAtTheLogBooth` (то же под ключом, где писатель безвреден, а регистрация без ключа пишет; до правки — ложная остановка старта), `StampsInTheArchive` (`[FromKeyedServices(null)]` в ключевом сервисе читает регистрацию без ключа). До правки: `Failed: 2, Passed: 22, Total: 24` |
@@ -422,3 +429,61 @@ IEnumerable/Lazy/Func.`
 Ломающее изменение после ревью одно, к пункту 3 раздела «Ломающие изменения»: `WolverineHandlerFlow.Enter` возвращает
 `Run`, `Leave` его принимает. В опубликованных версиях этого типа не было, для потребителей это часть того же
 добавления.
+
+## Перепроверка
+
+Раздел «Перепроверка» того же ревью: М1–М3 и паритет хранилища в памяти приняты, В1 возвращён.
+
+**В1-повтор.** `Enter a`, `Enter b`, `Leave(a)`, `Leave(b)` возвращали в поток погашенный `a`, и проверка молчала.
+Причина шире одной последовательности: `Leave` и гасил прогон, и переставлял поток, а проверка смотрела только на
+верхний прогон. Любая перестановка потока — место, где порядок вызовов что-то решает.
+
+Исправление строже предложенного (правило оркестратора: никакая последовательность `Enter`/`Leave` внутри хендлера не
+ослабляет датчик):
+
+- `Leave(run)` только гасит переданный прогон. Поток он больше не трогает.
+- Проверка и `Enter` идут от прогона потока вверх по `Outer` до первого идущего (`Going`) — тот самый цикл ревьюера,
+  но на чтении, а не на выходе.
+
+Почему этого достаточно. Прогон хендлера знает только сгенерированный код, значит код хендлера его не погасит. `Enter`
+ставит новый прогон на ближайший идущий, поэтому прогон хендлера остаётся в цепочке любого прогона, заведённого внутри
+него. Проверка находит его, сколько бы своих прогонов над ним ни завели и в каком бы порядке ни погасили. Вариант
+ревьюера (пропускать погашенные при возврате в `Leave`) оставлял ещё одну дыру, которую его проба не трогает: прогон,
+погашенный в ожидаемом методе (`await LeaveElsewhereAsync(own)`), остаётся в потоке хендлера погашенным — запись
+`AsyncLocal` из `async`-метода наружу не выходит — и проверка снова молчит. Эта последовательность теперь в тестах.
+
+Тесты (все красные без правки, зелёные с ней):
+
+| Тест | Что проверяет | Без правки |
+|---|---|---|
+| `Two_runs_left_out_of_order_do_not_take_the_handler_out_of_its_flow` (`WolverineHandlerFlowTests`) | проба ревьюера `Two_runs_left_out_of_order`, без хоста; плюс после `Leave` прогона хендлера запись снова разрешена | красный |
+| `A_handler_cannot_leave_its_own_flow` — теория, 4 строки | проба ревьюера `In_a_handler` на настоящем хендлере: `Twice`, `OutOfOrder`, `InAnAwaitedMethod`, `AndOneMoreAfterThat` | красные 3 из 4 (`Twice` закрыт прошлой правкой) |
+| `A_handler_that_leaves_a_run_of_its_own_before_it_saves_writes_nothing` (EF и Marten) | хендлер `LeavesThenWrites` фикстур `Ledger` и `Vaults` проходит все четыре последовательности подряд и пишет в настоящее хранилище: исключение датчика, строки нет | красный на обоих (мутация) |
+| `A_run_that_is_over_is_not_kept_by_the_next_one` | новый прогон не держит погашенный (цепочка не растёт в потоке, который захватил таймер повтора) | красный, если `Enter` берёт `Current.Value` как есть |
+
+До правки: `WolverineHandlerFlowTests` — `Failed: 4, Passed: 20, Total: 24`.
+
+Цена: проверка вне хендлера по-прежнему одно чтение `AsyncLocal`; в хендлере — цикл длиной в глубину вложенных
+`InvokeAsync` (обычно 1). `Leave` стал одним присваиванием.
+
+**Слияние `fix/review-2026-12` (`e8e8c2a`)** — без конфликтов, коммит `a9068b7`. Шов с потоком Б цел: я читаю только
+`RunningCommand.TransactionIsOpen`, у Б он теперь `Holder(Live) is not null`. Тесты шва на слитом дереве зелёные:
+`The_command_a_handler_sends_saves_and_the_handler_around_it_does_not`,
+`A_handler_invoked_from_inside_a_command_does_not_save`,
+`The_handler_of_a_message_a_command_handed_to_Wolverine_is_not_inside_that_command`, на хранилище —
+`A_handler_that_saves_after_its_command_keeps_the_command_and_loses_the_save`. Новое правило Б «шаг сообщения не идёт
+внутри другого шага» моих тестов не задело. Сага (`samples/Bonus`, консьюмеры и задачи) под датчиком работает:
+`Bonus.Tests` 138 с Docker.
+
+**Два исключения на записи в `ToCommandAsync`** друг другу не противоречат, срабатывает ровно одно, и оба говорят одно
+и то же — ничего не записано, верни команду:
+
+| Что сделал `ToCommandAsync` | Кто отказывает | Текст | Тест |
+|---|---|---|---|
+| `IUnitOfWork.CommitAsync()` (EF, Marten, память) | поток Б: `CommandTransaction.EnsureTheCommandCommits()` — первая строка `CommitAsync`, до сохранения | «a unit of work committed while `<Consumer>`.ToCommandAsync ran… Return the command instead of sending it» | Б: `A_commit_inside_ToCommandAsync_throws_and_nothing_of_the_message_commits` |
+| сохранил `DbContext` или сессию Marten сам, мимо единицы работы | датчик: `KotoDbContext.SaveChanges*` / слушатель Marten | «`<Storage>` was saved while Wolverine handled `<Event>`, outside the transaction of a command… returns the command from ToCommandAsync» | мой: `A_consumer_that_saves_in_ToCommandAsync_writes_nothing_and_consumes_nothing` (EF и Marten) |
+
+Порядок закреплён кодом: во всех трёх единицах работы проверка Б стоит раньше сохранения (`EfCoreUnitOfWork.cs:91`
+против `SaveChangesAsync` на 133-й строке, `MartenUnitOfWork.cs:308`, `InMemoryUnitOfWork.cs:219` и моя строка сразу
+за ней), поэтому до датчика коммит единицы работы в `ToCommandAsync` не доходит. Исключение Б точнее (называет
+консьюмера), моё закрывает то, чего Б не видит, — сохранение без единицы работы. Оба теста на слитом дереве зелёные.

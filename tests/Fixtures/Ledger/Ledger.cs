@@ -242,8 +242,9 @@ public static class WritesThroughTheContexts
 public sealed record WriteAfterLeaving(Guid Id, string Owner);
 
 /// <summary>
-/// Tries to switch the sensor off before it writes (review of round 5, В1): the only run a handler can leave is one
-/// it entered itself.
+/// Tries to switch the sensor off before it writes (review of round 5, В1 and its recheck). The only runs a handler
+/// can end are the ones it entered itself: it leaves one twice, two out of order, one in a method it awaits, and one
+/// more after that.
 /// </summary>
 public sealed class LeavesThenWrites(IAccountWriter writer)
 {
@@ -251,8 +252,24 @@ public sealed class LeavesThenWrites(IAccountWriter writer)
     {
         var own = WolverineHandlerFlow.Enter(typeof(WriteAfterLeaving));
         WolverineHandlerFlow.Leave(own);
-        WolverineHandlerFlow.Leave(own); // once more: it is not the run of this flow any more
+        WolverineHandlerFlow.Leave(own);
+
+        var outer = WolverineHandlerFlow.Enter(typeof(WriteAfterLeaving));
+        var inner = WolverineHandlerFlow.Enter(typeof(WriteAfterLeaving));
+        WolverineHandlerFlow.Leave(outer);
+        WolverineHandlerFlow.Leave(inner);
+
+        // What an awaited method does to the flow does not come back: this flow keeps the run, which is over now.
+        await LeaveElsewhereAsync(WolverineHandlerFlow.Enter(typeof(WriteAfterLeaving)));
+        WolverineHandlerFlow.Leave(WolverineHandlerFlow.Enter(typeof(WriteAfterLeaving)));
+
         await writer.OpenAsync(message.Id, message.Owner);
+    }
+
+    private static async Task LeaveElsewhereAsync(WolverineHandlerFlow.Run run)
+    {
+        await Task.Yield();
+        WolverineHandlerFlow.Leave(run);
     }
 }
 
