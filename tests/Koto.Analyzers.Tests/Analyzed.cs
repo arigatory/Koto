@@ -56,14 +56,31 @@ internal static class Analyzed
     public static Task<IReadOnlyList<Found>> Source(string source, bool withKoto = true, bool asTests = false) =>
         Sources([source], withKoto, asTests);
 
+    private static MetadataReference Library(string source, MetadataReference[] references)
+    {
+        var compilation = CSharpCompilation.Create(
+            "Library",
+            [CSharpSyntaxTree.ParseText(source, path: "Library.cs")],
+            references,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+        using var image = new MemoryStream();
+        var emitted = compilation.Emit(image);
+        if (!emitted.Success)
+            throw new InvalidOperationException("The library does not compile:\n" + string.Join("\n", emitted.Diagnostics));
+        return MetadataReference.CreateFromImage(image.ToArray());
+    }
+
     /// <summary>Analyzes several source files compiled together.</summary>
-    public static async Task<IReadOnlyList<Found>> Sources(string[] sources, bool withKoto = true, bool asTests = false)
+    public static async Task<IReadOnlyList<Found>> Sources(string[] sources, bool withKoto = true, bool asTests = false, string? library = null)
     {
         // The test process runs on xUnit; a sample is production code unless it asks to be a test project.
         var references = References
             .Where(r => withKoto || !Path.GetFileName(r.Display!).StartsWith("Koto.", StringComparison.Ordinal))
             .Where(r => asTests || !Path.GetFileName(r.Display!).StartsWith("xunit", StringComparison.OrdinalIgnoreCase))
             .ToArray();
+        // Another assembly the sample references: a contract or a domain declared elsewhere.
+        if (library is not null)
+            references = [.. references, Library(library, references)];
         var compilation = CSharpCompilation.Create(
             "Sample",
             sources.Select((source, index) => CSharpSyntaxTree.ParseText(source, path: $"File{index}.cs")),
@@ -75,7 +92,7 @@ internal static class Analyzed
             throw new InvalidOperationException("The sample does not compile:\n" + string.Join("\n", broken));
 
         var diagnostics = await compilation
-            .WithAnalyzers([new ResultUsageAnalyzer(), new ErrorCodeAnalyzer(), new UncheckedValueAnalyzer(), new HandlerDependencyAnalyzer()])
+            .WithAnalyzers([new ResultUsageAnalyzer(), new ErrorCodeAnalyzer(), new UncheckedValueAnalyzer(), new HandlerDependencyAnalyzer(), new OutcomeAnswerAnalyzer()])
             .GetAnalyzerDiagnosticsAsync();
 
         return [.. diagnostics

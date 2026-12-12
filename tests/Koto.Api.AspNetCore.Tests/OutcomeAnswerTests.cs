@@ -106,8 +106,10 @@ public class OutcomeAnswerTests
     [Fact]
     public void An_outcome_without_an_answer_names_it()
     {
+#pragma warning disable KOTO009   // the compiler stops it; this is the second line at run time
         var map = () => AppResult<SignInOutcome>.Success(new WrongPassword(1))
             .ToHttpResult<SignInOutcome, TokenDto>(CreateHttpContext(), answer: outcome => throw Outcome.Unanswered(outcome));
+#pragma warning restore KOTO009
 
         map.Should().Throw<InvalidOperationException>().WithMessage("No answer for the outcome WrongPassword*");
     }
