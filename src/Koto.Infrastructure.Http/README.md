@@ -100,7 +100,7 @@ services.AddServiceHttpClient<IReportService, ReportClient>("reports", baseUrl, 
 
 **Mind the command.** The unit of work holds a database transaction while the handler runs (ADR-035), so a
 slow dependency inside a command keeps a pooled connection for up to the total timeout: call it before or after
-the command, or mark the command `INonTransactionalCommand`. And `AddTransactionBehavior(maxAttempts)` runs the
+the command (a consumer of the command's integration event calls it and sends the outcome as a command). And `AddTransactionBehavior(maxAttempts)` runs the
 whole handler again after a concurrency conflict, and the remote call goes out again with it. A call that changes something
 therefore needs an idempotency key derived from the operation (the order id, the payment id), never a
 fresh `Guid` per attempt: then the repeat of the command is recognised by the receiving service as well.

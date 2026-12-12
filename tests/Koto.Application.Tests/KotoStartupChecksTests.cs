@@ -84,7 +84,7 @@ public class KotoStartupChecksTests
             .WithMessage("*IUnitOfWork is registered*")
             .WithMessage("*nothing is committed*")
             .WithMessage("*AddTransactionBehavior()*")
-            .WithMessage("*INonTransactionalCommand*");
+            .WithMessage("*the behavior is what commits a command*");
     }
 
     // ── Without a generic host ──

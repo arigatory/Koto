@@ -56,6 +56,42 @@ public class InMemoryFailedCommitTests
         }
     }
 
+    private sealed record WriteTwoNotes(string Text) : ICommand;
+
+    private sealed class WriteTwoNotesHandler(InMemoryNotes notes, IUnitOfWork unitOfWork) : ICommandHandler<WriteTwoNotes>
+    {
+        public async Task<AppResult> HandleAsync(WriteTwoNotes command, CancellationToken ct = default)
+        {
+            notes.Add(Note.Write(command.Text + "-first", "ok"));
+            await unitOfWork.CommitAsync(ct);
+            notes.Add(Note.Write(command.Text + "-second", "ok"));
+            return AppResult.Ok;
+        }
+    }
+
+    // Owner decision 5.6, as on EF Core and Marten: only the behavior commits a command.
+    [Fact]
+    public async Task A_commit_from_the_handler_throws_and_writes_nothing()
+    {
+        var services = new ServiceCollection();
+        services.AddKotoInMemoryPersistence();
+        services.AddScoped<InMemoryNotes>();
+        services.AddScoped<ICommandHandler<WriteTwoNotes>, WriteTwoNotesHandler>();
+        services.AddScoped<IDomainEventHandler<NoteWritten>, OnNoteWritten>();
+        services.AddKotoApplication(o => { o.AddTransactionBehavior(); o.ValidateHandlers = false; });
+        await using var provider = services.BuildServiceProvider();
+
+        using (var scope = provider.CreateScope())
+        {
+            var send = () => scope.ServiceProvider.GetRequiredService<ICqrsDispatcher>().SendAsync(new WriteTwoNotes("two"));
+            (await send.Should().ThrowAsync<InvalidOperationException>())
+                .WithMessage("*IUnitOfWork.CommitAsync was called by WriteTwoNotes*");
+        }
+
+        using var reading = provider.CreateScope();
+        reading.ServiceProvider.GetRequiredService<InMemoryNotes>().All().Should().BeEmpty();
+    }
+
     [Theory]
     [InlineData("refuse")]
     [InlineData("throw")]

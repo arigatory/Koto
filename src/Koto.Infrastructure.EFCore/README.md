@@ -127,7 +127,8 @@ and the queued integration events, and every commit takes a fresh outbox, so a f
 with a later commit of the scope.
 
 Only the unit of work commits (ADR-042): a direct `dbContext.SaveChangesAsync()` with pending domain events throws,
-also inside a transaction you opened yourself, and a Wolverine handler does not take the context (it sends a command).
+also inside a transaction you opened yourself, a Wolverine handler does not take the context (it sends a command), and
+`IUnitOfWork.CommitAsync` called by the handler while its command runs throws: the behavior commits when it returns.
 
 ### Without Wolverine
 
@@ -178,6 +179,8 @@ The query must be ordered (`OrderBy`), otherwise page boundaries are undefined.
 - Domain events are handled inside the commit (ADR-040), not through the outbox; Koto's scraper is gone and a
   Wolverine handler does not take the context (ADR-042). `EfCoreUnitOfWork` takes `DomainEventDispatcher` and
   `ICommitParticipant`s; `HasActiveTransaction` / `CurrentTransaction` are gone.
+- `IUnitOfWork.CommitAsync` from a handler while its command runs throws: it committed the first half of the command,
+  and the behavior opened a second transaction for the rest. Return the result; the behavior commits.
 
 Guide with before/after code: [From 0.5.0-preview.9 to preview.10](https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md#from-050-preview9-to-preview10).
 

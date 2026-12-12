@@ -86,9 +86,12 @@ public class EfCoreUnitOfWork<TContext> : IUnitOfWork, IIntegrationEventOutbox
     /// <exception cref="DBConcurrencyException">Another request changed one of the saved aggregates first.</exception>
     public async Task CommitAsync(CancellationToken ct = default)
     {
+        // Inside a command only TransactionBehavior commits: a commit from the handler would commit half the command,
+        // and the behavior would open a second transaction for the rest.
+        CommandTransaction.EnsureTheCommandCommits();
         try
         {
-            // A commit without BeginTransactionAsync (a command that commits by itself) runs in a transaction of its own.
+            // Outside a command (a test that writes its data first) the commit runs in a transaction of its own.
             _transaction ??= await _context.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
             await _domainEvents.DispatchAsync(SaveAndTakeRaisedAsync, ct).ConfigureAwait(false);
             foreach (var participant in _participants)

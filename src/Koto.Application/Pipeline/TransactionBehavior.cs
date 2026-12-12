@@ -8,9 +8,9 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Koto.Application;
 
 /// <summary>
-/// Pipeline behavior that wraps commands in a unit of work (<see cref="IUnitOfWork"/>).
-/// Queries (<see cref="IQuery{TResult}"/>) and commands marked with
-/// <see cref="INonTransactionalCommand"/> are passed through unchanged.
+/// Pipeline behavior that wraps every command in a unit of work (<see cref="IUnitOfWork"/>); queries
+/// (<see cref="IQuery{TResult}"/>) are passed through unchanged. Only the behavior commits: a commit from the handler
+/// throws (<see cref="CommandTransaction.EnsureTheCommandCommits"/>).
 /// Opens the unit of work (a database transaction held while the handler runs), commits on a successful result and
 /// rolls back on a failure result or a thrown exception: whatever the handler did, raw SQL included, is undone. The
 /// commit runs the domain event handlers in the same transaction (ADR-040); a handler that refuses
@@ -58,9 +58,7 @@ namespace Koto.Application;
 /// <typeparam name="TResponse">The response type.</typeparam>
 public sealed class TransactionBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse>
 {
-    private static readonly bool IsCommand =
-        typeof(ICommandBase).IsAssignableFrom(typeof(TRequest))
-        && !typeof(INonTransactionalCommand).IsAssignableFrom(typeof(TRequest));
+    private static readonly bool IsCommand = typeof(ICommandBase).IsAssignableFrom(typeof(TRequest));
 
     private readonly IUnitOfWork _uow;
     private readonly int _maxAttempts;
@@ -143,6 +141,7 @@ public sealed class TransactionBehavior<TRequest, TResponse> : IPipelineBehavior
                 return response;
             }
 
+            attempt.CommitAllowed = true;
             await _uow.CommitAsync(ct).ConfigureAwait(false);
             outcome = TransactionTelemetry.Committed;
             return response;

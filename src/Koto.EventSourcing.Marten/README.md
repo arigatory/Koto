@@ -214,7 +214,7 @@ aggregates are cleared only after the commit succeeds; `RollbackAsync` discards 
 - `IEventSourcedRepository.SaveAsync` is gone: `Append` and let the unit of work commit. The commit runs the domain
   event handlers of the aggregates' events (ADR-040); a Wolverine handler does not take `IDocumentSession` (ADR-042).
 - `session.SaveChangesAsync()` while a command runs throws: it committed the command's transaction halfway. Store the
-  documents and return; the unit of work commits them.
+  documents and return; the unit of work commits them. `IUnitOfWork.CommitAsync` from the handler throws the same way.
 
 Guide with before/after code: [From 0.5.0-preview.9 to preview.10](https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md#from-050-preview9-to-preview10).
 

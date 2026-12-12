@@ -78,8 +78,7 @@ internal sealed class TransactionWiringCheck(KotoApplicationSettings settings) :
             yield return
                 "an IUnitOfWork is registered, but commands do not run in a transaction: every command would answer success " +
                 "and nothing is committed. Add AddTransactionBehavior() to AddKotoApplication(o => o.AddLoggingBehavior()" +
-                ".AddValidationBehavior().AddTransactionBehavior(), …). A command that commits by itself is an " +
-                "INonTransactionalCommand.";
+                ".AddValidationBehavior().AddTransactionBehavior(), …): the behavior is what commits a command.";
         }
     }
 }

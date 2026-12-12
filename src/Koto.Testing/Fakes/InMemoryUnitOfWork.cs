@@ -208,6 +208,8 @@ public sealed class InMemoryUnitOfWork : IUnitOfWork, IIntegrationEventOutbox, I
     /// </exception>
     public async Task CommitAsync(CancellationToken ct = default)
     {
+        // As on EF Core and Marten: inside a command only TransactionBehavior commits.
+        CommandTransaction.EnsureTheCommandCommits();
         try
         {
             await CommitOnceAsync(ct).ConfigureAwait(false);
