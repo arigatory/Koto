@@ -328,6 +328,40 @@ public class UncheckedValueTests
     }
 
     [Fact]
+    public async Task In_an_expression_tree_the_hint_is_a_method_that_restores_the_value()
+    {
+        // review4-core Н4-8: an EF Core value converter is an expression tree, where no statement fits.
+        var found = await Analyzed.Members("""
+            public static Result<int> Parse(string text) => int.Parse(text);
+            public System.Linq.Expressions.Expression<Func<string, int>> FromColumn = text => Parse(text).Value;
+            """);
+
+        found.Should().ContainSingle().Which.Message.Should().Be(
+            "'Parse(text).Value' is read inside an expression tree (an EF Core value converter, a query), where no " +
+            "statement fits and a refusal would throw from inside the library. Restore the value in a method that checks " +
+            "the result, and call it: 'text => Restore(text)' with 'var result = Parse(text); return result.IsSuccess ? " +
+            "result.Value : throw new InvalidOperationException(…);'.");
+    }
+
+    [Fact]
+    public async Task A_method_that_restores_the_value_from_a_column_passes()
+    {
+        var found = await Analyzed.Members("""
+            public static Result<int> Parse(string text) => int.Parse(text);
+            public System.Linq.Expressions.Expression<Func<string, int>> FromColumn = text => Restore(text);
+
+            // The column was valid when it was written; a value it no longer parses to is broken data.
+            private static int Restore(string text)
+            {
+                var parsed = Parse(text);
+                return parsed.IsSuccess ? parsed.Value : throw new InvalidOperationException($"'{text}' in the database is no number.");
+            }
+            """);
+
+        found.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Outside_a_method_that_answers_a_result_the_hint_does_not_return_errors()
     {
         var found = await Analyzed.Members("""
