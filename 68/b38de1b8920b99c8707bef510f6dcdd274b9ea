@@ -1,0 +1,61 @@
+samples/Shop/Shop.Domain/Orders/Order.cs
+  s_cc1f8b6bb44f82::t_c9bc2a3d801bd1 38-44,70-86
+  s_cc1f8b6bb44f82::t_59689c860b5e17 87
+src/Koto.Testing/Inspection/Behavior.cs
+  s_cc1f8b6bb44f82::t_1b47cc4bb80aa7 53-56,61-62,107,232-237,239,262-345
+  s_cc1f8b6bb44f82::t_9bdcf0b2dd9fd6 346
+samples/Shop/docs/domain-map.md
+  s_cc1f8b6bb44f82::t_bff2fe52198f11 5,34,44-45,56-59,83,88-101
+  s_cc1f8b6bb44f82::t_c803614613bb74 102
+samples/Shop/Shop.Tests/ShopScenarioTests.cs
+  s_cc1f8b6bb44f82::t_0e4e95e0b93175 38,120-149
+  s_cc1f8b6bb44f82::t_e15e3a6c5c3745 150
+samples/Shop/Shop.Api/Endpoints/PromoCodeErrors.cs
+  s_cc1f8b6bb44f82::t_d67c1a66a5ce81 1-12
+Koto.slnx
+  s_cc1f8b6bb44f82::t_3dc80d6f69d7e8 36
+samples/Shop/Shop.Api/Infrastructure/InMemoryStorage.cs
+  s_cc1f8b6bb44f82::t_60654eddc7782f 141-151
+samples/Shop/Shop.Api/Endpoints/PromoCodeGuesses.cs
+  s_cc1f8b6bb44f82::t_60654eddc7782f 1-58
+samples/Shop/Shop.Domain/Orders/PromoCodes.cs
+  s_cc1f8b6bb44f82::t_c9bc2a3d801bd1 1-18
+tests/Koto.Testing.Tests/Koto.Testing.Tests.csproj
+  s_cc1f8b6bb44f82::t_3dc80d6f69d7e8 31
+tests/Koto.Testing.Tests/DomainMapOutcomesTests.cs
+  s_cc1f8b6bb44f82::t_dfd02c8edac29e 1-59
+samples/Shop.Behaviour.Tests/PromoCodeEndpointTests.cs
+  s_cc1f8b6bb44f82::t_2455c164b004ba 1-122
+src/Koto.Testing/Catalog/DomainMap.cs
+  s_cc1f8b6bb44f82::t_ad396aaebad133 339
+  s_cc1f8b6bb44f82::t_11486f4feada85 49-50
+  s_cc1f8b6bb44f82::t_1b47cc4bb80aa7 317-318
+tests/Fixtures/SignIns/SignIns.cs
+  s_cc1f8b6bb44f82::t_94f699dab14cf0 1-116
+samples/Shop/Shop.Api/Program.cs
+  s_cc1f8b6bb44f82::t_60654eddc7782f 5,31
+  s_cc1f8b6bb44f82::t_45b3ca6c15fd88 32
+samples/Shop/Shop.Application/Orders/ApplyPromoCode.cs
+  s_cc1f8b6bb44f82::t_c9bc2a3d801bd1 1-26
+samples/Shop/Shop.Api/Endpoints/Endpoints.cs
+  s_cc1f8b6bb44f82::t_60654eddc7782f 2-3,6,42-79
+  s_cc1f8b6bb44f82::t_d14b236a8a881b 80-82
+tests/Fixtures/SignIns/SignIns.csproj
+  s_cc1f8b6bb44f82::t_94f699dab14cf0 1-21
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "68b38de1b8920b99c8707bef510f6dcdd274b9ea",
+  "prompts": {},
+  "sessions": {
+    "s_cc1f8b6bb44f82": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "be50ac69-835a-4291-b262-02cfc05ab2ed",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
