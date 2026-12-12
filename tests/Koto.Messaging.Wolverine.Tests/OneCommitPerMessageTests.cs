@@ -1,3 +1,5 @@
+using System.Data;
+using System.Data.Common;
 using AwesomeAssertions;
 using Koto.Application;
 using Koto.Messaging.Wolverine.Consuming;
@@ -25,31 +27,129 @@ public sealed class OneCommitPerMessageTests
         public List<string> Commits { get; } = [];
         public List<string> Printed { get; } = [];
         public bool AuditBeforeTheTransaction { get; set; }
+
+        /// <summary>Set by the test when the consumer is done with its message.</summary>
+        public TaskCompletionSource MessageHandled { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        /// <summary>A task some step of the message started and did not await.</summary>
+        public Task? Outlived { get; set; }
+
+        /// <summary>
+        /// What a background loop does long after the message that happened to start it: commits a unit of work of
+        /// its own scope and sends a command.
+        /// </summary>
+        public void StartATaskThatOutlivesTheMessage(IServiceScopeFactory scopes, string name) =>
+            Outlived = Task.Run(async () =>
+            {
+                await MessageHandled.Task;
+                await using var later = scopes.CreateAsyncScope();
+                var unitOfWork = (JournalUnitOfWork)later.ServiceProvider.GetRequiredService<IUnitOfWork>();
+                unitOfWork.Name = name;
+                await unitOfWork.CommitAsync();
+                unitOfWork.Name = "the command";
+                _ = await later.ServiceProvider.GetRequiredService<ICqrsDispatcher>().SendAsync(new PrintTicket(name));
+            });
     }
 
-    private sealed class JournalUnitOfWork(Journal journal) : IUnitOfWork
+    /// <summary>
+    /// A unit of work as the storage packages write one: the commit asks the sensor first, then lets the commit
+    /// participants write in its transaction.
+    /// </summary>
+    private sealed class JournalUnitOfWork(Journal journal, IEnumerable<ICommitParticipant> participants) : IUnitOfWork
     {
         public string Name { get; set; } = "the command";
 
         public Task BeginTransactionAsync(CancellationToken ct = default) => Task.CompletedTask;
 
-        public Task CommitAsync(CancellationToken ct = default)
+        public async Task CommitAsync(CancellationToken ct = default)
         {
             CommandTransaction.EnsureTheCommandCommits();
+            foreach (var participant in participants)
+                await participant.BeforeCommitAsync(new NoTransaction(), ct);
             journal.Commits.Add(Name);
-            return Task.CompletedTask;
         }
 
         public Task RollbackAsync(CancellationToken ct = default) => Task.CompletedTask;
     }
 
-    private sealed class PrintTicketHandler(Journal journal) : ICommandHandler<PrintTicket>
+    private sealed class NoTransaction : DbTransaction
+    {
+        public override IsolationLevel IsolationLevel => IsolationLevel.ReadCommitted;
+
+        protected override DbConnection? DbConnection => null;
+
+        public override void Commit()
+        {
+        }
+
+        public override void Rollback()
+        {
+        }
+    }
+
+    /// <summary>A store that writes its marks in the transaction of the command, and counts them.</summary>
+    private sealed class MarksInTransactions(InMemoryProcessedMessageStore inner) : IProcessedMessageStore
+    {
+        public int Written { get; private set; }
+
+        public TimeSpan ClaimTimeout => inner.ClaimTimeout;
+
+        public Task<MessageClaim> TryClaimAsync(string consumer, Guid messageId, Guid holder, CancellationToken ct = default) =>
+            inner.TryClaimAsync(consumer, messageId, holder, ct);
+
+        public Task RenewAsync(string consumer, Guid messageId, Guid holder, CancellationToken ct = default) =>
+            inner.RenewAsync(consumer, messageId, holder, ct);
+
+        public Task<bool> TryCompleteInTransactionAsync(
+            string consumer, Guid messageId, Guid holder, DbTransaction transaction, CancellationToken ct = default)
+        {
+            Written++;
+            return inner.CompleteAsync(consumer, messageId, holder, ct).ContinueWith(_ => true, TaskScheduler.Default);
+        }
+
+        public Task CompleteAsync(string consumer, Guid messageId, Guid holder, CancellationToken ct = default) =>
+            inner.CompleteAsync(consumer, messageId, holder, ct);
+
+        public Task ReleaseAsync(string consumer, Guid messageId, Guid holder, CancellationToken ct = default) =>
+            inner.ReleaseAsync(consumer, messageId, holder, ct);
+    }
+
+    private sealed class PrintTicketHandler(Journal journal, IServiceScopeFactory scopes) : ICommandHandler<PrintTicket>
     {
         public Task<AppResult> HandleAsync(PrintTicket command, CancellationToken ct = default)
         {
             journal.Printed.Add(command.Seat);
+            if (command.Seat == "starts a task")
+                journal.StartATaskThatOutlivesTheMessage(scopes, "a task of the handler");
             return Task.FromResult(AppResult.Ok);
         }
+    }
+
+    /// <summary>Starts a task in <c>ToCommandAsync</c> and does not await it.</summary>
+    private sealed class PrintAndStartATask(ICqrsDispatcher dispatcher, IProcessedMessageStore store, Journal journal, IServiceScopeFactory scopes)
+        : IntegrationEventConsumerBase<SeatBooked>(dispatcher, store, NullLogger<IntegrationEventConsumerBase<SeatBooked>>.Instance)
+    {
+        protected override ValueTask<ICommandBase> ToCommandAsync(SeatBooked booked, CancellationToken ct)
+        {
+            journal.StartATaskThatOutlivesTheMessage(scopes, "a task of ToCommandAsync");
+            return new(new PrintTicket(booked.Seat));
+        }
+    }
+
+    /// <summary>A dispatcher of the service around Koto's: starts a task before it sends the consumer's command.</summary>
+    private sealed class StartsATaskThenSends(ICqrsDispatcher inner, Journal journal, IServiceScopeFactory scopes) : ICqrsDispatcher
+    {
+        public Task<AppResult> SendAsync(ICommand command, CancellationToken ct = default)
+        {
+            journal.StartATaskThatOutlivesTheMessage(scopes, "a task of the sending");
+            return inner.SendAsync(command, ct);
+        }
+
+        public Task<AppResult<TResult>> SendAsync<TResult>(ICommand<TResult> command, CancellationToken ct = default) =>
+            inner.SendAsync(command, ct);
+
+        public Task<AppResult<TResult>> QueryAsync<TResult>(IQuery<TResult> query, CancellationToken ct = default) =>
+            inner.QueryAsync(query, ct);
     }
 
     /// <summary>Handles the booking inline, as <c>IMessageBus.InvokeAsync</c> from a handler would.</summary>
@@ -107,7 +207,9 @@ public sealed class OneCommitPerMessageTests
     {
         var services = new ServiceCollection();
         services.AddSingleton(journal);
-        services.AddSingleton<IProcessedMessageStore>(new InMemoryProcessedMessageStore(Options.Create(new KotoWolverineOptions())));
+        services.AddSingleton<IProcessedMessageStore>(
+            new MarksInTransactions(new InMemoryProcessedMessageStore(Options.Create(new KotoWolverineOptions()))));
+        services.AddKotoWolverine(); // the consumer's commit participant
         services.AddScoped<IUnitOfWork, JournalUnitOfWork>();
         services.AddScoped<ICommandHandler<PrintTicket>, PrintTicketHandler>();
         services.AddScoped<ICommandHandler<Rebook>, RebookHandler>();
@@ -218,5 +320,64 @@ public sealed class OneCommitPerMessageTests
         (await send.Should().ThrowAsync<NestedCommandException>()).WithMessage("*PrintTicket was sent from inside Rebook*");
         journal.Printed.Should().BeEmpty();
         journal.Commits.Should().BeEmpty();
+    }
+
+    // ── The mark of a step does not outlive the step (orchestrator's review of round 5) ──
+
+    // A task ToCommandAsync started and did not await (a lazy background loop, a timer): once the message is handled
+    // it commits and sends commands like any other code.
+    [Fact]
+    public async Task A_task_started_in_ToCommandAsync_is_free_once_the_message_is_handled()
+    {
+        var journal = new Journal();
+        await using var provider = Service(journal);
+        await using var scope = provider.CreateAsyncScope();
+        var booked = new SeatBooked("12A") { OccurredAt = DateTimeOffset.UnixEpoch };
+
+        await Consumer<PrintAndStartATask>(scope.ServiceProvider).HandleAsync(booked, Delivery(booked), CancellationToken.None);
+        journal.MessageHandled.SetResult();
+        await journal.Outlived!;
+
+        journal.Commits.Should().Equal("the command", "a task of ToCommandAsync", "the command");
+        journal.Printed.Should().Equal("12A", "a task of ToCommandAsync");
+    }
+
+    [Fact]
+    public async Task A_task_started_while_the_command_was_sent_is_free_once_the_message_is_handled()
+    {
+        var journal = new Journal();
+        await using var provider = Service(journal);
+        await using var scope = provider.CreateAsyncScope();
+        var booked = new SeatBooked("12A") { OccurredAt = DateTimeOffset.UnixEpoch };
+        var consumer = new PrintOnBooking(
+            new StartsATaskThenSends(
+                scope.ServiceProvider.GetRequiredService<ICqrsDispatcher>(), journal, provider.GetRequiredService<IServiceScopeFactory>()),
+            provider.GetRequiredService<IProcessedMessageStore>());
+
+        await consumer.HandleAsync(booked, Delivery(booked), CancellationToken.None);
+        journal.MessageHandled.SetResult();
+        await journal.Outlived!;
+
+        journal.Commits.Should().Equal("the command", "a task of the sending", "the command");
+    }
+
+    // Such a task still holds the pending mark of the message it started in. Its own commit is not the commit of the
+    // consumer's command, so the mark does not go into it.
+    [Fact]
+    public async Task A_task_that_outlives_the_message_does_not_carry_its_mark_into_a_commit_of_its_own()
+    {
+        var journal = new Journal();
+        await using var provider = Service(journal);
+        var marks = (MarksInTransactions)provider.GetRequiredService<IProcessedMessageStore>();
+        await using var scope = provider.CreateAsyncScope();
+        var booked = new SeatBooked("starts a task") { OccurredAt = DateTimeOffset.UnixEpoch };
+
+        await Consumer<PrintOnBooking>(scope.ServiceProvider).HandleAsync(booked, Delivery(booked), CancellationToken.None);
+        marks.Written.Should().Be(1, "the commit of the consumer's command carried the mark");
+        journal.MessageHandled.SetResult();
+        await journal.Outlived!;
+
+        journal.Commits.Should().Equal("the command", "a task of the handler", "the command");
+        marks.Written.Should().Be(1, "neither the task's own commit nor the command it sent is the consumer's command");
     }
 }

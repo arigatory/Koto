@@ -146,13 +146,9 @@ public sealed class CommandFlowTests
         return services.BuildServiceProvider();
     }
 
-    // What a consumer does around its two steps (IntegrationEventConsumerBase): the flow is the consumer's until the
-    // async method returns.
-    private static async Task<T> AsAConsumer<T>(string consumer, bool commandSent, Func<Task<T>> step)
-    {
-        CommandTransaction.OnlyTheCommandCommits(consumer, commandSent);
-        return await step();
-    }
+    // What a consumer does around its two steps (IntegrationEventConsumerBase).
+    private static Task<T> AsAConsumer<T>(string consumer, bool commandSent, Func<Task<T>> step) =>
+        CommandTransaction.OnlyTheCommandCommits(consumer, commandSent, step);
 
     private static Task<AppResult> SendAsync(ServiceProvider provider, Charge command) =>
         provider.CreateScope().ServiceProvider.GetRequiredService<ICqrsDispatcher>().SendAsync(command);
@@ -217,7 +213,7 @@ public sealed class CommandFlowTests
     }
 
     [Fact]
-    public async Task The_consumers_flow_ends_with_the_async_method_that_started_it()
+    public async Task The_consumers_flow_ends_with_its_step()
     {
         var journal = new Journal();
         await using var provider = Service(journal, auditFirst: true);
@@ -293,5 +289,76 @@ public sealed class CommandFlowTests
         await signals.OutlivedInAHandler!;
 
         sent.Should().BeTrue("the handler the other task runs is not what runs in this one");
+    }
+
+    // ── The mark of a consumer's step does not outlive the step (orchestrator's review of round 5) ──
+
+    // A task the step started and did not await (a lazy background loop, a timer) is free once the step is over.
+    [Theory]
+    [InlineData(false)] // started while the consumer computed its command
+    [InlineData(true)] // started while it sent the command, before the dispatcher
+    public async Task A_task_that_outlives_a_step_of_the_consumer_commits_and_sends_a_command(bool commandSent)
+    {
+        var journal = new Journal();
+        await using var provider = Service(journal);
+        var stepEnded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<bool>? outlived = null;
+
+        _ = await AsAConsumer("Billing.ChargeOnOrder", commandSent, () =>
+        {
+            outlived = Task.Run(async () =>
+            {
+                await stepEnded.Task;
+                await using var later = provider.CreateAsyncScope();
+                await later.ServiceProvider.GetRequiredService<IUnitOfWork>().CommitAsync();
+                return (await later.ServiceProvider.GetRequiredService<ICqrsDispatcher>().SendAsync(new Charge())).IsSuccess;
+            });
+            return Task.FromResult(0);
+        });
+        stepEnded.SetResult();
+
+        (await outlived!).Should().BeTrue();
+        journal.Commits.Should().Be(2, "the direct commit of the task and the command it sent");
+    }
+
+    // The mark lives in the step, not in the flow of whoever calls it: a caller that is not async is not marked either.
+    [Fact]
+    public async Task A_step_does_not_mark_the_flow_of_its_caller()
+    {
+        var running = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var commit = () => CommandTransaction.EnsureTheCommandCommits();
+
+        var step = CallAStepWithoutAwaitingIt(running.Task);
+
+        commit.Should().NotThrow("the step still runs, and it is not this flow");
+        running.SetResult(0);
+        await step;
+        commit.Should().NotThrow();
+
+        // Not an async method: what it sets in its flow stays in the flow of its caller.
+        static Task<int> CallAStepWithoutAwaitingIt(Task<int> work) =>
+            CommandTransaction.OnlyTheCommandCommits("Billing.ChargeOnOrder", commandSent: false, () => work);
+    }
+
+    // The step that throws is over as well.
+    [Fact]
+    public async Task A_task_that_outlives_a_failed_step_of_the_consumer_commits()
+    {
+        var stepEnded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task? outlived = null;
+
+        var step = () => AsAConsumer<int>("Billing.ChargeOnOrder", commandSent: true, () =>
+        {
+            outlived = Task.Run(async () =>
+            {
+                await stepEnded.Task;
+                CommandTransaction.EnsureTheCommandCommits();
+            });
+            throw new TimeoutException("the broker is away");
+        });
+
+        await step.Should().ThrowAsync<TimeoutException>();
+        stepEnded.SetResult();
+        await outlived!;
     }
 }

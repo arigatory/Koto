@@ -313,30 +313,37 @@ internal static class CommandSender
 /// consumer puts the pending mark into its flow while it sends the command; the unit of work of that command calls
 /// this participant inside its transaction. No other unit of work commits in the consumer's flow
 /// (<see cref="CommandTransaction.OnlyTheCommandCommits"/>): the transaction that reaches this participant is the one
-/// of an attempt of the command.
+/// of an attempt of the command. The mark ends with the sending: a task the command started and did not await keeps a
+/// reference to it, and its later commits carry nothing.
 /// </summary>
 internal sealed class ConsumedMessageMark : ICommitParticipant
 {
     private static readonly AsyncLocal<Pending?> Current = new();
 
-    // What is set in an async method is seen by what it awaits and gone when it returns.
-    public static async Task<IResultBase> WhileSending(Pending mark, Func<Task<IResultBase>> send)
-    {
-        CommandTransaction.OnlyTheCommandCommits(mark.Consumer, commandSent: true);
-        Current.Value = mark;
-        return await send().ConfigureAwait(false);
-    }
+    public static Task<IResultBase> WhileSending(Pending mark, Func<Task<IResultBase>> send) =>
+        CommandTransaction.OnlyTheCommandCommits(mark.Consumer, commandSent: true, async () =>
+        {
+            // Set inside the step: seen by what the step awaits, gone when it returns.
+            Current.Value = mark;
+            try
+            {
+                return await send().ConfigureAwait(false);
+            }
+            finally
+            {
+                // A task the command started and did not await still holds the mark: its commits are not the message's.
+                mark.Sent = true;
+            }
+        });
 
-    public static async Task<ICommandBase> WhileComputing(string consumer, Func<ValueTask<ICommandBase>> compute)
-    {
-        CommandTransaction.OnlyTheCommandCommits(consumer, commandSent: false);
-        return await compute().ConfigureAwait(false)
-            ?? throw new InvalidOperationException($"{consumer}.ToCommandAsync returned no command.");
-    }
+    public static Task<ICommandBase> WhileComputing(string consumer, Func<ValueTask<ICommandBase>> compute) =>
+        CommandTransaction.OnlyTheCommandCommits(consumer, commandSent: false, async () =>
+            await compute().ConfigureAwait(false)
+            ?? throw new InvalidOperationException($"{consumer}.ToCommandAsync returned no command."));
 
     public async Task BeforeCommitAsync(object transaction, CancellationToken ct)
     {
-        if (Current.Value is not { } mark || transaction is not DbTransaction database)
+        if (Current.Value is not { Sent: false } mark || transaction is not DbTransaction database)
             return;
         mark.Written = await mark.Store
             .TryCompleteInTransactionAsync(mark.Consumer, mark.MessageId, mark.Holder, database, ct)
@@ -353,5 +360,8 @@ internal sealed class ConsumedMessageMark : ICommitParticipant
 
         /// <summary>Whether a transaction of the command carried the mark (set again by every commit that does).</summary>
         public bool Written { get; set; }
+
+        /// <summary>The command was sent, whatever its end: no later commit carries the mark.</summary>
+        public volatile bool Sent;
     }
 }

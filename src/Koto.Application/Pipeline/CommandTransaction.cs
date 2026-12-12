@@ -28,21 +28,33 @@ public static class CommandTransaction
     public static void EnsureTheCommandCommits() => RunningCommand.EnsureTheCommandCommits();
 
     /// <summary>
-    /// Called by a consumer of messages for the message it handles (<c>IntegrationEventConsumerBase</c> of
-    /// Koto.Messaging.Wolverine): until the calling async method returns, the message commits once in this flow, in the
-    /// transaction of its command (ADR-042). That commit carries the consumer's mark "consumed", so any other commit of
-    /// a unit of work in the flow throws (<see cref="EnsureTheCommandCommits"/>): it would carry the mark away without
-    /// the work, or repeat on a retry of the message.
+    /// Runs a step of a consumer's message (<c>IntegrationEventConsumerBase</c> of Koto.Messaging.Wolverine): while
+    /// <paramref name="step"/> runs, the message commits once in its flow, in the transaction of its command (ADR-042).
+    /// That commit carries the consumer's mark "consumed", so any other commit of a unit of work in the flow throws
+    /// (<see cref="EnsureTheCommandCommits"/>): it would carry the mark away without the work, or repeat on a retry of
+    /// the message. The rule holds for the step and what it awaits, and ends with it: the caller's flow is never
+    /// marked, and a task the step started without awaiting it is free once the step is over.
     /// </summary>
     /// <param name="consumer">The consumer, as the exception names it.</param>
     /// <param name="commandSent">
     /// <c>false</c> while the consumer computes its command: nothing commits yet. <c>true</c> while it sends the command:
     /// an attempt of that command commits, nothing else.
     /// </param>
-    public static void OnlyTheCommandCommits(string consumer, bool commandSent)
+    /// <param name="step">The step: computing the command, or sending it.</param>
+    public static async Task<T> OnlyTheCommandCommits<T>(string consumer, bool commandSent, Func<Task<T>> step)
     {
         ArgumentException.ThrowIfNullOrEmpty(consumer);
-        RunningCommand.OnlyTheCommandCommits(consumer, commandSent);
+        ArgumentNullException.ThrowIfNull(step);
+        // Set in this async method: what the step awaits sees it, the caller never does.
+        var flow = RunningCommand.EnterConsumer(consumer, commandSent);
+        try
+        {
+            return await step().ConfigureAwait(false);
+        }
+        finally
+        {
+            RunningCommand.Leave(flow);
+        }
     }
 
     /// <summary>

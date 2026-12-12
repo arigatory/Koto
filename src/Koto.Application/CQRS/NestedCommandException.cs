@@ -32,8 +32,9 @@ public sealed class NestedCommandException : InvalidOperationException
 /// What runs now in this flow: a command or a domain event handler, the transaction an attempt of the command holds,
 /// and the message a consumer handles. One object in one <see cref="AsyncLocal{T}"/>: whoever starts the flow (the
 /// dispatcher for a command) puts it there, and everything below (the transaction behavior, the domain event handlers)
-/// changes that object in place. When the starter is done the flow is over: a task that started inside the command and
-/// outlived it sees nothing running, and starts a flow of its own instead of changing this one.
+/// changes that object in place. When the starter is done the flow is over: a task that started inside the command
+/// or inside a step of a consumer's message and outlived it sees nothing running, and starts a flow of its own
+/// instead of changing this one.
 /// </summary>
 internal static class RunningCommand
 {
@@ -62,7 +63,7 @@ internal static class RunningCommand
         return flow;
     }
 
-    /// <summary>The command of <see cref="Enter"/> ended.</summary>
+    /// <summary>The command of <see cref="Enter"/> or the step of <see cref="EnterConsumer"/> ended.</summary>
     public static void Leave(Flow flow) => flow.Over = true;
 
     /// <summary>
@@ -123,14 +124,19 @@ internal static class RunningCommand
     }
 
     /// <summary>
-    /// A consumer handles a message in this flow until the calling async method returns. The message commits once, in
-    /// the transaction of its command: nothing commits while the consumer computes the command
-    /// (<paramref name="commandSent"/> is false), and only an attempt of the command commits while it is sent.
+    /// Marks the flow as a step of a consumer's message until the calling async method returns; <see cref="Leave"/>
+    /// ends it. The message commits once, in the transaction of its command: nothing commits while the consumer
+    /// computes the command (<paramref name="commandSent"/> is false), and only an attempt of the command commits
+    /// while it is sent.
     /// </summary>
-    public static void OnlyTheCommandCommits(string consumer, bool commandSent) =>
+    public static Flow EnterConsumer(string consumer, bool commandSent)
+    {
         // A consumer invoked inside a command (IMessageBus.InvokeAsync from a handler) still runs inside it: the
         // command it sends is a nested one.
-        Current.Value = new Flow(Starter.Consumer) { Running = Live?.Running, Consumer = consumer, CommandSent = commandSent };
+        var flow = new Flow(Starter.Consumer) { Running = Live?.Running, Consumer = consumer, CommandSent = commandSent };
+        Current.Value = flow;
+        return flow;
+    }
 
     /// <summary>
     /// Throws when a unit of work commits in this flow and the commit is not the one of a command's transaction, made
@@ -194,7 +200,7 @@ internal static class RunningCommand
         /// <summary>The transaction behavior run without the dispatcher.</summary>
         Attempt,
 
-        /// <summary>A consumer, for the step of its message; ends with the async method of that step.</summary>
+        /// <summary>A consumer, for a step of its message.</summary>
         Consumer,
     }
 
