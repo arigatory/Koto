@@ -1,0 +1,31 @@
+tests/Koto.Messaging.Wolverine.Tests/WolverineHandlerFlowTests.cs
+  s_9d938f29a11459::t_9f83be995b34c5 68,73,78,80-85,87,91,96,625-632,637,642-681
+  s_9d938f29a11459::t_1a7d9d8ba26ad4 44-58,60-62,65,69-72,74-77,79,86,90,92-95
+src/Koto.Application/Pipeline/WolverineHandlerFlow.cs
+  s_9d938f29a11459::t_faf69e2778bf3e 11-14,33-36,40-42,44-45,64,81-90,106
+docs/review-fixes/r5-write-sensor.md
+  s_9d938f29a11459::t_ba654ce8bfa67c 34-35,78-88,90-91,135,138,143-148,150,163,167-171,376-377
+  s_9d938f29a11459::t_bc732a5ac093d2 420,432-489
+tests/Fixtures/Ledger/Ledger.cs
+  s_9d938f29a11459::t_9f83be995b34c5 245-247,255-265,268-272
+  s_9d938f29a11459::t_406fcad50096db 273
+tests/Fixtures/Vaults/Vaults.cs
+  s_9d938f29a11459::t_9f83be995b34c5 249-251,259-269,272-276
+  s_9d938f29a11459::t_ff48d6a7727d78 277
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ae52ba908844d16083afdae5dba90ba522bcb09e",
+  "prompts": {},
+  "sessions": {
+    "s_9d938f29a11459": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "50c9ea20-ea15-45a1-9e70-f590e257eb0c",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
