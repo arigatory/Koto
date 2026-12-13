@@ -1,0 +1,33 @@
+CLAUDE.md
+  s_f720b2a50e559f::t_9824eae785c60a 8-9,142-151
+PLAN.md
+  s_f720b2a50e559f::t_f4be284128c93f 10-41
+README.md
+  s_f720b2a50e559f::t_20138805fff603 433-453,551
+docs/migrations/0.4-to-0.5.md
+  s_f720b2a50e559f::t_3cceff71125ded 7,10-11,22,40-150
+skills/koto/SKILL.md
+  s_f720b2a50e559f::t_fdc5574c79c34e 9-10,16-17,24,37,100-102,133-135
+skills/koto/references/dotnet-service.md
+  s_f720b2a50e559f::t_f966cbba8d74ce 3,15,20,27,149-154,201-351
+skills/koto/references/error-model.md
+  s_f720b2a50e559f::t_8ffb4f75d1f6aa 87,102-104
+src/Directory.Build.props
+  s_f720b2a50e559f::t_f51de47e1d25b2 6,15
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d7c80a8bb90b3a78f0894d773c12e50c79cee517",
+  "prompts": {},
+  "sessions": {
+    "s_f720b2a50e559f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5a9994e8-35df-4173-806d-7b2d7542a97f",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
