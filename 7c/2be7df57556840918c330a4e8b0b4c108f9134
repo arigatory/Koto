@@ -1,0 +1,108 @@
+adr/ADR-045-read-models-refreshed-once-per-commit.md
+  s_f720b2a50e559f::t_d1df2d096f5e3a 1-144
+  s_f720b2a50e559f::t_27c399ffc170c2 145-151
+tests/Koto.Application.Tests/ReadModelProjectionTests.cs
+  s_f720b2a50e559f::t_5cd1a4d9f2fe4a 1-432
+  s_f720b2a50e559f::t_fa4eaa65327041 433-520
+tests/Koto.EventSourcing.Marten.Tests/ReadModelsInTheCommitTests.cs
+  s_f720b2a50e559f::t_33c4f3ee682d43 1-332
+tests/Koto.Infrastructure.EFCore.Tests/Consistency/ReadModelsInTheCommitTests.cs
+  s_f720b2a50e559f::t_12925e882534cc 1-362
+tests/Koto.Testing.Tests/InMemoryReadModelTests.cs
+  s_f720b2a50e559f::t_66394b7ace4ffe 1-289
+docs/packages/17-read-models-conditional-get.md
+  s_f720b2a50e559f::t_18866b409b7950 1-163
+  s_f720b2a50e559f::t_1ce5214d1ef24b 164-175
+docs/packages/02-application.md
+  s_f720b2a50e559f::t_981394b1cdf7d9 3-4
+docs/packages/10-testing.md
+  s_f720b2a50e559f::t_fb3c46c2cc035a 3-4
+samples/README.md
+  s_f720b2a50e559f::t_685493ffb893c0 14-15,19-20,61
+samples/Shop/Shop.Api/Endpoints/Endpoints.cs
+  s_f720b2a50e559f::t_7be7aed447ea43 91-102
+samples/Shop/Shop.Api/Infrastructure/InMemoryStorage.cs
+  s_f720b2a50e559f::t_c21de7962f212e 15-16,27-29,77-82,150-163
+samples/Shop/Shop.Api/Program.cs
+  s_f720b2a50e559f::t_c2f64881fc801c 30
+samples/Shop/Shop.Application/Customers/CustomerOrders.cs
+  s_f720b2a50e559f::t_1a9e7f416c01ad 1-93
+samples/Shop/Shop.Application/Orders/IOrderRepository.cs
+  s_f720b2a50e559f::t_36ce2843accd75 2,11-13
+samples/Shop/Shop.Tests/InMemoryShop.cs
+  s_f720b2a50e559f::t_3beaf07f76564c 20-22,32-42
+samples/Shop/Shop.Tests/ShopScenarioTests.cs
+  s_f720b2a50e559f::t_0b8e96b577ce49 38,102-133
+samples/Shop/docs/domain-map.md
+  s_f720b2a50e559f::t_06da776323ed6a 63,65,67,117,137,155-158,177-184
+src/Koto.Application/CQRS/NestedCommandException.cs
+  s_f720b2a50e559f::t_89eadd76a5f43e 114,118-139,154,335-337
+src/Koto.Application/DomainEvents/DomainEventDispatcher.cs
+  s_f720b2a50e559f::t_6d06199198bcf2 10-14,40-45,50-54,59-88,90-97,99-101,103-116,119-136,138-154,156,158-160,162-193
+src/Koto.Application/HandlerRegistrationValidator.cs
+  s_f720b2a50e559f::t_dc5d9bd95b18cf 8-9,54,57-70
+src/Koto.Application/IUnitOfWork.cs
+  s_f720b2a50e559f::t_7650fa140ccd08 9-11,21
+src/Koto.Application/Pipeline/TransactionBehavior.cs
+  s_f720b2a50e559f::t_b450e893578095 17-19,118-123
+src/Koto.Application/README.md
+  s_f720b2a50e559f::t_4da16938644e26 21,56-57,62,327-328,344-348,359-472,489-495
+src/Koto.Application/ReadModels/IReadModelProjection.cs
+  s_f720b2a50e559f::t_d28dfef0028883 1-47
+src/Koto.Application/ReadModels/IReadModels.cs
+  s_f720b2a50e559f::t_424026a2aaf37f 1-35
+src/Koto.Application/ReadModels/ReadModelRefusedException.cs
+  s_f720b2a50e559f::t_bc2a6bd245036e 1-27
+src/Koto.Application/ReadModels/ReadModelRequests.cs
+  s_f720b2a50e559f::t_a29c68bc7f6a82 1-160
+src/Koto.Application/ServiceCollectionExtensions.cs
+  s_f720b2a50e559f::t_1c0e469d025a22 89-90,111-113,149-151,184-186
+src/Koto.Application/Startup/BuiltInStartupChecks.cs
+  s_f720b2a50e559f::t_9c05a14e236982 87,104,148-158
+src/Koto.EventSourcing.Marten/MartenUnitOfWork.cs
+  s_f720b2a50e559f::t_d660aa2ab80448 1,235-238,317,365-388
+src/Koto.EventSourcing.Marten/README.md
+  s_f720b2a50e559f::t_3d6e5f029db5d0 197-230,256-261
+src/Koto.EventSourcing.Marten/StreamLock.cs
+  s_f720b2a50e559f::t_0329bd393af54f 6-7,27-38,65-78
+src/Koto.Infrastructure.EFCore/EfCoreUnitOfWork.cs
+  s_f720b2a50e559f::t_c5a390199a28a3 4-5,25-27,101,142-162
+src/Koto.Infrastructure.EFCore/README.md
+  s_f720b2a50e559f::t_fc9b6aa38c72af 145-148,170-220,255-260
+src/Koto.Infrastructure.EFCore/RowLock.cs
+  s_f720b2a50e559f::t_7a2684b4987a3d 6-7,27-38,73-86
+src/Koto.Testing/Catalog/DomainMap.cs
+  s_f720b2a50e559f::t_46cb085697ca61 314-315,351,373-374
+src/Koto.Testing/Fakes/InMemoryUnitOfWork.cs
+  s_f720b2a50e559f::t_be7c306982d6b3 17,57-71,108-111,130-131,265-268,270,272,303-311,318-351,387,529-579
+src/Koto.Testing/Inspection/Behavior.cs
+  s_f720b2a50e559f::t_3cc9114f963302 21-22,31-32,36-37,41,56-57,264-265,380-382,476,562-568
+src/Koto.Testing/README.md
+  s_f720b2a50e559f::t_50337c112b18a0 24,264-266,335-379,382-385
+tests/Fixtures/Points/Statements.cs
+  s_f720b2a50e559f::t_101e6832ab9fac 7-8,10-21
+tests/Fixtures/StartupApp/StartupApp.cs
+  s_f720b2a50e559f::t_43b03850dc50a3 50-56
+tests/Koto.Application.Tests/HandlerValidationTests.cs
+  s_f720b2a50e559f::t_5f8e35607ff608 96-104,209-217
+tests/Koto.Application.Tests/KotoStartupChecksTests.cs
+  s_f720b2a50e559f::t_2b56b73c761601 127-148
+tests/Koto.Testing.Tests/DomainMapReactionsTests.cs
+  s_f720b2a50e559f::t_46156cebc1ea5a 12-13,35
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "7c2be7df57556840918c330a4e8b0b4c108f9134",
+  "prompts": {},
+  "sessions": {
+    "s_f720b2a50e559f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5a9994e8-35df-4173-806d-7b2d7542a97f",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
