@@ -84,6 +84,7 @@ Configure with `AddKotoApi(o => o.Map(...))` / `AddKotoAspNetCore(o => o.Map(...
 ## 6. Clients
 
 - Branch on the status: 2xx is the result (204: none), 4xx/5xx the envelope — switch on `errors[].code`, read `details`, show `message` at the input named by `field`, the rest globally.
+- A GET of a query carries an `ETag`: keep the body with it, send it back in `If-None-Match`, and on `304` (no body) use what you kept. A browser's own cache does this by itself.
 - Another Koto service: `ServiceHttpClient.ReadResultAsync<T>(Http.GetAsync(…, ct), ct)` → `Result<T>` ([dotnet-service.md](dotnet-service.md#calling-another-service)).
 
 ## 7. Tests
@@ -98,4 +99,6 @@ Guide with before/after code, a section per preview:
 https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md. Bump every Koto package at once, build, start
 once, run the tests, do what they say. What they do not say, and clients see (preview.9 → preview.10): a success is the
 result itself (void: 204); a missing non-nullable request value is 400 `general.value.is-required`; a domain refusal bound
-to a field is 422.
+to a field is 422. Preview.11 → preview.12 breaks nothing: a GET of a query gains `ETag` and
+`Cache-Control: private, no-cache` and answers `304` to `If-None-Match`; read models are new
+([dotnet-service.md](dotnet-service.md#a-read-model-a-get-answered-with-one-read)).

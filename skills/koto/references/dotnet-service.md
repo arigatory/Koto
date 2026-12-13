@@ -1,6 +1,6 @@
 # Building a .NET service with Koto
 
-Koto is pre-1.0 (**0.5.0-preview.11**): skim a package's README before using it. The domain is in [domain-as-spec.md](domain-as-spec.md), errors in [error-model.md](error-model.md); the compiled reference is `samples/Shop`.
+Koto is pre-1.0 (**0.5.0-preview.12**): skim a package's README before using it. The domain is in [domain-as-spec.md](domain-as-spec.md), errors in [error-model.md](error-model.md); the compiled reference is `samples/Shop`.
 
 ## Packages and namespaces
 
@@ -12,19 +12,19 @@ the analyzers; `Koto.Testing*` only tests. Most packages put everything in the n
 | `using` | Brings |
 |---|---|
 | `Koto.Domain` | all of it: aggregates, `ValueObject`, `StronglyTypedId<T>`, `Result<T>`, `Error`, `Errors`, `DomainEvent`, `NoHandlerAttribute`, `Outcome` |
-| `Koto.Application` | all of it: CQRS, `IDomainEventHandler<T>`, `AppResult`, `Envelope<T>`, `IRepository<,>`, `IUnitOfWork`, `PagedList<T>`, `ErrorHttpStatus`, `CorrelationContext`, integration contracts |
+| `Koto.Application` | all of it: CQRS, `IDomainEventHandler<T>`, `IReadModels`, `IReadModelProjection<TKey>`, `AppResult`, `Envelope<T>`, `IRepository<,>`, `IUnitOfWork`, `PagedList<T>`, `ErrorHttpStatus`, `CorrelationContext`, integration contracts |
 | `Koto.Infrastructure.EFCore` | `KotoDbContext`, `Repository<TAgg,TId>`, `RepositoryContext`, `EfCoreUnitOfWork<TContext>`, `AddKotoEFCore`, `AddKotoEFCoreWithoutOutbox`, `ToPagedListAsync` |
 | `Koto.Api.FastEndpoints` | `AddKotoApi`, `UseKotoApi`, `UseKotoFastEndpoints`, `MapKotoFastEndpoints` |
 | `Koto.Api.FastEndpoints.Endpoints` | **`CommandEndpoint<…>`, `QueryEndpoint<…>`, `MappedCommandEndpoint<…>`, `MappedQueryEndpoint<…>`** — every endpoint file needs this one |
 | `Koto.Api.FastEndpoints.Extensions` | `User.GetUserId()` and the other `ClaimsPrincipal` helpers |
-| `Koto.Api.AspNetCore` | `AddKotoAspNetCore`, `UseKotoErrorResponses`, `ToHttpResult`/`ToActionResult`, `NoBody`, `KotoApiOptions`, `EnrichmentGuardMode` |
+| `Koto.Api.AspNetCore` | `AddKotoAspNetCore`, `UseKotoErrorResponses`, `ToHttpResult`/`ToActionResult`, `NoBody`, `KotoApiOptions`, `EnrichmentGuardMode`, `[NoConditionalGet]` |
 | `Koto.Validation` | `AddKotoValidation`, `MustBeValueObjectOrNull`, `MustBePresent`, `MustBeValueObject` |
 | `Koto.Observability` | `AddKotoObservability` — on the builder (`builder.AddKotoObservability()`), not on `builder.Services` |
 | `Koto.Infrastructure.Http` | `ServiceHttpClient`, `RemoteError`, `HttpErrors`, `AddServiceHttpClient`, `AddServiceKey`, `WithIdempotencyKey` |
 | `Koto.Messaging.Wolverine` · `.Consuming` | `AddKotoWolverine`, `UseKotoKafka`, `UseKotoInProcessMessaging` · `IntegrationEventConsumerBase<T>`, `IntegrationCommandConsumerBase<T>`, `IProcessedMessageStore` |
 | `Koto.Messaging.Wolverine.Postgres` | `UseKotoDurableOutbox`, `AddPostgresProcessedMessageStore` |
 | `Koto.EventSourcing.Marten` · `.Projections` | `MartenEventSourcedRepository<,>`, `MartenUnitOfWork`, `AddKotoMarten`, `AddKotoMartenWithoutOutbox` · `InlineProjection<,>`, `AsyncProjection<,>` |
-| `Koto.Testing.Assertions` · `.Aggregates` · `.Architecture` · `.Catalog` · `.Scenarios` · `.Fakes` | `Should()` · `Given.History<T>` · `Layers`, `ResultShapes` · `ErrorCatalog`, `DomainMap` · `Scenario` · `InMemoryRepository<,>`, `InMemoryUnitOfWork`, `InMemoryStore`, `AddKotoInMemoryPersistence` |
+| `Koto.Testing.Assertions` · `.Aggregates` · `.Architecture` · `.Catalog` · `.Scenarios` · `.Fakes` | `Should()` · `Given.History<T>` · `Layers`, `ResultShapes` · `ErrorCatalog`, `DomainMap` · `Scenario` · `InMemoryRepository<,>`, `InMemoryReadModel<,>`, `InMemoryUnitOfWork`, `InMemoryStore`, `AddKotoInMemoryPersistence` |
 | `Koto.Testing.Integration` | `Concurrently`, `AddHeaderTestAuthentication`, `WithTestUser`, `CompileWolverineHandlersOnStart`, `BeRefusalWith<T>`, `Eventually`, `RawJsonKafkaProducer` |
 
 Two name clashes: `Envelope` (Koto.Application and Wolverine) — consumers never name Wolverine's, a test creates `new global::Wolverine.Envelope(e)`; `ICommand` (Koto.Application and FastEndpoints) — put `using Koto.Application;` **after** a file-scoped `namespace`.
@@ -146,6 +146,12 @@ rate limit); `AfterAsync(command, result, ct)` after the commit, success or refu
 consequence for the database — never a sequence of commands or anything that must survive a crash (that is a saga:
 [sagas-and-outcomes.md](sagas-and-outcomes.md)).
 
+**A GET of a query is conditional.** `QueryEndpoint` and `MappedQueryEndpoint` answer a GET with an `ETag` computed
+from the body and `Cache-Control: private, no-cache`; a request that sends the tag back in `If-None-Match` gets `304`
+without a body. Nothing to write. `[NoConditionalGet]` on the endpoint class turns it off (a large or streamed answer),
+`AddKotoApi(o => o.ConditionalGet = false)` the whole service. Minimal API and MVC do the same in `ToHttpResult` /
+`ToActionResult`.
+
 ### Program.cs
 
 ```csharp
@@ -191,6 +197,157 @@ Without the generic host: `services.AddLogging()`, `provider.ValidateKoto()` aft
 - Aggregates that other commands change at the same time: do not raise the attempts, lock them
   ([recipe](domain-as-spec.md#a-rule-over-two-aggregates)). Warning 1104 (gave up; for a duplicate it names the unique constraint) and 1103 (waited for a row) say so;
   `koto.conflicts` counts. Marten logs its own `Error` lines for a lost race (`Marten.IDocumentStore`): do not alert on them.
+
+## A read model: a GET answered with one read
+
+When a screen needs an answer built from several aggregates and must open at once, keep the answer as a row per key
+and refresh it in the transaction of the command that changes it. The next query already sees the change, and a
+refused command leaves the row as it was. Three pieces (`samples/Shop`, `Customers/CustomerOrders.cs`):
+
+1. A handler of the domain event asks for the refresh. It names the projection and the key and does nothing else; the
+   commit runs each projection once, with all the keys the command asked for, after the last domain event handler.
+
+<!-- snippet:koto/read-model-request -->
+```csharp
+public sealed class RefreshTheCustomersOrders(IReadModels readModels, IOrderRepository orders)
+    : IDomainEventHandler<CustomerRegisteredDomainEvent>,
+      IDomainEventHandler<OrderPlacedDomainEvent>,
+      IDomainEventHandler<OrderCancelledDomainEvent>
+{
+    public Task<AppResult> HandleAsync(CustomerRegisteredDomainEvent registered, CancellationToken ct)
+    {
+        readModels.Refresh<CustomerOrdersProjection, CustomerId>(registered.CustomerId);
+        return Task.FromResult(AppResult.Ok);
+    }
+
+    public Task<AppResult> HandleAsync(OrderPlacedDomainEvent placed, CancellationToken ct)
+    {
+        readModels.Refresh<CustomerOrdersProjection, CustomerId>(placed.CustomerId);
+        return Task.FromResult(AppResult.Ok);
+    }
+
+    public async Task<AppResult> HandleAsync(OrderCancelledDomainEvent cancelled, CancellationToken ct)
+    {
+        var order = await orders.GetByIdAsync(cancelled.OrderId, ct);
+        if (order is null) return new OrderNotFound(cancelled.OrderId.Value);
+
+        readModels.Refresh<CustomerOrdersProjection, CustomerId>(order.CustomerId);
+        return AppResult.Ok;
+    }
+}
+```
+<!-- /snippet -->
+
+2. The projection builds the rows again from the state in the transaction and writes them.
+
+<!-- snippet:koto/read-model-projection -->
+```csharp
+public sealed class CustomerOrdersProjection(IOrderRepository orders, ICustomerOrdersStore store)
+    : IReadModelProjection<CustomerId>
+{
+    public async Task<AppResult> RefreshAsync(IReadOnlyCollection<CustomerId> customers, CancellationToken ct)
+    {
+        foreach (var customer in customers)
+            store.Save(CustomerOrders.Of(customer, await orders.OfCustomerAsync(customer, ct)));
+
+        return AppResult.Ok;
+    }
+}
+```
+<!-- /snippet -->
+
+3. The query reads the row; its endpoint is a plain `QueryEndpoint`, and its GET answers `304` to a client that has
+   the answer.
+
+<!-- snippet:koto/read-model-query -->
+```csharp
+public sealed record GetCustomerOrdersQuery(Guid CustomerId) : IQuery<CustomerOrders>;
+
+public sealed class GetCustomerOrdersHandler(ICustomerOrdersStore store)
+    : IQueryHandler<GetCustomerOrdersQuery, CustomerOrders>
+{
+    public async Task<AppResult<CustomerOrders>> HandleAsync(GetCustomerOrdersQuery query, CancellationToken ct = default)
+    {
+        var orders = await store.FindAsync(new CustomerId(query.CustomerId), ct);
+        if (orders is null) return new CustomerNotFound(query.CustomerId);
+
+        return orders;
+    }
+}
+```
+<!-- /snippet -->
+
+- Ask in every handler whose event changes what the row shows, also when the key has to be looked up first (the
+  cancelled order above). Asking twice costs one refresh. A command's own handler may ask too; a query handler may not
+  (start-up check).
+- The projection only reads and writes its rows: it changes no aggregate, asks for no refresh, sends no command, calls
+  no other system (each of the first three throws). It builds the row from what is stored, never "one more than
+  before": a repeated command and a rebuild then give the same row. A rebuild is a job that sends a command per batch
+  of keys (a few hundred: each key takes a lock of the transaction).
+- A failed result of the projection refuses the command, as a domain event handler's does.
+- Two commands that refresh one key at the same time wait for each other: Koto's units of work lock the key (EF Core
+  on PostgreSQL, Marten, the in-memory storage). Write nothing for it. The key is a value whose text tells two keys
+  apart: an id, a string, a record of them.
+- `AddKotoApplication` registers the projections of the scanned assemblies. A projection whose class lives in the
+  infrastructure project is asked for by a port of the application and registered by hand (below).
+
+With EF Core the row is a plain entity of the `KotoDbContext`, its key the primary key (for a document: a `jsonb`
+column), and the projection reads with a query of its own:
+
+```csharp
+public interface IChoreBoardProjection : IReadModelProjection<Guid>;        // Application: what the handlers ask for
+
+public sealed class ChoreBoard                                              // Infrastructure: the row
+{
+    public Guid Household { get; set; }
+    public int Chores { get; set; }
+    public int Done { get; set; }
+}
+
+public sealed class ChoreBoardProjection(AppDbContext db) : IChoreBoardProjection
+{
+    public async Task<AppResult> RefreshAsync(IReadOnlyCollection<Guid> households, CancellationToken ct)
+    {
+        // AsNoTracking: the query sees what the command saved and what others committed. An aggregate the command
+        // only read may be older.
+        var counted = await db.Chores.AsNoTracking()
+            .Where(chore => households.Contains(chore.Household))
+            .GroupBy(chore => chore.Household)
+            .Select(group => new { Household = group.Key, Chores = group.Count(), Done = group.Count(chore => chore.Done) })
+            .ToListAsync(ct);
+
+        foreach (var each in counted)
+        {
+            var board = await db.Boards.FindAsync([each.Household], ct);
+            if (board is null)
+                db.Boards.Add(board = new ChoreBoard { Household = each.Household });
+            board.Chores = each.Chores;
+            board.Done = each.Done;
+        }
+
+        return AppResult.Ok;                                                // the unit of work saves the rows
+    }
+}
+
+// OnModelCreating:  modelBuilder.Entity<ChoreBoard>(b => { b.ToTable("chore_boards"); b.HasKey(board => board.Household); });
+// Program.cs:       builder.Services.AddScoped<IChoreBoardProjection, ChoreBoardProjection>();
+// a handler:        readModels.Refresh<IChoreBoardProjection, Guid>(done.Household);
+// the query:        await db.Boards.AsNoTracking().FirstOrDefaultAsync(board => board.Household == query.Household, ct)
+```
+
+In tests the row lives in the in-memory storage and lands with the commit:
+
+<!-- snippet:koto/in-memory-read-model -->
+```csharp
+internal sealed class InMemoryCustomerOrders(InMemoryUnitOfWork unitOfWork)
+    : InMemoryReadModel<CustomerId, CustomerOrders>(unitOfWork), ICustomerOrdersStore
+{
+    public Task<CustomerOrders?> FindAsync(CustomerId customer, CancellationToken ct = default) => Task.FromResult(Find(customer));
+
+    public void Save(CustomerOrders orders) => Save(new CustomerId(orders.CustomerId), orders);
+}
+```
+<!-- /snippet -->
 
 ## Events and messages
 

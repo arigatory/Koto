@@ -430,6 +430,27 @@ public sealed class FindOrdersValidator : AbstractValidator<FindOrdersQuery>
 ```
 <!-- /snippet -->
 
+**An answer can be kept ready.** A read model is the answer of a query stored as a row per key. Whoever changes what
+it shows asks for its refresh (`readModels.Refresh<CustomerOrdersProjection, CustomerId>(placed.CustomerId)` in a
+handler of the domain event); the commit runs the projection once, in the transaction of the command, however many
+events asked. The query is one read, and its GET answers `304 Not Modified` to a client that already has the answer.
+
+<!-- snippet:koto/read-model-projection -->
+```csharp
+public sealed class CustomerOrdersProjection(IOrderRepository orders, ICustomerOrdersStore store)
+    : IReadModelProjection<CustomerId>
+{
+    public async Task<AppResult> RefreshAsync(IReadOnlyCollection<CustomerId> customers, CancellationToken ct)
+    {
+        foreach (var customer in customers)
+            store.Save(CustomerOrders.Of(customer, await orders.OfCustomerAsync(customer, ct)));
+
+        return AppResult.Ok;
+    }
+}
+```
+<!-- /snippet -->
+
 **The structure keeps itself honest.** One test line per guarantee: the domain knows no infrastructure, the use
 cases know no database, every error code is valid and unique. Another test keeps a
 [map of the domain](samples/Shop/docs/domain-map.md) — aggregates, operations, events, errors, use cases —
@@ -527,7 +548,7 @@ instead of guessing from memory of other libraries.
 
 ```bash
 npx skills add arigatory/Koto --skill koto                      # add -g for all projects
-npx skills add arigatory/Koto@v0.5.0-preview.11 --skill koto     # pin the skill to the version you compile against
+npx skills add arigatory/Koto@v0.5.0-preview.12 --skill koto     # pin the skill to the version you compile against
 ```
 
 Or clone the repository and link the folder, so the skill follows the checkout:
