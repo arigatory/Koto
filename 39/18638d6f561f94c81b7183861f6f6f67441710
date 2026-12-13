@@ -1,0 +1,54 @@
+tests/Koto.Api.FastEndpoints.Tests/ConditionalGetTests.cs
+  s_f720b2a50e559f::t_0dff5db210a220 1-283
+  s_f720b2a50e559f::t_1028bbeb1b9126 284-291
+tests/Koto.Api.AspNetCore.Tests/ConditionalGetTests.cs
+  s_f720b2a50e559f::t_521642012039bf 1-254,257-259
+  s_f720b2a50e559f::t_6906ceb9c6b24d 255-256,260-303
+adr/ADR-046-conditional-get.md
+  s_f720b2a50e559f::t_242bf5526e8435 1-91
+  s_f720b2a50e559f::t_5b87ff5386af1a 92-99
+docs/packages/08-fastendpoints.md
+  s_f720b2a50e559f::t_220fc8b7f189cd 3-4
+docs/packages/14-api-aspnetcore.md
+  s_f720b2a50e559f::t_0ccb4b5ac98e74 3-4
+samples/Shop/Shop.Tests/CustomerOrdersEndpointTests.cs
+  s_f720b2a50e559f::t_22bcc5c13e5d9c 1-58
+src/Koto.Api.AspNetCore/ConditionalGet.cs
+  s_f720b2a50e559f::t_0b9ff7cc45d7ae 1-134
+src/Koto.Api.AspNetCore/Koto.Api.AspNetCore.csproj
+  s_f720b2a50e559f::t_d9069e5894e8ff 19-23
+src/Koto.Api.AspNetCore/KotoApiOptions.cs
+  s_f720b2a50e559f::t_2ad5f3dae41ffb 46-53
+src/Koto.Api.AspNetCore/README.md
+  s_f720b2a50e559f::t_6bbf3ecb02e767 11-12,68-94,229-235
+src/Koto.Api.AspNetCore/Results/ResultActionResultExtensions.cs
+  s_f720b2a50e559f::t_67f1b16fba63da 10-12,23,25-34
+src/Koto.Api.AspNetCore/Results/ResultHttpResultExtensions.cs
+  s_f720b2a50e559f::t_9b262d318ed1a2 11-14,25,27-35
+src/Koto.Api.FastEndpoints/Endpoints/EndpointResultExtensions.cs
+  s_f720b2a50e559f::t_70c5ee8c1976a7 38-50
+src/Koto.Api.FastEndpoints/Endpoints/MappedQueryEndpoint.cs
+  s_f720b2a50e559f::t_c5be44345170ff 11-12,26
+src/Koto.Api.FastEndpoints/Endpoints/QueryEndpoint.cs
+  s_f720b2a50e559f::t_bd9581a0673b63 8-11,22
+src/Koto.Api.FastEndpoints/KotoFastEndpointsConfig.cs
+  s_f720b2a50e559f::t_337015de004812 240-242
+src/Koto.Api.FastEndpoints/README.md
+  s_f720b2a50e559f::t_eca3820f9b0b51 12,80-146,376-383
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3918638d6f561f94c81b7183861f6f6f67441710",
+  "prompts": {},
+  "sessions": {
+    "s_f720b2a50e559f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5a9994e8-35df-4173-806d-7b2d7542a97f",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
