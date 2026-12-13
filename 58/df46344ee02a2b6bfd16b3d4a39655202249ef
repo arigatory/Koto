@@ -1,0 +1,23 @@
+samples/Bonus/Bonus.Application/Transfers/TransferPoints.cs
+  s_532fe5092aabb3::t_5f49d7c69c0795 18,24
+samples/Bonus/Bonus.Domain/Transfers/Transfer.cs
+  s_532fe5092aabb3::t_20305e0fd37c15 36,45
+samples/Bonus/Bonus.Domain/Withdrawals/Withdrawal.cs
+  s_532fe5092aabb3::t_eb2a8b59b2584e 105,121
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "58df46344ee02a2b6bfd16b3d4a39655202249ef",
+  "prompts": {},
+  "sessions": {
+    "s_532fe5092aabb3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7fcbd7a4-c94c-461c-848b-11ca21b29802",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
