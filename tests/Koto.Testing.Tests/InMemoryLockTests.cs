@@ -12,7 +12,7 @@ namespace Koto.Testing.Tests;
 /// <summary>
 /// <see cref="InMemoryRepository{TAgg,TId}.LockAsync"/> locks for real (B4): a concurrent test on the double shows the
 /// same outcome as on the database — crossing transfers that lock never conflict, a lock waits for its holder, a wait
-/// longer than two seconds loses the race, and a writer waits for the lock as an UPDATE waits for a locked row.
+/// of two seconds in all loses the race, and a writer waits for the lock as an UPDATE waits for a locked row.
 /// </summary>
 public sealed class InMemoryLockTests
 {
@@ -200,6 +200,38 @@ public sealed class InMemoryLockTests
         await act.Should().ThrowAsync<DBConcurrencyException>();
         watch.Elapsed.Should().BeGreaterThan(TimeSpan.FromSeconds(1.9));
         await first.RollbackAsync();
+    }
+
+    // As on the database: two seconds for the whole lock, not for each aggregate.
+    [Fact]
+    public async Task A_lock_behind_two_holders_in_turn_waits_two_seconds_in_all()
+    {
+        var store = new InMemoryStore();
+        var setup = new InMemoryUnitOfWork(store);
+        Purse[] purses = [Purse.Open(10), Purse.Open(10)];
+        foreach (var purse in purses)
+            new Purses(setup).Add(purse);
+        await setup.CommitAsync();
+        // The purses are locked in the order of their ids.
+        var ids = purses.Select(p => p.Id).OrderBy(id => id.ToString(), StringComparer.Ordinal).ToArray();
+        var first = new InMemoryUnitOfWork(store);
+        await first.BeginTransactionAsync();
+        await new Purses(first).LockAsync([ids[0]]);
+        var second = new InMemoryUnitOfWork(store);
+        await second.BeginTransactionAsync();
+        await new Purses(second).LockAsync([ids[1]]);
+
+        var third = new InMemoryUnitOfWork(store);
+        await third.BeginTransactionAsync();
+        var thirdLock = new Purses(third).LockAsync(ids);
+        // The first purse is free after 1.3 s, the second 1.7 s later: neither wait reaches two seconds.
+        await Task.Delay(TimeSpan.FromSeconds(1.3));
+        await first.RollbackAsync();
+        var secondLetsGo = Task.Delay(TimeSpan.FromSeconds(1.7)).ContinueWith(_ => second.RollbackAsync()).Unwrap();
+
+        var act = () => thirdLock;
+        await act.Should().ThrowAsync<DBConcurrencyException>();
+        await secondLetsGo;
     }
 
     [Fact]

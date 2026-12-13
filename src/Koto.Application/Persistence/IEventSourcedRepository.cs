@@ -31,8 +31,8 @@ public interface IEventSourcedRepository<TAgg, TId>
     /// <code>
     /// await tills.LockAsync([command.From, command.To], ct);
     /// </code>
-    /// A lock waits at most two seconds for another command to let go; then the attempt loses the race and
-    /// <c>TransactionBehavior</c> repeats the command. An id with no stream locks nothing.
+    /// The lock waits at most two seconds in all, however many commands hold the streams in turn; then the attempt
+    /// loses the race and <c>TransactionBehavior</c> repeats the command. An id with no stream locks nothing.
     /// </summary>
     /// <param name="ids">The aggregates to lock; their order does not matter, duplicates are ignored.</param>
     /// <param name="ct">Cancels the wait.</param>

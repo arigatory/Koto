@@ -176,7 +176,7 @@ are locked in the order of their ids until the commit, so the commands wait in t
 
 `LockAsync` runs once per command and takes one type. Two aggregates of two types (a reader and a book): lock the one
 more commands change at once, in every command that changes both; the other is guarded by its version, and a lost race
-repeats the command. A lock waits at most 2 s, then the attempt repeats. EF Core on PostgreSQL, Marten,
+repeats the command. A lock waits at most 2 s in all, then the attempt repeats (409 after 5). EF Core on PostgreSQL, Marten,
 `InMemoryRepository` (it really locks).
 
 When the second id is known only after reading the first aggregate: "Locking two aggregates" in the Koto.Application README.

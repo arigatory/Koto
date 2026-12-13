@@ -218,7 +218,9 @@ would move the points again on a client's retry.
 
 `IRepository.LockAsync` / `IEventSourcedRepository.LockAsync` lock the rows in the order of their ids until the command
 commits or rolls back, so the commands wait in turn instead of conflicting, and never in a circle. A lock waits at most
-two seconds; then the attempt loses the race (`55P03`) and is repeated. Koto's repositories implement it (EF Core on
+two seconds in all, however many commands hold the rows in turn; then the attempt loses the race (`55P03`) and is
+repeated, and after `maxAttempts` the command answers 409: an overloaded aggregate refuses instead of making its
+callers wait. Koto's repositories implement it (EF Core on
 PostgreSQL, Marten, `InMemoryRepository` of Koto.Testing); a hand-written repository throws `NotSupportedException`
 until it does. `LockAsync` throws `InvalidOperationException` outside the transaction of a command, when called a second
 time in the same transaction (put every id into one call), and over an aggregate the unit of work has already read (its
@@ -360,6 +362,11 @@ await publisher.PublishAsync(new OrderPlacedIntegrationEvent(order.Id.Value) { O
 `PagedList<T>` carries `Items`, `Page`, `PageSize`, `TotalCount`, `TotalPages`, `HasNextPage`,
 `HasPreviousPage`. Return it from query handlers (`IQuery<PagedList<OrderDto>>`); materialize from
 EF Core with `ToPagedListAsync` in `Koto.Infrastructure.EFCore`.
+
+## Upgrading from 0.5.0-preview.10
+
+- `LockAsync` of Koto's repositories waits two seconds in all, as this README always said; before, rows that many
+  commands held in turn could be waited for much longer. Guide: [From 0.5.0-preview.10 to preview.11](https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md#from-050-preview10-to-preview11).
 
 ## Upgrading from 0.5.0-preview.9
 

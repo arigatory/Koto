@@ -39,8 +39,8 @@ public interface IRepository<TAgg, TId>
     /// await accounts.LockAsync([command.From, command.To], ct);
     /// var sender = await accounts.GetByIdAsync(command.From, ct);
     /// </code>
-    /// A lock waits at most two seconds for another command to let go; then the attempt loses the race and
-    /// <c>TransactionBehavior</c> repeats the command. An id with no stored aggregate locks nothing.
+    /// The lock waits at most two seconds in all, however many commands hold the aggregates in turn; then the attempt
+    /// loses the race and <c>TransactionBehavior</c> repeats the command. An id with no stored aggregate locks nothing.
     /// </summary>
     /// <param name="ids">The aggregates to lock; their order does not matter, duplicates are ignored.</param>
     /// <param name="ct">Cancels the wait.</param>

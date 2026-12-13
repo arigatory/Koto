@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Koto.Application;
 using Koto.Domain;
 using Marten;
@@ -68,10 +69,13 @@ public class MartenEventSourcedRepository<TAgg, TId> : IEventSourcedRepository<T
 
     /// <inheritdoc/>
     /// <remarks>
-    /// One statement on the session's connection, in the transaction of the command: <c>SET LOCAL lock_timeout = '2s';
-    /// SELECT id FROM mt_streams WHERE id = ANY(@ids) ORDER BY id FOR UPDATE</c>. Appending to a stream updates its row
-    /// in <c>mt_streams</c>, so a command that locked the row first appends without a conflict. A wait longer than two
-    /// seconds ends the attempt with SQLSTATE <c>55P03</c>, which <c>TransactionBehavior</c> repeats like a conflict.
+    /// One round trip on the session's connection, in the transaction of the command: <c>SELECT id FROM mt_streams
+    /// WHERE id = ANY(@ids) ORDER BY id FOR UPDATE</c> between the statements of <see cref="StreamLock"/>. Appending to a
+    /// stream updates its row in <c>mt_streams</c>, so a command that locked the row first appends without a conflict.
+    /// The lock waits two seconds in all, however many commands hold the streams in turn (<c>statement_timeout</c> for
+    /// this statement alone, put back after it); then the attempt ends with SQLSTATE <c>55P03</c>, which
+    /// <c>TransactionBehavior</c> repeats like a conflict. The two-second <c>lock_timeout</c> holds for the rest of the
+    /// transaction.
     /// </remarks>
     public async Task LockAsync(IEnumerable<TId> ids, CancellationToken ct = default)
     {
@@ -83,8 +87,19 @@ public class MartenEventSourcedRepository<TAgg, TId> : IEventSourcedRepository<T
         var schema = _session.DocumentStore.Options.Events.DatabaseSchemaName;
         var command = ((NpgsqlConnection)_session.Connection!).CreateCommand();
         await using var _ = command.ConfigureAwait(false);
-        command.CommandText = $"SET LOCAL lock_timeout = '2s'; SELECT id FROM {schema}.mt_streams WHERE id = ANY(@ids) ORDER BY id FOR UPDATE";
+        command.CommandText =
+            StreamLock.Before +
+            $"SELECT id FROM {schema}.mt_streams WHERE id = ANY(@ids) ORDER BY id FOR UPDATE" +
+            StreamLock.After;
         command.Parameters.AddWithValue("ids", streams);
-        await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        var started = Stopwatch.GetTimestamp();
+        try
+        {
+            await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        }
+        catch (PostgresException e) when (StreamLock.RanOut(e, Stopwatch.GetElapsedTime(started)))
+        {
+            throw new StreamLockTimeout(typeof(TAgg).Name, e);
+        }
     }
 }
