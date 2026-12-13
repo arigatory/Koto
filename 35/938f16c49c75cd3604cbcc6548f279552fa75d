@@ -1,0 +1,19 @@
+samples/Bonus/Bonus.Worker/Subscribers/NoteTheTransfer.cs
+  s_532fe5092aabb3::t_0c32083e8157d0 9,18
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "35938f16c49c75cd3604cbcc6548f279552fa75d",
+  "prompts": {},
+  "sessions": {
+    "s_532fe5092aabb3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7fcbd7a4-c94c-461c-848b-11ca21b29802",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
