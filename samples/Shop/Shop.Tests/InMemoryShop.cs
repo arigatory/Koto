@@ -17,6 +17,9 @@ internal sealed class InMemoryOrders(InMemoryUnitOfWork unitOfWork) : InMemoryRe
         var found = Where(order => cancelled is null || order.IsCancelled == cancelled).OrderByDescending(order => order.PlacedAt).ToList();
         return Task.FromResult(new PagedList<Order>([.. found.Skip((page - 1) * pageSize).Take(pageSize)], page, pageSize, found.Count));
     }
+
+    public Task<IReadOnlyList<Order>> OfCustomerAsync(CustomerId customer, CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<Order>>([.. Where(order => order.CustomerId == customer)]);
 }
 #endregion
 
@@ -26,3 +29,14 @@ internal sealed class InMemoryCustomers(InMemoryUnitOfWork unitOfWork)
     public Task<bool> IsRegisteredAsync(Email email, CancellationToken ct = default) =>
         Task.FromResult(Where(customer => customer.Email == email).Any());
 }
+
+// The read model in the same storage: a row lands with the commit of the command, and a refused command leaves none.
+#region snippet:in-memory-read-model
+internal sealed class InMemoryCustomerOrders(InMemoryUnitOfWork unitOfWork)
+    : InMemoryReadModel<CustomerId, CustomerOrders>(unitOfWork), ICustomerOrdersStore
+{
+    public Task<CustomerOrders?> FindAsync(CustomerId customer, CancellationToken ct = default) => Task.FromResult(Find(customer));
+
+    public void Save(CustomerOrders orders) => Save(new CustomerId(orders.CustomerId), orders);
+}
+#endregion

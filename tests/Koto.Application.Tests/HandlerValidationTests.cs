@@ -93,6 +93,15 @@ public class HandlerValidationTests
         }
     }
 
+    // ADR-045: nothing commits after a query, so a refresh asked for there would never run.
+    private sealed record StaleBoardQuery : IQuery<int>;
+
+    private sealed class StaleBoardQueryHandler(IReadModels readModels) : IQueryHandler<StaleBoardQuery, int>
+    {
+        public Task<AppResult<int>> HandleAsync(StaleBoardQuery query, CancellationToken ct = default) =>
+            Task.FromResult<AppResult<int>>(readModels is null ? 0 : 1);
+    }
+
     // Lawful for this check: it looks at query handlers only.
     private sealed record Weigh : ICommand;
 
@@ -196,5 +205,14 @@ public class HandlerValidationTests
             .WithMessage($"*{typeof(SneakyOwnQuery).FullName}: SneakyOwnQueryHandler takes IParcelUnitOfWork*")
             .WithMessage("*ParcelContracts.ParcelWeightQuery: ParcelWeightHandler takes IUnitOfWork*")
             .Which.Message.Should().NotContain(nameof(WeighHandler));
+    }
+
+    [Fact]
+    public void Throws_when_a_query_handler_asks_for_a_refresh_of_a_read_model()
+    {
+        var act = () => new ServiceCollection().AddKotoApplication(TestAssembly);
+
+        act.Should().Throw<InvalidOperationException>()
+            .WithMessage($"*{typeof(StaleBoardQuery).FullName}: StaleBoardQueryHandler takes IReadModels*nothing commits after a query*");
     }
 }

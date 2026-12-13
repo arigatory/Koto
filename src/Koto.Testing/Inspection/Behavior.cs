@@ -18,7 +18,8 @@ internal sealed record Answer(Type? Error, string? Rule, string? Field, string O
 
 /// <summary>
 /// What a command or query does: the request fields binding requires (<see cref="Required"/>), the operations it
-/// calls, its possible answers, the events it causes and what their handlers do in the same transaction.
+/// calls, its possible answers, the events it causes, the read models its handler asks to refresh
+/// (<see cref="Refreshed"/>: their projections) and what the handlers of its events do in the same transaction.
 /// </summary>
 internal sealed record UseCaseFacts(
     IReadOnlyList<string> Required,
@@ -27,15 +28,17 @@ internal sealed record UseCaseFacts(
     IReadOnlyList<Type> Events,
     IReadOnlyList<Type> Published,
     IReadOnlyList<Type> Enriched,
-    IReadOnlyList<Reaction> Reactions);
+    IReadOnlyList<Reaction> Reactions,
+    IReadOnlyList<Type> Refreshed);
 
 /// <summary>
 /// A handler of a domain event at <see cref="Depth"/> of a command's chain: the operations it calls, the aggregates
-/// they change, the events they raise (<see cref="Loops"/>: already on the chain) and what it publishes.
+/// they change, the events they raise (<see cref="Loops"/>: already on the chain), what it publishes and the read
+/// models it asks to refresh (<see cref="Refreshed"/>: their projections).
 /// </summary>
 internal sealed record Reaction(
     Type Event, Type Handler, int Depth, IReadOnlyList<MethodBase> Calls, IReadOnlyList<Type> Events, IReadOnlyList<Type> Loops,
-    IReadOnlyList<Type> Published);
+    IReadOnlyList<Type> Published, IReadOnlyList<Type> Refreshed);
 
 /// <summary>
 /// Reads the behaviour of a domain and its use cases from compiled code: which errors each operation constructs,
@@ -50,6 +53,8 @@ internal sealed class Behavior
     private const string FluentValidator = "FluentValidation.AbstractValidator`1";
     // ADR-040's contract, found by name: the map does not need the version of Koto.Application that declares it.
     private const string DomainEventHandler = "Koto.Application.IDomainEventHandler`1";
+
+    private const string ReadModels = "Koto.Application.IReadModels";
     // Owner's decision A1 of round 4: the endpoints that send a command, and the mappers that answer an outcome.
     private const string Endpoints = "Koto.Api.FastEndpoints.Endpoints.";
     private const string AspNetCore = "Koto.Api.AspNetCore.";
@@ -256,7 +261,8 @@ internal sealed class Behavior
             raised,
             [.. trail.Published.Distinct()],
             [.. trail.Enriched.Distinct()],
-            reactions);
+            reactions,
+            [.. trail.Refreshed.Distinct()]);
     }
 
     /// <summary>The concrete outcomes of <paramref name="outcome"/>: the types derived from it in its assembly, by name.</summary>
@@ -371,7 +377,9 @@ internal sealed class Behavior
                 command.Groups.AddRange(trail.Groups);
                 List<Type> raised = [.. trail.Events.Distinct()];
                 var loops = raised.Where(path.Contains).ToList();
-                reactions.Add(new Reaction(@event, handler, chain.Count, [.. trail.Calls.Distinct()], raised, loops, [.. trail.Published.Distinct()]));
+                reactions.Add(new Reaction(
+                    @event, handler, chain.Count, [.. trail.Calls.Distinct()], raised, loops, [.. trail.Published.Distinct()],
+                    [.. trail.Refreshed.Distinct()]));
                 React(raised.Except(loops), path, reactions, command);
             }
         }
@@ -465,6 +473,7 @@ internal sealed class Behavior
         public List<MethodBase> Calls { get; } = [];
         public List<Type> Events { get; } = [];
         public List<Type> Published { get; } = [];
+        public List<Type> Refreshed { get; } = [];
         public List<Type> Enriched { get; } = [];
         public void Add(string origin, IEnumerable<Type> errors, string? field = null, string? rule = null)
         {
@@ -548,6 +557,13 @@ internal sealed class Behavior
 
                 if (typeof(IDomainEvent).IsAssignableFrom(owner)) trail.Events.Add(owner);
                 if (typeof(IIntegrationEvent).IsAssignableFrom(owner)) trail.Published.Add(owner);
+            }
+
+            // readModels.Refresh<TProjection, TKey>(key): the projection is the first type argument.
+            if (owner?.FullName == ReadModels && target is MethodInfo { Name: "Refresh", IsGenericMethod: true } refresh)
+            {
+                trail.Refreshed.Add(refresh.GetGenericArguments()[0]);
+                continue;
             }
 
             if (owner?.FullName == ErrorEnrichment)

@@ -12,7 +12,8 @@ namespace Shop.Api.Infrastructure;
 // One command at a time holds the store, and what a command adds or deletes lands on commit. A command works on the
 // stored aggregate itself, which is safe here because every rule of the shop refuses before it changes anything.
 // The commit hands the domain events to their handlers first (DomainEventDispatcher), as every Koto unit of work does,
-// and "sends" the integration events after it. A real service derives its context from KotoDbContext and calls
+// refreshes the read models the command asked for, and "sends" the integration events after it. One command at a time
+// holds the store, so two refreshes of one customer never meet: Koto's own units of work lock the key instead. A real service derives its context from KotoDbContext and calls
 // AddKotoEFCore<TContext>() — the handlers stay exactly as they are, and the database keeps every command apart.
 
 internal sealed class ShopStore
@@ -22,6 +23,9 @@ internal sealed class ShopStore
     public ConcurrentDictionary<CustomerId, Customer> Customers { get; } = new();
 
     public ConcurrentDictionary<OrderId, Order> Orders { get; } = new();
+
+    /// <summary>The read model: a row per customer.</summary>
+    public ConcurrentDictionary<CustomerId, CustomerOrders> CustomerOrders { get; } = new();
 
     /// <summary>What a real service would send to the broker after the commit.</summary>
     public ConcurrentQueue<IIntegrationEvent> Sent { get; } = new();
@@ -69,6 +73,12 @@ internal sealed class ShopUnitOfWork(ShopStore store, DomainEventDispatcher doma
         Touch(aggregate);
         _writes.Add(write);
     }
+
+    /// <summary>A write that is not an aggregate's: a row of a read model.</summary>
+    public void OnCommit(Action write) => _writes.Add(write);
+
+    /// <summary>The aggregates of the type this command read or added.</summary>
+    public IEnumerable<T> Touched<T>() => _touched.OfType<T>();
 
     public T? Touch<T>(T? aggregate) where T : class, IHasDomainEvents
     {
@@ -137,6 +147,20 @@ internal sealed class InMemoryOrders(ShopStore store, ShopUnitOfWork unitOfWork)
             .OrderByDescending(order => order.PlacedAt).ThenBy(order => order.Id.Value).ToList();
         return Task.FromResult(new PagedList<Order>([.. found.Skip((page - 1) * pageSize).Take(pageSize)], page, pageSize, found.Count));
     }
+
+    // The order the command is placing is not stored yet: the unit of work holds it.
+    public Task<IReadOnlyList<Order>> OfCustomerAsync(CustomerId customer, CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<Order>>(
+            [.. store.Orders.Values.Union(unitOfWork.Touched<Order>()).Where(order => order.CustomerId == customer)]);
+}
+
+internal sealed class InMemoryCustomerOrders(ShopStore store, ShopUnitOfWork unitOfWork) : ICustomerOrdersStore
+{
+    public Task<CustomerOrders?> FindAsync(CustomerId customer, CancellationToken ct = default) =>
+        Task.FromResult(store.CustomerOrders.GetValueOrDefault(customer));
+
+    public void Save(CustomerOrders orders) =>
+        unitOfWork.OnCommit(() => store.CustomerOrders[new CustomerId(orders.CustomerId)] = orders);
 }
 
 /// <summary>The codes the sample gives out.</summary>

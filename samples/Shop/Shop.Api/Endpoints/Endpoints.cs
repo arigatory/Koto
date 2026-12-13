@@ -88,3 +88,15 @@ public sealed class GetOrderEndpoint : QueryEndpoint<GetOrderQuery, OrderDto>
         AllowAnonymous();
     }
 }
+
+// A read model behind a GET: one read by key. The answer carries an ETag, and a client that has it gets 304 without a body.
+#region snippet:read-model-endpoint
+public sealed class GetCustomerOrdersEndpoint : QueryEndpoint<GetCustomerOrdersQuery, CustomerOrders>
+{
+    public override void Configure()
+    {
+        Get("/customers/{customerId}/orders");
+        AllowAnonymous();
+    }
+}
+#endregion

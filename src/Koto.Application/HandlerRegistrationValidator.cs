@@ -5,7 +5,8 @@ namespace Koto.Application;
 
 /// <summary>
 /// Finds commands and queries that are wired incorrectly among scanned types: no handler, more than one,
-/// a result wrapper declared as the result type, a nullable result, or a query handler that takes the unit of work.
+/// a result wrapper declared as the result type, a nullable result, or a query handler that takes the unit of work or
+/// asks for a refresh of a read model.
 /// </summary>
 internal static class HandlerRegistrationValidator
 {
@@ -50,15 +51,23 @@ internal static class HandlerRegistrationValidator
         if (!typeof(IQueryBase).IsAssignableFrom(request))
             return null;
 
-        var unitOfWork = handler.GetConstructors()
+        var parameters = handler.GetConstructors()
             .SelectMany(c => c.GetParameters())
             .Select(p => p.ParameterType)
-            .FirstOrDefault(typeof(IUnitOfWork).IsAssignableFrom);
-        return unitOfWork is null
-            ? null
-            : $"{request.FullName}: {handler.Name} takes {unitOfWork.Name}, and a query that writes is a command: declare " +
-              "the request as ICommand<TValue> with an ICommandHandler (AddTransactionBehavior() commits it), or remove " +
-              "the parameter if the query only reads.";
+            .ToArray();
+        if (parameters.FirstOrDefault(typeof(IUnitOfWork).IsAssignableFrom) is { } unitOfWork)
+        {
+            return $"{request.FullName}: {handler.Name} takes {unitOfWork.Name}, and a query that writes is a command: declare " +
+                   "the request as ICommand<TValue> with an ICommandHandler (AddTransactionBehavior() commits it), or remove " +
+                   "the parameter if the query only reads.";
+        }
+
+        // Nothing commits after a query, so a refresh asked for there would never run.
+        return parameters.Any(typeof(IReadModels).IsAssignableFrom)
+            ? $"{request.FullName}: {handler.Name} takes IReadModels, and a query changes nothing a read model shows: a " +
+              "refresh asked for there would never run, since nothing commits after a query. Ask for it where the change " +
+              "is made, in the handler of the command or in a handler of its domain event, and let the query only read."
+            : null;
     }
 
     // IQuery<OrderDto?> compiles, but AppResult never carries null: "nothing there" is an error of the catalog.

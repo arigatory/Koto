@@ -311,6 +311,8 @@ public static class DomainMap
                 does.Add("Raises " + string.Join(", ", facts.Events.Select(@event => $"`{@event.Name}`")) + ".");
             if (facts.Published.Count > 0)
                 does.Add("Publishes " + string.Join(", ", facts.Published.Select(@event => $"`{@event.Name}`")) + ".");
+            if (facts.Refreshed.Count > 0)
+                does.Add("Refreshes " + string.Join(", ", facts.Refreshed.Select(projection => $"`{projection.Name}`")) + ".");
             if (does.Count > 0)
                 map.Append('\n').Append(string.Join(" ", does)).Append('\n');
             WriteReactions(map, facts.Reactions);
@@ -346,6 +348,7 @@ public static class DomainMap
     //
     // - `PointsSent` → `CreditTheRecipient`: changes `Account` (`Account.Receive`); raises `PointsReceived`
     //   - `PointsReceived` → `RecordTheReceipt`: …
+    // - `PointsSent` → `AddToTheStatement`: refreshes `StatementProjection`
     private static void WriteReactions(StringBuilder map, IReadOnlyList<Reaction> reactions)
     {
         if (reactions.Count == 0)
@@ -367,6 +370,8 @@ public static class DomainMap
                     reaction.Loops.Contains(@event) ? $"`{@event.Name}` (a loop: the commit stops it)" : $"`{@event.Name}`")));
             if (reaction.Published.Count > 0)
                 does.Add("publishes " + string.Join(", ", reaction.Published.Select(@event => $"`{@event.Name}`")));
+            if (reaction.Refreshed.Count > 0)
+                does.Add("refreshes " + string.Join(", ", reaction.Refreshed.Select(projection => $"`{projection.Name}`")));
 
             map.Append(new string(' ', 2 * reaction.Depth)).Append($"- `{reaction.Event.Name}` → `{reaction.Handler.Name}`");
             map.Append(does.Count > 0 ? ": " + string.Join("; ", does) : "").Append('\n');

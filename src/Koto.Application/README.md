@@ -18,6 +18,7 @@ dotnet add package Koto.Application
 | `ICommandHandler<T>` / `ICommandHandler<T, TResult>` / `IQueryHandler<TQuery, TResult>` | Handler contracts: `Task<AppResult>` for a command without a value, `Task<AppResult<TResult>>` otherwise |
 | `ICqrsDispatcher` | Dispatches commands and queries through the pipeline; a command sent inside a command or a domain event handler throws `NestedCommandException` |
 | `IDomainEventHandler<TEvent>` / `DomainEventDispatcher` | A rule "when X, do Y", run in the transaction of the command that raised the event (ADR-040) |
+| `IReadModelProjection<TKey>` / `IReadModels` | A read model kept in the transaction of the command: a handler asks for the refresh of a key, the commit runs each projection once with all its keys (ADR-045) |
 | `IPipelineBehavior<TRequest, TResponse>` | Middleware for the CQRS pipeline |
 | `KotoApplicationOptions` | Opt-in behaviors (`AddLoggingBehavior()`, `AddTransactionBehavior(maxAttempts, slowTransaction)`, `AddBehavior(type)`), `ValidateHandlers` |
 | `LoggingBehavior<,>` / `TransactionBehavior<,>` | Built-in behaviors; `LoggingBehavior.HasLogged(exception)` tells code that catches a command's exception (a consumer) whether the behavior already wrote it at `Error` |
@@ -52,12 +53,13 @@ Wiring mistakes stop the application before the first command, with a message th
   result wrapper as its result (`ICommand<Result<Guid>>` instead of `ICommand<Guid>`); declares a nullable result
   (`IQuery<OrderDto?>` — `AppResult` never carries `null`: answer with a typed not-found error of the catalog); a query
   handler takes `IUnitOfWork` (a query that writes is a command; the check reads the handler's own constructor
-  parameters, so a unit of work behind another service is not seen, and `ValidateHandlers = false` turns the check off);
+  parameters, so a unit of work behind another service is not seen, and `ValidateHandlers = false` turns the check off)
+  or `IReadModels` (nothing commits after a query, so a refresh asked for there would never run);
 - before the first command: `AddTransactionBehavior()` without a registered `IUnitOfWork`; a registered
   `IUnitOfWork` without `AddTransactionBehavior()` — every command would answer success and nothing would be
   committed; behaviors out of
   order, across every `AddKotoApplication` call (Logging outside Transaction; with `Koto.Validation`, Validation
-  between them); a handler or a behavior whose dependencies cannot be resolved (`AddLoggingBehavior()` without
+  between them); a handler, a projection of a read model or a behavior whose dependencies cannot be resolved (`AddLoggingBehavior()` without
   `services.AddLogging()`, a repository nobody registered) — read from constructors, nothing is built, so a service
   that needs the request (a current user) is fine; a domain event without an `IDomainEventHandler<TEvent>` and
   without `[NoHandler]`, or a marked one that has a handler; and the checks other packages add (`Koto.Validation`: a validator
@@ -322,6 +324,8 @@ public sealed class MyUnitOfWork(MyStore store, DomainEventDispatcher domainEven
             return store.TakeRaisedEvents();            // the aggregates' DomainEvents, then ClearDomainEvents()
         }, ct);
 
+        // The read models the command asked for were refreshed in the same call, and saved by its last SaveAsync.
+
         foreach (var participant in participants)       // the consumer's mark "consumed"
             await participant.BeforeCommitAsync(store.Transaction, ct);
 
@@ -337,6 +341,11 @@ public sealed class MyUnitOfWork(MyStore store, DomainEventDispatcher domainEven
   the handler, from a domain event handler, from a unit of work of another scope). In the flow of a consumer's message it
   lets one commit through: the first successful attempt of the consumer's command.
 - `RollbackAsync` also forgets what the attempt tracked: the command may run again in the same scope.
+- A store that runs commands side by side passes its lock as the second argument,
+  `DispatchAsync(save, (names, token) => store.LockAsync(names, token), ct)`: before the projections of the read models
+  run, it gets one name per (projection, key) of the commit, sorted, and holds a lock on each until the transaction
+  ends. Without it two commands that refresh one key at the same time can leave a row that misses one of their
+  changes. A store that runs one command at a time needs none.
 - A lost write race must surface as `System.Data.DBConcurrencyException` (or a `DbException` with SQLSTATE 40001,
   40P01, 55P03 or 23505): that is what `TransactionBehavior` repeats.
 - With the Postgres store of processed messages, `store.Transaction` is the open `System.Data.Common.DbTransaction`.
@@ -346,6 +355,120 @@ A consumer of messages of your own (`IntegrationEventConsumerBase` does all of i
 commits) and sending it (the type of the command). A commit participant reads `CommandTransaction.MarkOfTheMessage` to get
 the `mark` for exactly that commit (a domain event handler of the commit gets `null`). A step does not run inside another
 step.
+
+## Read models
+
+A read model is the answer of a query kept ready: a row per key, read with one indexed read. It is refreshed in the
+transaction of the command that changed what it shows (ADR-045), so the next query already sees the change, and a
+refused command leaves the row as it was.
+
+Whoever knows about the change asks for the refresh, usually a handler of the domain event. Asking reads and writes
+nothing:
+
+<!-- snippet:koto/read-model-request -->
+```csharp
+public sealed class RefreshTheCustomersOrders(IReadModels readModels, IOrderRepository orders)
+    : IDomainEventHandler<CustomerRegisteredDomainEvent>,
+      IDomainEventHandler<OrderPlacedDomainEvent>,
+      IDomainEventHandler<OrderCancelledDomainEvent>
+{
+    public Task<AppResult> HandleAsync(CustomerRegisteredDomainEvent registered, CancellationToken ct)
+    {
+        readModels.Refresh<CustomerOrdersProjection, CustomerId>(registered.CustomerId);
+        return Task.FromResult(AppResult.Ok);
+    }
+
+    public Task<AppResult> HandleAsync(OrderPlacedDomainEvent placed, CancellationToken ct)
+    {
+        readModels.Refresh<CustomerOrdersProjection, CustomerId>(placed.CustomerId);
+        return Task.FromResult(AppResult.Ok);
+    }
+
+    public async Task<AppResult> HandleAsync(OrderCancelledDomainEvent cancelled, CancellationToken ct)
+    {
+        var order = await orders.GetByIdAsync(cancelled.OrderId, ct);
+        if (order is null) return new OrderNotFound(cancelled.OrderId.Value);
+
+        readModels.Refresh<CustomerOrdersProjection, CustomerId>(order.CustomerId);
+        return AppResult.Ok;
+    }
+}
+```
+<!-- /snippet -->
+
+The projection builds the rows again from the state as it is in the transaction, all the keys of the commit in one
+call:
+
+<!-- snippet:koto/read-model-projection -->
+```csharp
+public sealed class CustomerOrdersProjection(IOrderRepository orders, ICustomerOrdersStore store)
+    : IReadModelProjection<CustomerId>
+{
+    public async Task<AppResult> RefreshAsync(IReadOnlyCollection<CustomerId> customers, CancellationToken ct)
+    {
+        foreach (var customer in customers)
+            store.Save(CustomerOrders.Of(customer, await orders.OfCustomerAsync(customer, ct)));
+
+        return AppResult.Ok;
+    }
+}
+```
+<!-- /snippet -->
+
+The query reads the row and nothing else:
+
+<!-- snippet:koto/read-model-query -->
+```csharp
+public sealed record GetCustomerOrdersQuery(Guid CustomerId) : IQuery<CustomerOrders>;
+
+public sealed class GetCustomerOrdersHandler(ICustomerOrdersStore store)
+    : IQueryHandler<GetCustomerOrdersQuery, CustomerOrders>
+{
+    public async Task<AppResult<CustomerOrders>> HandleAsync(GetCustomerOrdersQuery query, CancellationToken ct = default)
+    {
+        var orders = await store.FindAsync(new CustomerId(query.CustomerId), ct);
+        if (orders is null) return new CustomerNotFound(query.CustomerId);
+
+        return orders;
+    }
+}
+```
+<!-- /snippet -->
+
+- **Once per commit.** The commit runs each projection that was asked for once, after the last domain event handler:
+  a command that raises four events about one key refreshes it once. Several projections run in the order of their
+  full type names.
+- **In the transaction.** The projection sees the changes of the command as a domain event handler does, and the unit
+  of work saves what it wrote with the command: all of it or nothing. A failed result refuses the whole command
+  (`ReadModelRefusedException`; `TransactionBehavior` answers the command with the errors), an exception rolls back and
+  reaches the caller.
+- **One command at a time per key.** Two commands that change different aggregates of one key would each build the
+  row without the other's change, and the later commit would keep a row that misses one, until the next change of
+  that key. So before the projections run, Koto's units of work lock every (projection, key) of the commit until the
+  transaction ends (an advisory lock on PostgreSQL, for EF Core and Marten; in memory for Koto.Testing): the second
+  command waits for the first to commit and reads what it left. The wait is two seconds in all; then the attempt loses
+  the race and the command repeats, as with `LockAsync`. The key is a value (an id, a string, a record of them):
+  equal keys are one key, and its `ToString()`, taken in the invariant culture, tells two keys apart.
+- **A projection only reads and writes its read model.** A domain event raised while the projections run stops the
+  commit, and so does a request for another refresh; a command sent from a projection throws `NestedCommandException`.
+  It builds the row from what is stored, so running it twice gives the same row: a repeated command needs nothing
+  special, and a rebuild is a job that sends a command per batch of keys (each key takes a lock of the transaction, so
+  a few hundred at a time).
+- **What an attempt asked for dies with it.** A command repeated after a lost race asks again; a commit that failed
+  leaves nothing for the next one of the scope. Asking where no commit would run the refresh throws: in the flow of a
+  command outside its transaction (a pipeline behavior before `TransactionBehavior`, a consumer's `ToCommandAsync`)
+  and after the read models of the commit were refreshed.
+- **Wiring.** `AddKotoApplication` finds projections in the scanned assemblies and checks their dependencies at
+  start. Asking for a projection nobody registered throws where it is asked for. A projection whose class lives in the
+  infrastructure project is asked for by a port of the application: register it by hand,
+  `services.AddScoped<IBoardProjection, BoardProjection>()`, and write `Refresh<IBoardProjection, BoardId>(id)`. A query
+  handler that takes `IReadModels` stops the start.
+- The command's span gets `koto.read_models.projections` and `koto.read_models.keys`.
+
+Where the row is kept is the service's choice: a table of the `KotoDbContext`
+([Koto.Infrastructure.EFCore](https://github.com/arigatory/Koto/tree/main/src/Koto.Infrastructure.EFCore#a-read-model)),
+a Marten document, and `InMemoryReadModel<TKey, TModel>` of Koto.Testing in tests. On HTTP the answer of the query is
+conditional: it carries an `ETag`, and a client that has it gets 304 (Koto.Api.FastEndpoints, Koto.Api.AspNetCore).
 
 ## Events
 
@@ -362,6 +485,13 @@ await publisher.PublishAsync(new OrderPlacedIntegrationEvent(order.Id.Value) { O
 `PagedList<T>` carries `Items`, `Page`, `PageSize`, `TotalCount`, `TotalPages`, `HasNextPage`,
 `HasPreviousPage`. Return it from query handlers (`IQuery<PagedList<OrderDto>>`); materialize from
 EF Core with `ToPagedListAsync` in `Koto.Infrastructure.EFCore`.
+
+## Upgrading from 0.5.0-preview.11
+
+Nothing to change in the code. New: read models kept in the transaction of the command, `IReadModelProjection<TKey>`
+and `IReadModels` ([Read models](#read-models), ADR-045); `DomainEventDispatcher.DispatchAsync` has a second form that
+takes the lock of the unit of work. A unit of work of your own keeps working as it is. Guide:
+[From 0.5.0-preview.11 to preview.12](https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md#from-050-preview11-to-preview12).
 
 ## Upgrading from 0.5.0-preview.10
 

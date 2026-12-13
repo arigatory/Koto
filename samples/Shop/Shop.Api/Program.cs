@@ -27,6 +27,7 @@ builder.Services.AddScoped<ShopUnitOfWork>();
 builder.Services.AddScoped<IUnitOfWork>(services => services.GetRequiredService<ShopUnitOfWork>());
 builder.Services.AddScoped<ICustomerRepository, InMemoryCustomers>();
 builder.Services.AddScoped<IOrderRepository, InMemoryOrders>();
+builder.Services.AddScoped<ICustomerOrdersStore, InMemoryCustomerOrders>();
 builder.Services.AddScoped<IIntegrationEventPublisher, ShopIntegrationEvents>();
 builder.Services.AddSingleton<IPromoCodes, ShopPromoCodes>();
 builder.Services.AddSingleton<PromoCodeGuesses>();

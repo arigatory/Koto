@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Koto.Application;
 using Koto.Domain;
 using Marten;
@@ -231,7 +232,10 @@ public sealed class MartenAggregateTracker
 /// it is held while the handler runs, so the handler's reads and the SQL it runs on <c>session.Connection</c> belong
 /// to the command. <see cref="CommitAsync"/> hands the new events of the staged aggregates to their domain event handlers
 /// (<see cref="DomainEventDispatcher"/>, ADR-040; a handler may stage another aggregate, whose events are handled in the
-/// next round), writes the streams, lets every <see cref="ICommitParticipant"/> write in the transaction and commits;
+/// next round), refreshes the read models the command asked for (<see cref="IReadModels"/>, ADR-045: an advisory lock
+/// per key first, so a second command that refreshes the same key waits for this one to commit; a projection stores
+/// its documents in the session), writes the streams, lets every <see cref="ICommitParticipant"/> write in the
+/// transaction and commits;
 /// <see cref="RollbackAsync"/> rolls it back and forgets the pending operations, the queued integration events and the
 /// staged aggregates.
 /// </para>
@@ -310,7 +314,7 @@ public sealed class MartenUnitOfWork : IUnitOfWork, IIntegrationEventOutbox
         var saving = false;
         try
         {
-            await _domainEvents.DispatchAsync(_ => Task.FromResult(_tracker.TakeRaised()), ct).ConfigureAwait(false);
+            await _domainEvents.DispatchAsync(_ => Task.FromResult(_tracker.TakeRaised()), LockReadModelsAsync, ct).ConfigureAwait(false);
             _tracker.WriteTo(_session);
 
             if (_integrationEvents.Count > 0)
@@ -355,6 +359,30 @@ public sealed class MartenUnitOfWork : IUnitOfWork, IIntegrationEventOutbox
         finally
         {
             RemoveListeners(listenersBefore);
+        }
+    }
+
+    // One round trip and one statement on the session's connection: an advisory lock per key of a read model, taken in
+    // the given order and held until the transaction ends. One statement, so its two seconds are for all the keys
+    // together, as LockAsync's are for all its streams; then the attempt loses the race (55P03).
+    private async Task LockReadModelsAsync(IReadOnlyList<string> names, CancellationToken ct)
+    {
+        // Outside the transaction of a command (a test that writes its data) a lock would end with its statement.
+        if (!_active)
+            return;
+
+        var command = ((NpgsqlConnection)_session.Connection!).CreateCommand();
+        await using var _ = command.ConfigureAwait(false);
+        command.CommandText = StreamLock.ReadModels;
+        command.Parameters.AddWithValue("names", names.ToArray());
+        var started = Stopwatch.GetTimestamp();
+        try
+        {
+            await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        }
+        catch (PostgresException e) when (StreamLock.RanOut(e, Stopwatch.GetElapsedTime(started)))
+        {
+            throw new ReadModelLockTimeout(e);
         }
     }
 

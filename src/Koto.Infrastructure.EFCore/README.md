@@ -142,8 +142,10 @@ registration wins). It is a database transaction held while the handler runs (AD
 1. saves the changes and hands the domain events the aggregates raised to their `IDomainEventHandler<TEvent>`s
    (ADR-040), round after round while the handlers raise new ones; a handler sees the command's changes in its own
    queries too;
-2. lets every `ICommitParticipant` write (the mark of a consumed integration event, Koto.Messaging.Wolverine);
-3. writes the integration events published through `IIntegrationEventPublisher` into Wolverine's EF Core outbox and
+2. refreshes the read models the command asked for ([below](#a-read-model), ADR-045) and saves what their projections
+   wrote;
+3. lets every `ICommitParticipant` write (the mark of a consumed integration event, Koto.Messaging.Wolverine);
+4. writes the integration events published through `IIntegrationEventPublisher` into Wolverine's EF Core outbox and
    commits; Wolverine sends them after the commit.
 
 ```csharp
@@ -164,6 +166,57 @@ with a later commit of the scope.
 Only the unit of work commits (ADR-042): a direct `dbContext.SaveChangesAsync()` with pending domain events throws,
 also inside a transaction you opened yourself, a Wolverine handler does not take the context (it sends a command), and
 `IUnitOfWork.CommitAsync` called by the handler while its command runs throws: the behavior commits when it returns.
+
+### A read model
+
+A read model (Koto.Application, ADR-045) is a table of the same context, a row per key, written by a projection in
+the transaction of the command. The row is a plain entity, not an aggregate:
+
+```csharp
+public sealed class ChoreBoard            // what GET /households/{id}/board answers, kept ready
+{
+    public Guid Household { get; set; }
+    public int Chores { get; set; }
+    public int Done { get; set; }
+}
+
+// OnModelCreating: modelBuilder.Entity<ChoreBoard>(b => { b.ToTable("chore_boards"); b.HasKey(board => board.Household); });
+
+public sealed class ChoreBoardProjection(AppDbContext db) : IReadModelProjection<Guid>
+{
+    public async Task<AppResult> RefreshAsync(IReadOnlyCollection<Guid> households, CancellationToken ct)
+    {
+        // A query of its own: it sees what the command saved into the open transaction, and what others committed.
+        var counted = await db.Chores.AsNoTracking()
+            .Where(chore => households.Contains(chore.Household))
+            .GroupBy(chore => chore.Household)
+            .Select(group => new { Household = group.Key, Chores = group.Count(), Done = group.Count(chore => chore.Done) })
+            .ToListAsync(ct);
+
+        foreach (var each in counted)
+        {
+            var board = await db.Boards.FindAsync([each.Household], ct);
+            if (board is null)
+                db.Boards.Add(board = new ChoreBoard { Household = each.Household });
+            board.Chores = each.Chores;
+            board.Done = each.Done;
+        }
+
+        return AppResult.Ok;                // the unit of work saves the rows with the command
+    }
+}
+```
+
+- A handler of the domain event asks for the refresh, `readModels.Refresh<ChoreBoardProjection, Guid>(done.Household)`;
+  the commit runs the projection once with every key the command asked for, after the last domain event handler.
+- Before the projections run, the unit of work takes an advisory lock per key (`pg_advisory_xact_lock`) until the
+  transaction ends: a second command that refreshes the same household waits for the first to commit, so its query
+  reads what the first left and the row never misses a change. The wait is two seconds in all, then the attempt loses
+  the race (`55P03`) and the command repeats. PostgreSQL only: on another database the refreshes of one key are not put
+  in order.
+- Read what the row shows with a query (`AsNoTracking()` or a `Select`), not through aggregates the command has
+  loaded: a tracked aggregate the command only read may be older than the lock.
+- The query reads the row: `db.Boards.AsNoTracking().FirstOrDefaultAsync(board => board.Household == id, ct)`.
 
 ### Without Wolverine
 
@@ -198,6 +251,12 @@ var page = await context.Orders
 ```
 
 The query must be ordered (`OrderBy`), otherwise page boundaries are undefined.
+
+## Upgrading from 0.5.0-preview.11
+
+Nothing to change in the code. New: the commit refreshes the read models a command asked for and locks their keys
+([A read model](#a-read-model)). Guide:
+[From 0.5.0-preview.11 to preview.12](https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md#from-050-preview11-to-preview12).
 
 ## Upgrading from 0.5.0-preview.10
 

@@ -14,6 +14,7 @@ namespace Koto.Testing.Fakes;
 public sealed class InMemoryStore
 {
     private readonly Dictionary<(Type Type, object Id), Row> _rows = [];
+    private readonly Dictionary<(Type Model, object Key), object> _readModels = [];
     private readonly List<IIntegrationEvent> _published = [];
 
     private readonly Dictionary<(Type Type, object Id), SemaphoreSlim> _locks = [];
@@ -53,6 +54,21 @@ public sealed class InMemoryStore
     // Call under Gate.
     internal List<IIntegrationEvent> Sent => _published;
 
+    // The committed rows of the read models (InMemoryReadModel): a copy nobody else holds. Call under Gate.
+    internal Dictionary<(Type Model, object Key), object> ReadModels => _readModels;
+
+    internal object? ReadModel((Type Model, object Key) key)
+    {
+        lock (Gate)
+            return _readModels.GetValueOrDefault(key);
+    }
+
+    internal IReadOnlyList<KeyValuePair<(Type Model, object Key), object>> ReadModelsOf(Type model)
+    {
+        lock (Gate)
+            return [.. _readModels.Where(row => row.Key.Model == model)];
+    }
+
     internal Row? Read((Type Type, object Id) key)
     {
         lock (Gate)
@@ -89,6 +105,10 @@ public sealed class InMemoryStore
 /// <see cref="InMemoryStore.Published"/>, and a rollback drops it;</description></item>
 /// <item><description>a rollback discards the changes, the copies and the events: the next read starts over. A failed
 /// commit (a conflict, a refusal of a domain event handler) does the same.</description></item>
+/// <item><description>it refreshes the read models the command asked for (<see cref="IReadModels"/>, ADR-045) inside
+/// the commit, after the domain event handlers; what a projection writes through an
+/// <see cref="InMemoryReadModel{TKey,TModel}"/> lands with the commit and is dropped by a rollback, and a second unit
+/// of work that refreshes the same key waits for the first to commit, as on PostgreSQL.</description></item>
 /// <item><description>it locks as a database does (<see cref="InMemoryRepository{TAgg,TId}.LockAsync"/>): a lock is held
 /// until the commit or the rollback, another lock waits at most two seconds in all and then loses
 /// the race (<see cref="System.Data.DBConcurrencyException"/>), and a commit that changes a locked aggregate waits for
@@ -107,6 +127,8 @@ public sealed class InMemoryUnitOfWork : IUnitOfWork, IIntegrationEventOutbox, I
     private bool _locked;
     // What this unit of work has read or added, by key: its own instance, and what it was when read.
     private readonly Dictionary<(Type Type, object Id), Tracked> _tracked = [];
+    // The rows of read models this unit of work wrote and has not committed; null: removed.
+    private readonly Dictionary<(Type Model, object Key), object?> _readModels = [];
     private readonly DomainEventDispatcher? _domainEvents;
     private readonly List<IIntegrationEvent> _outbox = [];
     private IReadOnlyList<IDomainEvent> _committedEvents = [];
@@ -240,9 +262,14 @@ public sealed class InMemoryUnitOfWork : IUnitOfWork, IIntegrationEventOutbox, I
     {
         var events = new List<IDomainEvent>();
         if (_domainEvents is not null)
-            await _domainEvents.DispatchAsync(_ => Task.FromResult<IReadOnlyList<IDomainEvent>>(TakeRaised(events)), ct).ConfigureAwait(false);
+        {
+            await _domainEvents.DispatchAsync(
+                _ => Task.FromResult<IReadOnlyList<IDomainEvent>>(TakeRaised(events)), LockReadModelsAsync, ct).ConfigureAwait(false);
+        }
         else
+        {
             TakeRaised(events);
+        }
 
         // An aggregate that was read and is written now waits for the lock another unit of work holds on it, as an
         // UPDATE waits for a locked row; the lock is held until the end of the commit.
@@ -273,11 +300,54 @@ public sealed class InMemoryUnitOfWork : IUnitOfWork, IIntegrationEventOutbox, I
                 _tracked[key] = new Tracked(tracked.Aggregate, row);
             }
 
+            foreach (var (key, model) in _readModels)
+            {
+                if (model is null)
+                    Store.ReadModels.Remove(key);
+                else
+                    Store.ReadModels[key] = ObjectGraph.Copy(model);
+            }
+
+            _readModels.Clear();
             _committedEvents = events;
             Store.Sent.AddRange(_outbox);
             _outbox.Clear();
         }
     }
+
+    // The keys of the read models the commit refreshes, locked like rows: until the transaction ends, two seconds in
+    // all, then the attempt loses the race. The rows the command changed come first, as on the database, where its
+    // writes have locked them before the commit asks for the keys: two commands never wait for each other in a circle
+    // that the database would not have.
+    private async Task LockReadModelsAsync(IReadOnlyList<string> names, CancellationToken ct)
+    {
+        await AcquireAsync(_tracked.Where(entry => entry.Value is { IsWritten: true, Version: not null }).Select(entry => entry.Key), ct).ConfigureAwait(false);
+        await AcquireAsync(names.Select(name => (Type: typeof(ReadModelKey), Id: (object)name)), ct).ConfigureAwait(false);
+    }
+
+    private sealed class ReadModelKey;
+
+    internal object? FindReadModel(Type model, object key)
+    {
+        if (_readModels.TryGetValue((model, key), out var own))
+            return own;
+        return Store.ReadModel((model, key)) is { } committed ? ObjectGraph.Copy(committed) : null;
+    }
+
+    // This unit of work's own rows of the model, then the committed ones it has not written.
+    internal List<object> ReadModelsOf(Type model)
+    {
+        List<object> found = [.. _readModels.Where(row => row.Key.Model == model && row.Value is not null).Select(row => row.Value!)];
+        foreach (var (key, committed) in Store.ReadModelsOf(model))
+        {
+            if (!_readModels.ContainsKey(key))
+                found.Add(ObjectGraph.Copy(committed));
+        }
+
+        return found;
+    }
+
+    internal void SaveReadModel(Type model, object key, object? row) => _readModels[(model, key)] = row;
 
     /// <summary>Holds <paramref name="integrationEvent"/> until the next commit; a rollback drops it.</summary>
     public void Enqueue(IIntegrationEvent integrationEvent)
@@ -314,6 +384,7 @@ public sealed class InMemoryUnitOfWork : IUnitOfWork, IIntegrationEventOutbox, I
         foreach (var tracked in _tracked.Values)
             tracked.Aggregate.ClearDomainEvents();
         _tracked.Clear();
+        _readModels.Clear();
         _outbox.Clear();
         _committedEvents = [];
         EndTransaction();
@@ -453,6 +524,57 @@ public class InMemoryRepository<TAgg, TId> : IRepository<TAgg, TId>
         ArgumentNullException.ThrowIfNull(ids);
         return _unitOfWork.LockAsync(typeof(TAgg), ids.Cast<object>(), ct);
     }
+}
+
+/// <summary>
+/// A read model kept in an <see cref="InMemoryUnitOfWork"/> (ADR-045): one row per <typeparamref name="TKey"/>, not an
+/// aggregate. A row written here lands with the commit of the unit of work and is dropped by its rollback, as a row of
+/// a table written in the transaction of the command; until then only this unit of work sees it. Derive from it to
+/// stand in for the port your projection writes through and your query reads:
+/// <code>
+/// sealed class InMemoryCustomerOrders(InMemoryUnitOfWork unitOfWork)
+///     : InMemoryReadModel&lt;CustomerId, CustomerOrders&gt;(unitOfWork), ICustomerOrdersStore
+/// {
+///     public Task&lt;CustomerOrders?&gt; FindAsync(CustomerId customer, CancellationToken ct) =&gt; Task.FromResult(Find(customer));
+///
+///     public void Save(CustomerOrders orders) =&gt; Save(new CustomerId(orders.CustomerId), orders);
+/// }
+/// </code>
+/// </summary>
+/// <typeparam name="TKey">The key of a row.</typeparam>
+/// <typeparam name="TModel">The row; one "table" per model type.</typeparam>
+public class InMemoryReadModel<TKey, TModel>
+    where TKey : notnull
+    where TModel : class
+{
+    private readonly InMemoryUnitOfWork _unitOfWork;
+
+    /// <summary>A read model that reads and writes through <paramref name="unitOfWork"/>.</summary>
+    public InMemoryReadModel(InMemoryUnitOfWork unitOfWork)
+    {
+        ArgumentNullException.ThrowIfNull(unitOfWork);
+        _unitOfWork = unitOfWork;
+    }
+
+    /// <summary>The row of <paramref name="key"/>: the one this unit of work wrote, otherwise a copy of the committed one; <c>null</c> when there is none.</summary>
+    public TModel? Find(TKey key) => (TModel?)_unitOfWork.FindReadModel(typeof(TModel), key);
+
+    /// <summary>The rows this unit of work sees that match <paramref name="predicate"/>.</summary>
+    public IReadOnlyList<TModel> Where(Func<TModel, bool> predicate)
+    {
+        ArgumentNullException.ThrowIfNull(predicate);
+        return [.. _unitOfWork.ReadModelsOf(typeof(TModel)).Cast<TModel>().Where(predicate)];
+    }
+
+    /// <summary>Writes the row of <paramref name="key"/>, replacing the one there was; it lands with the commit.</summary>
+    public void Save(TKey key, TModel model)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        _unitOfWork.SaveReadModel(typeof(TModel), key, model);
+    }
+
+    /// <summary>Removes the row of <paramref name="key"/> with the commit; nothing happens when there is none.</summary>
+    public void Remove(TKey key) => _unitOfWork.SaveReadModel(typeof(TModel), key, null);
 }
 
 /// <summary>DI registration of the in-memory persistence.</summary>

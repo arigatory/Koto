@@ -126,6 +126,28 @@ public class KotoStartupChecksTests
             .WithMessage($"*{typeof(IGreeter).FullName}*");
     }
 
+    // ── Projections of read models (ADR-045) ──
+
+    [Fact]
+    public void A_projection_of_a_scanned_assembly_is_registered_as_itself()
+    {
+        using var provider = Wired().BuildServiceProvider();
+        using var scope = provider.CreateScope();
+
+        scope.ServiceProvider.GetService<GreetingsProjection>().Should().NotBeNull();
+        scope.ServiceProvider.GetService<IReadModels>().Should().NotBeNull();
+    }
+
+    [Fact]
+    public void A_projection_whose_dependency_is_not_registered_is_refused_at_start()
+    {
+        var services = Wired();
+        services.RemoveAll<IGreeter>();
+
+        Validate(services).Should().Throw<InvalidOperationException>()
+            .WithMessage($"*{typeof(GreetingsProjection).FullName}: *needs {typeof(IGreeter).FullName}*");
+    }
+
     /// <summary>What a request carries (the user); outside a request there is none.</summary>
     private sealed class RequestState
     {

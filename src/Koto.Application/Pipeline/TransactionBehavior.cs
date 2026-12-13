@@ -14,7 +14,9 @@ namespace Koto.Application;
 /// Opens the unit of work (a database transaction held while the handler runs), commits on a successful result and
 /// rolls back on a failure result or a thrown exception: whatever the handler did, raw SQL included, is undone. The
 /// commit runs the domain event handlers in the same transaction (ADR-040); a handler that refuses
-/// (<see cref="DomainEventRefusedException"/>) refuses the command, which is answered with the handler's errors.
+/// (<see cref="DomainEventRefusedException"/>) refuses the command, which is answered with the handler's errors. The
+/// commit then refreshes the read models the command asked for (ADR-045); a projection that refuses
+/// (<see cref="ReadModelRefusedException"/>) refuses the command the same way.
 /// A command never runs inside another command (<see cref="NestedCommandException"/>), so every command owns its
 /// transaction.
 /// <para>
@@ -110,6 +112,12 @@ public sealed class TransactionBehavior<TRequest, TResponse> : IPipelineBehavior
             catch (DomainEventRefusedException refused) when (FromErrors is not null)
             {
                 // A domain event handler refused: the command is refused with its errors, nothing was committed.
+                RetryTelemetry.Attempts(span, attempt);
+                return FromErrors(refused.Errors);
+            }
+            catch (ReadModelRefusedException refused) when (FromErrors is not null)
+            {
+                // A projection of a read model refused: the same answer, and nothing was committed either.
                 RetryTelemetry.Attempts(span, attempt);
                 return FromErrors(refused.Errors);
             }

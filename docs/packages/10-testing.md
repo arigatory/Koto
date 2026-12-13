@@ -1,5 +1,7 @@
 # Koto.Testing — Plan
 
+> **Обновление v0.5.0-preview.12 (ADR-045, спека [17](17-read-models-conditional-get.md)):** `InMemoryReadModel<TKey, TModel>`; карта домена показывает запросы обновления моделей чтения. Актуальное API — README пакета.
+
 **Phase:** 4 | **Status:** DONE (v0.3), пересмотрено в v0.5.0-preview.2
 
 > Это исходный план пакета, он оставлен как история. Актуальный API — в `src/Koto.Testing/README.md`:

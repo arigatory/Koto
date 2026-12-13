@@ -1,6 +1,8 @@
 using Koto.Application;
 using Koto.Domain;
 using System.Data;
+using System.Data.Common;
+using System.Diagnostics;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Wolverine.EntityFrameworkCore;
@@ -20,6 +22,9 @@ namespace Koto.Infrastructure.EFCore;
 ///   <item>saves the changes and hands the domain events the aggregates raised to their handlers
 ///   (<see cref="DomainEventDispatcher"/>, ADR-040), round after round while the handlers raise new ones — a handler sees
 ///   the changes of the command in its queries too;</item>
+///   <item>refreshes the read models the command asked for (<see cref="IReadModels"/>, ADR-045): on PostgreSQL it
+///   first takes an advisory lock per key until the transaction ends, so a second command that refreshes the same key
+///   waits for this one to commit; then each projection runs once and what it wrote is saved;</item>
 ///   <item>lets every <see cref="ICommitParticipant"/> write (the mark of a consumed integration event);</item>
 ///   <item>writes the integration events handed over by <see cref="IIntegrationEventPublisher"/> into Wolverine's outbox
 ///   and commits; Wolverine sends them after the commit. An event without a route (no Kafka topic, no consumer of the
@@ -93,7 +98,7 @@ public class EfCoreUnitOfWork<TContext> : IUnitOfWork, IIntegrationEventOutbox
         {
             // Outside a command (a test that writes its data first) the commit runs in a transaction of its own.
             _transaction ??= await _context.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
-            await _domainEvents.DispatchAsync(SaveAndTakeRaisedAsync, ct).ConfigureAwait(false);
+            await _domainEvents.DispatchAsync(SaveAndTakeRaisedAsync, LockReadModelsAsync, ct).ConfigureAwait(false);
             foreach (var participant in _participants)
                 await participant.BeforeCommitAsync(_transaction.GetDbTransaction(), ct).ConfigureAwait(false);
             await CommitTransactionAsync(ct).ConfigureAwait(false);
@@ -132,6 +137,27 @@ public class EfCoreUnitOfWork<TContext> : IUnitOfWork, IIntegrationEventOutbox
 
         await _context.SaveChangesAsync(ct).ConfigureAwait(false);
         return raised;
+    }
+
+    // One round trip and one statement: an advisory lock per key of a read model, taken in the given order and held
+    // until the transaction ends. One statement, so its two seconds are for all the keys together, as LockAsync's are
+    // for all its rows; then the attempt loses the race (55P03). PostgreSQL only: on another database the refreshes of
+    // one key are not put in order.
+    private async Task LockReadModelsAsync(IReadOnlyList<string> names, CancellationToken ct)
+    {
+        var database = _context.Database;
+        if (!string.Equals(database.ProviderName, "Npgsql.EntityFrameworkCore.PostgreSQL", StringComparison.Ordinal))
+            return;
+
+        var started = Stopwatch.GetTimestamp();
+        try
+        {
+            await database.ExecuteSqlRawAsync(RowLock.ReadModels, [names.ToArray()], ct).ConfigureAwait(false);
+        }
+        catch (DbException e) when (RowLock.RanOut(e, Stopwatch.GetElapsedTime(started)))
+        {
+            throw new ReadModelLockTimeout(e);
+        }
     }
 
     private async Task CommitTransactionAsync(CancellationToken ct)

@@ -35,6 +35,7 @@ public class ShopScenarioTests
             .AddKotoInMemoryPersistence()
             .AddScoped<ICustomerRepository, InMemoryCustomers>()
             .AddScoped<IOrderRepository, InMemoryOrders>()
+            .AddScoped<ICustomerOrdersStore, InMemoryCustomerOrders>()
             .AddSingleton<IPromoCodes>(new PromoCodes(new PromoCode("WELCOME10", DiscountPercent: 10)))
             .AddSingleton<TimeProvider>(_clock);
         _shop = new Scenario(services.BuildServiceProvider());
@@ -96,6 +97,38 @@ public class ShopScenarioTests
         _store.Published.Should().ContainSingle().Which.Should().BeOfType<OrderCancelledIntegrationEvent>()
             .Which.OrderId.Should().Be(orders[0]);
         await _shop.Succeeds(new PlaceOrderCommand(ann, [new("Black tea", 1)]));
+    }
+
+    #region snippet:read-model-test
+    [Fact]
+    public async Task The_orders_of_a_customer_are_kept_ready_and_follow_every_command()
+    {
+        // The read model is refreshed in the transaction of each command, so the next query already sees it.
+        var ann = await _shop.Succeeds(new RegisterCustomerCommand("ann@example.com"));
+        (await _shop.Succeeds(new GetCustomerOrdersQuery(ann))).Should().Be(
+            new CustomerOrders(ann, Placed: 0, Open: 0, Cancelled: 0, LastPlacedAt: null));
+
+        var first = await _shop.Succeeds(new PlaceOrderCommand(ann, [new("Green tea", 1)]));
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        await _shop.Succeeds(new PlaceOrderCommand(ann, [new("Black tea", 1)]));
+        await _shop.Succeeds(new CancelOrderCommand(first, "Changed my mind"));
+
+        (await _shop.Succeeds(new GetCustomerOrdersQuery(ann))).Should().Be(
+            new CustomerOrders(ann, Placed: 2, Open: 1, Cancelled: 1, LastPlacedAt: Noon.AddMinutes(1)));
+        await _shop.Fails<CustomerNotFound>(new GetCustomerOrdersQuery(Guid.NewGuid()));
+    }
+    #endregion
+
+    [Fact]
+    public async Task A_refused_order_leaves_the_read_model_as_it_was()
+    {
+        var ann = await _shop.Succeeds(new RegisterCustomerCommand("ann@example.com"));
+        for (var i = 0; i < Customer.MaxOpenOrders; i++)
+            await _shop.Succeeds(new PlaceOrderCommand(ann, [new("Green tea", 1)]));
+
+        await _shop.Fails<CustomerHasTooManyOpenOrders>(new PlaceOrderCommand(ann, [new("Black tea", 1)]));
+
+        (await _shop.Succeeds(new GetCustomerOrdersQuery(ann))).Placed.Should().Be(Customer.MaxOpenOrders);
     }
 
     [Fact]

@@ -47,3 +47,10 @@ public sealed class LineValidator : AbstractValidator<LineDto>
 {
     public LineValidator() => RuleFor(line => line.Quantity).GreaterThan(0);
 }
+
+/// <summary>A projection of a read model the scan finds; it needs the greeter, as the handler does.</summary>
+public sealed class GreetingsProjection(IGreeter greeter) : IReadModelProjection<string>
+{
+    public Task<AppResult> RefreshAsync(IReadOnlyCollection<string> names, CancellationToken ct) =>
+        Task.FromResult(names.All(name => greeter.Greet(name).Length > 0) ? AppResult.Ok : AppResult.Ok);
+}

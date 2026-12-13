@@ -111,8 +111,31 @@ internal static class RunningCommand
         flow.OutgoingCalls = 0;
         flow.Commit = CommitState.None;
         flow.Transaction = command;
+        flow.Attempt = new object();
         return flow;
     }
+
+    /// <summary>
+    /// The attempt that holds its transaction in this flow, one object per attempt; null outside one. What belongs to
+    /// an attempt (the read models it asked to refresh) is told from the next attempt by it.
+    /// </summary>
+    public static object? Attempt => Live?.Attempt;
+
+    /// <summary>
+    /// Where this flow is when it belongs to a command or to a step of a consumer's message and no attempt of a
+    /// command holds its transaction: a pipeline behavior before the transaction or after it, the time between two
+    /// attempts, a consumer computing its command. Null inside an attempt and outside any command (a test that commits
+    /// by itself). What belongs to an attempt and is asked for here would be dropped when the attempt starts.
+    /// </summary>
+    public static string? OutsideItsTransaction => Live switch
+    {
+        { Attempt: not null } => null,
+        { StartedBy: Starter.Command, Running: { } command } => $"in the pipeline of {command}",
+        { StartedBy: Starter.Consumer, Step: { } step } => step.Command is null
+            ? $"while {step.Consumer} computed its command (ToCommandAsync)"
+            : $"while {step.Consumer} was sending {step.Command.Name}",
+        _ => null,
+    };
 
     /// <summary>The behavior that holds the transaction is about to commit it: the one commit of the attempt.</summary>
     public static void AllowTheCommit(Flow flow) => flow.Commit = CommitState.Allowed;
@@ -128,6 +151,7 @@ internal static class RunningCommand
     public static void EndAttempt(Flow flow)
     {
         flow.Transaction = null;
+        flow.Attempt = null;
         flow.Commit = CommitState.None;
         if (flow.StartedBy == Starter.Attempt)
             flow.Over = true;
@@ -307,6 +331,9 @@ internal static class RunningCommand
 
         /// <summary>The command whose attempt holds its transaction now; null outside one.</summary>
         public Type? Transaction;
+
+        /// <summary>The attempt that holds the transaction now, a new object for each; null outside one.</summary>
+        public object? Attempt;
 
         /// <summary>The step of a consumer's message this flow belongs to; null outside one.</summary>
         public ConsumerStep? Step;

@@ -60,10 +60,11 @@ Operations:
 ## Domain events
 
 - `CustomerRegisteredDomainEvent(CustomerId CustomerId, Email Email)`
+  - handled by `RefreshTheCustomersOrders`
 - `OrderCancelledDomainEvent(OrderId OrderId, string Reason)`
-  - handled by `FreeTheOrderSlot`, `AnnounceTheCancellation`
+  - handled by `FreeTheOrderSlot`, `RefreshTheCustomersOrders`, `AnnounceTheCancellation`
 - `OrderPlacedDomainEvent(OrderId OrderId, CustomerId CustomerId)`
-  - handled by `CountTheOpenOrder`
+  - handled by `CountTheOpenOrder`, `RefreshTheCustomersOrders`
 
 ## Errors
 
@@ -113,6 +114,7 @@ Calls `Order.Cancel`. Raises `OrderCancelledDomainEvent`.
 In the same transaction:
 
 - `OrderCancelledDomainEvent` → `FreeTheOrderSlot`: changes `Customer` (`Customer.ReleaseOrder`)
+- `OrderCancelledDomainEvent` → `RefreshTheCustomersOrders`: refreshes `CustomerOrdersProjection`
 - `OrderCancelledDomainEvent` → `AnnounceTheCancellation`: publishes `OrderCancelledIntegrationEvent`
 
 | Answer | HTTP | Field | Error | From |
@@ -132,6 +134,7 @@ Calls `OrderLine.Create`, `Order.Place`. Raises `OrderPlacedDomainEvent`.
 In the same transaction:
 
 - `OrderPlacedDomainEvent` → `CountTheOpenOrder`: changes `Customer` (`Customer.TakeOrder`)
+- `OrderPlacedDomainEvent` → `RefreshTheCustomersOrders`: refreshes `CustomerOrdersProjection`
 
 | Answer | HTTP | Field | Error | From |
 |---|---|---|---|---|
@@ -148,6 +151,10 @@ In the same transaction:
 `RegisterCustomerCommand(string Email)` → `Guid`
 
 Calls `Email.Create`, `Customer.Register`. Raises `CustomerRegisteredDomainEvent`.
+
+In the same transaction:
+
+- `CustomerRegisteredDomainEvent` → `RefreshTheCustomersOrders`: refreshes `CustomerOrdersProjection`
 
 | Answer | HTTP | Field | Error | From |
 |---|---|---|---|---|
@@ -166,6 +173,14 @@ Calls `Email.Create`, `Customer.Register`. Raises `CustomerRegisteredDomainEvent
 |---|---|---|---|---|
 | `validation.…` | 400 | `page` | rule `GreaterThanOrEqualTo` | validator |
 | `validation.…` | 400 | `pageSize` | rule `InclusiveBetween` | validator |
+
+### GetCustomerOrdersQuery
+
+`GetCustomerOrdersQuery(Guid CustomerId)` → `CustomerOrders`
+
+| Answer | HTTP | Field | Error | From |
+|---|---|---|---|---|
+| `shop.customer.not-found` | 404 |  | `CustomerNotFound` | handler |
 
 ### GetOrderQuery
 

@@ -84,7 +84,7 @@ internal sealed class TransactionWiringCheck(KotoApplicationSettings settings) :
 }
 
 /// <summary>
-/// Every handler and the behaviors around it can be built: reads their constructors and follows registered
+/// Every handler, every projection of a read model and the behaviors around a handler can be built: reads their constructors and follows registered
 /// implementations down, so a missing registration (<c>ILogger&lt;&gt;</c> without <c>AddLogging()</c>, a repository, a
 /// client) stops the start instead of the first command that needs it. Nothing is constructed: a service that reads
 /// the request in its constructor (a current user) is checked outside a request without being called.
@@ -101,7 +101,7 @@ internal sealed class HandlerDependenciesCheck(KotoApplicationSettings settings)
 
         var graph = new ServiceGraph(registered, settings.Services);
         var needsLogging = false;
-        foreach (var handler in DomainEventHandlers())
+        foreach (var handler in DomainEventHandlers().Concat(ReadModelProjections()))
         {
             if (graph.MissingFor(handler) is not { } missing)
                 continue;
@@ -141,6 +141,17 @@ internal sealed class HandlerDependenciesCheck(KotoApplicationSettings settings)
             .Where(d => d.ServiceType.IsGenericType
                         && d.ServiceType.GetGenericTypeDefinition() == typeof(IDomainEventHandler<>)
                         && d.ImplementationType is { } type
+                        && settings.HandlerCheckedAssemblies.Contains(type.Assembly))
+            .Select(d => d.ImplementationType!)
+            .Distinct();
+
+    // The projections of read models AddKotoApplication registered from the checked assemblies, each as itself.
+    private IEnumerable<Type> ReadModelProjections() =>
+        (settings.Services ?? Enumerable.Empty<ServiceDescriptor>())
+            .Where(d => !d.IsKeyedService
+                        && d.ImplementationType is { } type
+                        && d.ServiceType == type
+                        && ServiceCollectionExtensions.IsReadModelProjection(type)
                         && settings.HandlerCheckedAssemblies.Contains(type.Assembly))
             .Select(d => d.ImplementationType!)
             .Distinct();

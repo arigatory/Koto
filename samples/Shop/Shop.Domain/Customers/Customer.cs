@@ -7,7 +7,6 @@ public sealed record CustomerId(Guid Value) : StronglyTypedId<Guid>(Value)
     public static CustomerId New() => new(Guid.NewGuid());
 }
 
-[NoHandler] // nothing in the shop reacts to a registration yet
 public sealed record CustomerRegisteredDomainEvent(CustomerId CustomerId, Email Email) : DomainEvent;
 
 /// <summary>Someone who can place orders.</summary>

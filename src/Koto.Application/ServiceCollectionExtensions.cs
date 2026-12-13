@@ -86,7 +86,8 @@ public static class ServiceCollectionExtensions
 
     /// <summary>
     /// Registers <see cref="CqrsDispatcher"/>, scans <paramref name="assemblies"/> for command, query and domain event
-    /// handlers (<see cref="IDomainEventHandler{TEvent}"/>),
+    /// handlers (<see cref="IDomainEventHandler{TEvent}"/>) and projections of read models
+    /// (<see cref="IReadModelProjection{TKey}"/>, asked for through <see cref="IReadModels"/>),
     /// registers the pipeline behaviors configured via <paramref name="configure"/> and, unless
     /// <see cref="KotoApplicationOptions.ValidateHandlers"/> is disabled, fails fast when a command or
     /// query in those assemblies has no handler, more than one, or a result wrapper as its result type.
@@ -107,6 +108,9 @@ public static class ServiceCollectionExtensions
 
         services.TryAddScoped<ICqrsDispatcher, CqrsDispatcher>();
         services.TryAddScoped<DomainEventDispatcher>();
+        // The refreshes of read models a command asks for; the dispatcher of the scope runs them at the commit.
+        services.TryAddScoped<ReadModelRequests>();
+        services.TryAddScoped<IReadModels>(provider => provider.GetRequiredService<ReadModelRequests>());
         // Handlers take the time from a TimeProvider; a registered one (a fake clock in tests) wins.
         services.TryAddSingleton(TimeProvider.System);
         RegisterAssemblies(services, assemblies);
@@ -142,6 +146,9 @@ public static class ServiceCollectionExtensions
         {
             foreach (var iface in type.GetInterfaces().Where(IsHandlerInterface))
                 services.AddTransient(iface, type);
+            // A projection is asked for by its own type (IReadModels.Refresh<TProjection, TKey>).
+            if (IsReadModelProjection(type))
+                services.TryAddTransient(type);
         }
 
         if (options.ValidateHandlers)
@@ -173,6 +180,9 @@ public static class ServiceCollectionExtensions
         services.AddSingleton(created);
         return created;
     }
+
+    internal static bool IsReadModelProjection(Type type) =>
+        type.GetInterfaces().Any(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IReadModelProjection<>));
 
     internal static bool IsHandlerInterface(Type t) =>
         t.IsGenericType && t.GetGenericTypeDefinition() is { } def &&

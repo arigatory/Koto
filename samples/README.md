@@ -11,12 +11,13 @@ samples/Shop/
     Customers/         Customer, Email, the rules an email can break
     Orders/            Order, OrderLine, the rules an order can break, what happened to it
   Shop.Application/    the use cases — one file per use case
-    Customers/         RegisterCustomer; what an order placed or cancelled changes about its customer (OpenOrders)
+    Customers/         RegisterCustomer; what an order placed or cancelled changes about its customer (OpenOrders);
+                       the orders of a customer kept ready for reading (CustomerOrders, a read model)
     Orders/            PlaceOrder, CancelOrder, GetOrder, FindOrders, ApplyPromoCode (an outcome),
                        AnnounceTheCancellation (an integration event)
   Shop.Api/            routes, wiring, storage (in memory, so it runs anywhere)
-  Shop.Tests/          the rules as sentences, handlers over in-memory storage, a Scenario, the promo code over HTTP,
-                       eight one-line tests of the structure (the domain map is one)
+  Shop.Tests/          the rules as sentences, handlers over in-memory storage, a Scenario, the promo code and the
+                       read model over HTTP, eight one-line tests of the structure (the domain map is one)
   docs/domain-map.md   generated from the code by a test — never edited by hand
 ```
 
@@ -57,7 +58,7 @@ all but one class without Docker; `load/w5.sh` and `load/w6.sh` are the acceptan
 [`Shop.Behaviour.Tests`](Shop.Behaviour.Tests/ShopBehaviour.cs) runs the same HTTP scenarios against
 both, so the comparison is between two programs that do the same thing.
 
-The two are close in size (the promo code exists only in `Shop`). The difference is where the complexity lives:
+The two are close in size (the promo code and the read model exist only in `Shop`). The difference is where the complexity lives:
 
 | | With Koto | Without |
 |---|---|---|

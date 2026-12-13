@@ -6,8 +6,9 @@ namespace Koto.Application;
 /// opens it before the handler, commits a success and rolls back a failure.
 /// <para>
 /// A commit hands the raised domain events to their handlers inside the open transaction
-/// (<see cref="DomainEventDispatcher"/>, ADR-040), lets every <see cref="ICommitParticipant"/> write, puts the
-/// integration events into the outbox and commits: all of it or nothing.
+/// (<see cref="DomainEventDispatcher"/>, ADR-040), refreshes the read models the command asked for
+/// (<see cref="IReadModels"/>, ADR-045), lets every <see cref="ICommitParticipant"/> write, puts the integration
+/// events into the outbox and commits: all of it or nothing.
 /// </para>
 /// </summary>
 public interface IUnitOfWork
@@ -17,6 +18,7 @@ public interface IUnitOfWork
 
     /// <summary>Handles the raised domain events and commits the transaction (opening one if none is open).</summary>
     /// <exception cref="DomainEventRefusedException">A domain event handler refused; nothing was committed.</exception>
+    /// <exception cref="ReadModelRefusedException">A projection of a read model refused; nothing was committed.</exception>
     Task CommitAsync(CancellationToken ct = default);
 
     /// <summary>Rolls back the transaction and forgets what the attempt left in memory.</summary>

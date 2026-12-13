@@ -194,6 +194,40 @@ streams, in the same transaction (ADR-040), as `EfCoreUnitOfWork` does: a handle
 aggregate (its events are handled in the next round) and publish integration events; a refusal rolls everything back.
 Until the commit the repository returns a staged aggregate as it is now, so a handler sees the command's change.
 
+## Read models over several streams
+
+Marten's own projections (`InlineProjection`, `AsyncProjection`) build a document from the events of one stream. A
+document that shows several aggregates is a read model of Koto.Application (ADR-045): a handler of the domain event asks
+for its refresh, `readModels.Refresh<CrewSheetProjection, CrewId>(crew)`, and the commit runs the projection once,
+after the last domain event handler, in the same transaction:
+
+```csharp
+public sealed class CrewSheetProjection(
+    IEventSourcedRepository<Crew, CrewId> crews, IEventSourcedRepository<Job, JobId> jobs, IDocumentSession session)
+    : IReadModelProjection<CrewId>
+{
+    public async Task<AppResult> RefreshAsync(IReadOnlyCollection<CrewId> keys, CancellationToken ct)
+    {
+        foreach (var key in keys)
+        {
+            var crew = (await crews.GetByIdAsync(key, ct))!;      // a staged aggregate as it is now, otherwise its stream
+            var done = 0;
+            foreach (var id in crew.Jobs)
+                if ((await jobs.GetByIdAsync(new JobId(id), ct))!.Done) done++;
+
+            session.Store(new CrewSheet { Id = key.Value, Jobs = crew.Jobs.Count, Done = done });   // written with the streams
+        }
+
+        return AppResult.Ok;
+    }
+}
+```
+
+Before the projections run, the unit of work takes an advisory lock per key until the transaction ends, so a second
+command that refreshes the same key waits for the first to commit and reads its events (two seconds in all, then the
+attempt loses the race and the command repeats). The document type is registered like every other
+(`opts.Schema.For<CrewSheet>()`).
+
 ## Long streams
 
 `GetByIdAsync` replays the whole stream (about 30 ms for 5 000 events on a laptop). For aggregates with long
@@ -218,6 +252,12 @@ await unitOfWork.CommitAsync(ct);   // MartenUnitOfWork, registered by AddKotoMa
 
 `Append` is the only way to save: the unit of work writes the streams at commit. The uncommitted events of the
 aggregates are cleared only after the commit succeeds; `RollbackAsync` discards everything that was staged.
+
+## Upgrading from 0.5.0-preview.11
+
+Nothing to change in the code. New: the commit refreshes the read models a command asked for and locks their keys
+([Read models over several streams](#read-models-over-several-streams)). Guide:
+[From 0.5.0-preview.11 to preview.12](https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md#from-050-preview11-to-preview12).
 
 ## Upgrading from 0.5.0-preview.10
 

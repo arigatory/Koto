@@ -21,6 +21,7 @@ dotnet add package Koto.Testing --prerelease
 | `DomainMap` | The domain as a specification in Markdown: what each operation refuses with and raises, what each command answers and with which HTTP status — generated from the code and kept current by a test |
 | `Scenario` | A story of commands and queries played through the real pipeline, each outcome checked on the spot |
 | `InMemoryUnitOfWork` / `InMemoryRepository<TAgg, TId>` / `AddKotoInMemoryPersistence()` | In-memory storage that behaves like a database: each unit of work reads its own copy of an aggregate, writes land on commit, a commit runs the `IDomainEventHandler<T>`s of the raised events first (registered through `AddKotoInMemoryPersistence`, ADR-040), a rollback leaves nothing, and a commit over a change committed first throws `DBConcurrencyException`, and a commit that adds an id already stored throws a `DbException` with `SqlState` 23505 — like PostgreSQL, so the command is repeated and answers by its own rule, or `general.aggregate.already-exists` after the last attempt. A commit of the unit of work in the flow of a Wolverine handler outside a command throws, as on EF Core and Marten. The unit of work is also the outbox (`IIntegrationEventPublisher`): an integration event leaves with the commit into `InMemoryStore.Published`, and a refused command publishes nothing. For handler tests, scenarios and prototypes |
+| `InMemoryReadModel<TKey, TModel>` | A read model in the same storage (ADR-045): a row written by a projection lands with the commit of the unit of work and is dropped by its rollback; the commit refreshes the read models the command asked for and lets one unit of work at a time refresh a key, as the database does |
 
 Namespaces: `Koto.Testing.Assertions`, `.Aggregates`, `.Architecture`, `.Catalog`, `.Fakes`, `.Scenarios`.
 
@@ -260,6 +261,9 @@ internal sealed class InMemoryOrders(InMemoryUnitOfWork unitOfWork) : InMemoryRe
         var found = Where(order => cancelled is null || order.IsCancelled == cancelled).OrderByDescending(order => order.PlacedAt).ToList();
         return Task.FromResult(new PagedList<Order>([.. found.Skip((page - 1) * pageSize).Take(pageSize)], page, pageSize, found.Count));
     }
+
+    public Task<IReadOnlyList<Order>> OfCustomerAsync(CustomerId customer, CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<Order>>([.. Where(order => order.CustomerId == customer)]);
 }
 ```
 <!-- /snippet -->
@@ -328,7 +332,56 @@ public class CancelOrderTests
 and their integration events too, register `AddKotoInMemoryPersistence()` and play the commands as a `Scenario`; what
 the commits published is in `InMemoryStore.Published`.
 
+### A read model
+
+A read model of the service (`IReadModelProjection<TKey>`, Koto.Application) gets its table from
+`InMemoryReadModel<TKey, TModel>`: `Find`, `Where`, `Save` and `Remove` over the same unit of work. A row lands with the
+commit and a refused command leaves none, so a scenario reads what a client would:
+
+<!-- snippet:koto/in-memory-read-model -->
+```csharp
+internal sealed class InMemoryCustomerOrders(InMemoryUnitOfWork unitOfWork)
+    : InMemoryReadModel<CustomerId, CustomerOrders>(unitOfWork), ICustomerOrdersStore
+{
+    public Task<CustomerOrders?> FindAsync(CustomerId customer, CancellationToken ct = default) => Task.FromResult(Find(customer));
+
+    public void Save(CustomerOrders orders) => Save(new CustomerId(orders.CustomerId), orders);
+}
+```
+<!-- /snippet -->
+
+<!-- snippet:koto/read-model-test -->
+```csharp
+[Fact]
+public async Task The_orders_of_a_customer_are_kept_ready_and_follow_every_command()
+{
+    // The read model is refreshed in the transaction of each command, so the next query already sees it.
+    var ann = await _shop.Succeeds(new RegisterCustomerCommand("ann@example.com"));
+    (await _shop.Succeeds(new GetCustomerOrdersQuery(ann))).Should().Be(
+        new CustomerOrders(ann, Placed: 0, Open: 0, Cancelled: 0, LastPlacedAt: null));
+
+    var first = await _shop.Succeeds(new PlaceOrderCommand(ann, [new("Green tea", 1)]));
+    _clock.Advance(TimeSpan.FromMinutes(1));
+    await _shop.Succeeds(new PlaceOrderCommand(ann, [new("Black tea", 1)]));
+    await _shop.Succeeds(new CancelOrderCommand(first, "Changed my mind"));
+
+    (await _shop.Succeeds(new GetCustomerOrdersQuery(ann))).Should().Be(
+        new CustomerOrders(ann, Placed: 2, Open: 1, Cancelled: 1, LastPlacedAt: Noon.AddMinutes(1)));
+    await _shop.Fails<CustomerNotFound>(new GetCustomerOrdersQuery(Guid.NewGuid()));
+}
+```
+<!-- /snippet -->
+
+With `AddKotoInMemoryPersistence()` the commit runs the projections once, after the domain event handlers, and two
+commands that refresh one key at the same time wait for each other (two seconds in all, then the attempt loses the
+race), so `Concurrently.SendAsync` shows on the double what the database would. The domain map says which read model a
+handler asks to refresh: `OrderPlacedDomainEvent` → `RefreshTheCustomersOrders`: refreshes `CustomerOrdersProjection`.
+
 ## Upgrading
+
+From 0.5.0-preview.11 to preview.12: nothing to change. New: `InMemoryReadModel<TKey, TModel>`; the in-memory unit of
+work refreshes read models inside the commit; the domain map shows the read models a handler or a command asks to
+refresh (run the tests once and commit the rewritten `docs/domain-map.md` when your service has them).
 
 From 0.5.0-preview.10 to preview.11: `LockAsync` of `InMemoryRepository` waits two seconds in all, as the database does
 now; before, it waited two seconds for each aggregate.

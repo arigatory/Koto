@@ -9,8 +9,8 @@ namespace Koto.Testing.Tests;
 
 /// <summary>
 /// ADR-040: a command's domain events are handled in its transaction. The map follows the chain — the command, the
-/// events it raises, their handlers, what those change, refuse and publish — and lays the handlers' refusals at the
-/// command's door, because they are the command's answers.
+/// events it raises, their handlers, what those change, refuse and publish, which read models they ask to refresh
+/// (ADR-045) — and lays the handlers' refusals at the command's door, because they are the command's answers.
 /// </summary>
 public class DomainMapReactionsTests
 {
@@ -32,7 +32,7 @@ public class DomainMapReactionsTests
             - `PointsSent` → `CreditTheRecipient`: changes `Account` (`Account.Receive`); raises `PointsReceived`
               - `PointsReceived` → `RecordTheReceipt`: changes `Ledger` (`Ledger.Record`); raises `ReceiptRecorded`
                 - `ReceiptRecorded` → `TopUpOnReceipt`: changes `Account` (`Account.Receive`); raises `PointsReceived` (a loop: the commit stops it)
-            - `PointsSent` → `AddToTheStatement`
+            - `PointsSent` → `AddToTheStatement`: refreshes `StatementProjection`
 
             """);
     }
