@@ -1,0 +1,31 @@
+skills/koto/references/dotnet-service.md
+  s_7aec302a0f678f::t_bd494f1c1522fa 47
+skills/koto/references/error-model.md
+  s_7aec302a0f678f::t_bd494f1c1522fa 1
+src/Koto.EventSourcing.Marten/README.md
+  s_7aec302a0f678f::t_bd494f1c1522fa 8
+src/Koto.Infrastructure.Http/README.md
+  s_7aec302a0f678f::t_bd494f1c1522fa 8
+src/Koto.Infrastructure.EFCore/README.md
+  s_7aec302a0f678f::t_bd494f1c1522fa 8
+src/Koto.Validation/README.md
+  s_7aec302a0f678f::t_bd494f1c1522fa 11
+src/Koto.Application/README.md
+  s_7aec302a0f678f::t_bd494f1c1522fa 10
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ced4d3c1744284c1c4444573a595e1773ff71e21",
+  "prompts": {},
+  "sessions": {
+    "s_7aec302a0f678f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "39bc28fb-acc4-4f4c-8cd8-d4e21b09f8e2",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Ivan Panchenko <arigatory@gmail.com>"
+    }
+  }
+}
