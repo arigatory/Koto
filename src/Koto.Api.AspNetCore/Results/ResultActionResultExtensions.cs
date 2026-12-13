@@ -7,7 +7,9 @@ namespace Koto.Api.AspNetCore;
 /// <summary>
 /// Maps <see cref="AppResult{T}"/> to MVC action results (ADR-041): on success the result itself with 200, or 204
 /// without a body when there is no value; on failure the Koto <see cref="Envelope{T}"/> with the status chosen by
-/// <see cref="KotoApiOptions"/>.
+/// <see cref="KotoApiOptions"/>. A success with a body answered to a GET is conditional (ADR-046,
+/// <see cref="KotoApiOptions.ConditionalGet"/>): in such a request the result is an <see cref="OkObjectResult"/> of a
+/// derived type; outside a routed GET it is <see cref="OkObjectResult"/> itself.
 /// </summary>
 public static class ResultActionResultExtensions
 {
@@ -18,12 +20,18 @@ public static class ResultActionResultExtensions
         ArgumentNullException.ThrowIfNull(controller);
         if (result.IsFailure)
             return Refusal(result.Errors, result.ResolveStatusCode(controller.HttpContext), controller, correlationId);
-        return result.Value switch
+        switch (result.Value)
         {
-            NoBody => controller.NoContent(),
-            Outcome outcome => throw OutcomeAnswers.NotAnAnswer(outcome),
-            var value => controller.Ok(value),
-        };
+            case NoBody:
+                return controller.NoContent();
+            case Outcome outcome:
+                throw OutcomeAnswers.NotAnAnswer(outcome);
+            default:
+                // To a GET the body goes with an ETag, or not at all when the client has it (ADR-046).
+                return controller.HttpContext is { } httpContext && ConditionalGet.AppliesTo(httpContext)
+                    ? new ConditionalGet.OkActionResult(result.Value)
+                    : controller.Ok(result.Value);
+        }
     }
 
     /// <summary>

@@ -8,7 +8,8 @@ success, the Koto **Envelope** on a refusal — from **Minimal APIs**, **MVC con
 
 - `ToHttpResult()` / `ToHttpResultAsync()` — `AppResult<T>` → `IResult`: `Ok<T>` (200), `NoContent` (204 for `AppResult`), the envelope on failure (Minimal API)
 - `ToActionResult()` / `ToActionResultAsync()` — `AppResult<T>` → `ActionResult<T>`; `AppResult` → `IActionResult` (204) (MVC)
-- `KotoApiOptions` — the coarse error → HTTP status classifier and the guard mode
+- `KotoApiOptions` — the coarse error → HTTP status classifier, the guard mode and the switch of the conditional GET
+- A conditional GET: a success with a body answered to a GET carries an `ETag`, and a client that has it gets 304 ([below](#a-get-is-conditional)); `[NoConditionalGet]` turns it off for an endpoint
 - `EnrichmentGuard` — fails fast (Development) when a handler forgot a fuller typed error
 - `ServerError` — the error behind every 500 (`general.server.internal-error`)
 - `KotoJson.UseStrictBinding()` — a non-nullable property of a request (and a `Dictionary<string, string>` value) is required (`general.value.is-required` + `field`)
@@ -63,6 +64,33 @@ MVC controller:
 public Task<ActionResult<Guid>> Place(PlaceOrderCommand cmd, CancellationToken ct)
     => _dispatcher.SendAsync(cmd, ct).ToActionResultAsync(this);
 ```
+
+## A GET is conditional
+
+A success with a body that `ToHttpResult` or `ToActionResult` answers to a GET carries a weak `ETag` computed from the
+bytes of the body and `Cache-Control: private, no-cache`
+([ADR-046](https://github.com/arigatory/Koto/blob/main/adr/ADR-046-conditional-get.md)); a request whose
+`If-None-Match` names that tag (or `*`) gets `304 Not Modified` without a body, with the same two headers. The client
+keeps the answer and asks before every reuse; the endpoint still runs, what is saved is the body on the wire.
+
+```csharp
+app.MapGet("/customers/{id}/orders", (Guid id, ICqrsDispatcher dispatcher, HttpContext ctx, CancellationToken ct)
+    => dispatcher.QueryAsync(new GetCustomerOrdersQuery(id), ct).ToHttpResultAsync(ctx));   // 200 + ETag, or 304
+
+app.MapGet("/orders/export", …).WithMetadata(new NoConditionalGetAttribute());              // not this one
+
+[HttpGet("export")] [NoConditionalGet]                                                       // MVC: an action or a controller
+public Task<ActionResult<OrdersExport>> Export(CancellationToken ct) => …
+
+builder.Services.AddKotoAspNetCore(o => o.ConditionalGet = false);                           // the whole service
+```
+
+A refusal, a `204` and an answer to another method are not touched; a `Cache-Control` the endpoint set itself stays,
+and an answer that already has an `ETag` is left alone. The body is held in memory until the tag is known, so an
+endpoint with a large or streamed answer turns it off. In a routed GET `ToHttpResult` returns a wrapper of `Ok<T>` with
+the same value and status (`IValueHttpResult<T>`, `IStatusCodeHttpResult`), and `ToActionResult` an `OkObjectResult` of
+a derived type, so the filters of MVC see it as before; outside a routed request (a unit test over a bare
+`HttpContext`) both return `Ok<T>` and `OkObjectResult` themselves.
 
 ## Steps around a command and a command with an outcome
 
@@ -197,6 +225,13 @@ error of type `X` — `MeetupFullWithAlternative(MeetupFull Cause, Guid Alternat
 | anything else, including hosts without `IHostEnvironment` | log a warning, send the response as is |
 
 Override with `o.EnrichmentGuard = EnrichmentGuardMode.Off / Warn / Throw`.
+
+## Upgrading from 0.5.0-preview.11
+
+- A success with a body answered to a GET carries an `ETag` and `Cache-Control: private, no-cache`, and a request that
+  names the tag in `If-None-Match` gets `304 Not Modified` ([A GET is conditional](#a-get-is-conditional)). Nothing to
+  change in the code. Turn it off with `[NoConditionalGet]` or `o.ConditionalGet = false`. Guide:
+  [From 0.5.0-preview.11 to preview.12](https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md#from-050-preview11-to-preview12).
 
 ## Upgrading from 0.5.0-preview.9
 

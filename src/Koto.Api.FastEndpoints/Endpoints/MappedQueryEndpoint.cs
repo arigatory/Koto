@@ -8,7 +8,8 @@ namespace Koto.Api.FastEndpoints.Endpoints;
 /// Override <see cref="ToQuery"/> to build the query from the bound request <em>and</em> server-side
 /// endpoint context (<c>User</c>, <c>Route&lt;T&gt;()</c>, headers) — e.g. a "get my …" query whose owner
 /// id comes from the caller's claims rather than the request.
-/// Success answers 200 with the <typeparamref name="TResult"/> itself; a failure the envelope, as <see cref="QueryEndpoint{TQuery,TResult}"/>.
+/// Success answers 200 with the <typeparamref name="TResult"/> itself (conditional to a GET, ADR-046); a failure the
+/// envelope, as <see cref="QueryEndpoint{TQuery,TResult}"/>.
 /// </summary>
 /// <typeparam name="TRequest">The HTTP request model (what the client sends).</typeparam>
 /// <typeparam name="TQuery">The dispatched query type.</typeparam>
@@ -22,6 +23,6 @@ public abstract class MappedQueryEndpoint<TRequest, TQuery, TResult> : Endpoint<
 
     /// <inheritdoc/>
     public sealed override async Task HandleAsync(TRequest req, CancellationToken ct) =>
-        await this.SendAppResultAsync(await Resolve<App.ICqrsDispatcher>().QueryAsync<TResult>(ToQuery(req), ct).ConfigureAwait(false), ct)
+        await this.SendQueryResultAsync(await Resolve<App.ICqrsDispatcher>().QueryAsync<TResult>(ToQuery(req), ct).ConfigureAwait(false), ct)
             .ConfigureAwait(false);
 }

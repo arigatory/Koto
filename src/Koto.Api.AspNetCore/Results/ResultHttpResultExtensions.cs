@@ -8,7 +8,10 @@ namespace Koto.Api.AspNetCore;
 /// Maps <see cref="AppResult{T}"/> to Minimal API <see cref="IResult"/>s (ADR-041): on success the result itself with
 /// 200, or 204 without a body when there is no value; on failure the Koto <see cref="Envelope{T}"/> with the status
 /// chosen by <see cref="KotoApiOptions"/>. Only application results are accepted: the handler decides what leaves the
-/// use case.
+/// use case. A success with a body answered to a GET is conditional (ADR-046, <see cref="KotoApiOptions.ConditionalGet"/>):
+/// it carries an <c>ETag</c>, and a request that names it in <c>If-None-Match</c> gets 304 without a body. In such a
+/// request the result is a wrapper of <c>Ok&lt;T&gt;</c> with the same value and status (<see cref="IValueHttpResult{TValue}"/>,
+/// <see cref="IStatusCodeHttpResult"/>); outside a routed GET it is <c>Ok&lt;T&gt;</c> itself.
 /// </summary>
 public static class ResultHttpResultExtensions
 {
@@ -19,12 +22,17 @@ public static class ResultHttpResultExtensions
         ArgumentNullException.ThrowIfNull(httpContext);
         if (result.IsFailure)
             return Refusal(result.Errors, result.ResolveStatusCode(httpContext), httpContext, correlationId);
-        return result.Value switch
+        switch (result.Value)
         {
-            NoBody => TypedResults.NoContent(),
-            Outcome outcome => throw OutcomeAnswers.NotAnAnswer(outcome),
-            var value => TypedResults.Ok(value),
-        };
+            case NoBody:
+                return TypedResults.NoContent();
+            case Outcome outcome:
+                throw OutcomeAnswers.NotAnAnswer(outcome);
+            default:
+                // To a GET the body goes with an ETag, or not at all when the client has it (ADR-046).
+                var ok = TypedResults.Ok(result.Value);
+                return ConditionalGet.AppliesTo(httpContext) ? new ConditionalGet.OkResult<T>(ok) : ok;
+        }
     }
 
     /// <summary>

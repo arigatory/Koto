@@ -9,7 +9,7 @@ FastEndpoints integration for Koto DDD building blocks. Builds on **Koto.Api.Asp
 |---|---|
 | `CommandEndpoint<TCommand>` | Dispatches a void command → 204 without a body |
 | `CommandEndpoint<TCommand, TResult>` | Dispatches a result command → 200 with the result |
-| `QueryEndpoint<TQuery, TResult>` | Dispatches a query → 200 with the result |
+| `QueryEndpoint<TQuery, TResult>` | Dispatches a query → 200 with the result; to a GET with an `ETag`, and 304 without a body for a client that has it ([below](#a-get-is-conditional)) |
 | `MappedCommandEndpoint<TRequest, TCommand[, TResult]>` | Maps an HTTP request DTO to a command via `ToCommand` — keeps server-derived fields out of the wire contract |
 | `CommandEndpoint<TCommand, TOutcome, TResult>`, `MappedCommandEndpoint<TRequest, TCommand, TOutcome, TResult>` | A command that succeeds with an `Outcome` (Koto.Domain): `Answer(outcome)` says what the client hears for each — the `TResult` with 200, `NoBody` with 204, or an error |
 | `CheckAsync` / `AfterAsync` on every command endpoint | The steps of the HTTP boundary around the command: before it (a refusal is the answer), after it (sees the command and its result) |
@@ -76,6 +76,73 @@ public class GetOrderEndpoint : QueryEndpoint<GetOrderQuery, OrderDto>
     }
 }
 ```
+
+## A GET is conditional
+
+A query endpoint answers a GET with the result, an `ETag` and `Cache-Control: private, no-cache`
+([ADR-046](https://github.com/arigatory/Koto/blob/main/adr/ADR-046-conditional-get.md)); a client that sends the tag
+back in `If-None-Match` gets `304 Not Modified` without a body while the answer is the same:
+
+```http
+GET /customers/7c9e…/orders
+200 OK
+ETag: W/"q2c0mYzq9xNq1uXkq0mJ8A"
+Cache-Control: private, no-cache
+{ "customerId": "7c9e…", "placed": 2, "open": 1, "cancelled": 1, "lastPlacedAt": "2026-11-29T12:01:00+00:00" }
+
+GET /customers/7c9e…/orders
+If-None-Match: W/"q2c0mYzq9xNq1uXkq0mJ8A"
+304 Not Modified
+ETag: W/"q2c0mYzq9xNq1uXkq0mJ8A"
+Cache-Control: private, no-cache
+```
+
+<!-- snippet:koto/conditional-get-test -->
+```csharp
+[Fact]
+public async Task A_client_that_has_the_answer_is_not_sent_it_again_until_it_changes()
+{
+    var ann = await (await _http.PostAsJsonAsync("/customers", new { email = $"{Guid.NewGuid():N}@example.com" })).Content.ReadFromJsonAsync<Guid>();
+
+    var first = await _http.GetAsync($"/customers/{ann}/orders");
+    first.StatusCode.Should().Be(HttpStatusCode.OK);
+    (await first.Content.ReadFromJsonAsync<CustomerOrders>())!.Placed.Should().Be(0);
+
+    // The client sends the tag it has: nothing changed, so there is no body to send.
+    var again = await Get($"/customers/{ann}/orders", ifNoneMatch: first.Headers.ETag!.ToString());
+    again.StatusCode.Should().Be(HttpStatusCode.NotModified);
+    (await again.Content.ReadAsByteArrayAsync()).Should().BeEmpty();
+
+    // An order is placed: the read model is refreshed in its transaction, and the same tag now gets the new answer.
+    (await _http.PostAsJsonAsync("/orders", new { customerId = ann, lines = new[] { new { product = "Green tea", quantity = 1 } } }))
+        .StatusCode.Should().Be(HttpStatusCode.OK);
+    var changed = await Get($"/customers/{ann}/orders", ifNoneMatch: first.Headers.ETag.ToString());
+    changed.StatusCode.Should().Be(HttpStatusCode.OK);
+    (await changed.Content.ReadFromJsonAsync<CustomerOrders>())!.Placed.Should().Be(1);
+    changed.Headers.ETag.Should().NotBe(first.Headers.ETag);
+}
+```
+<!-- /snippet -->
+
+- The tag is computed from the bytes of the body (SHA-256, its first 16 bytes), so nothing in the query or its result
+  has to carry a version. It is weak: a proxy that compresses the answer changes its bytes, not its meaning, and
+  `If-None-Match` compares tags weakly. `*` matches any answer.
+- `private, no-cache`: only the client keeps the answer, and it asks before every reuse. A browser does that by itself;
+  the query still runs on the server, what is saved is the body on the wire and the work of reading it again.
+- A refusal (the envelope), a `204`, an answer to another method (a query sent with `Post`) are sent as before. A
+  `Cache-Control` the endpoint set itself stays; an answer that already has an `ETag` is left alone.
+- The body is held in memory until the tag is known. Turn it off for an endpoint whose answer is large or must not be
+  kept by the client, and for the whole service:
+
+```csharp
+[NoConditionalGet]                                             // this endpoint
+public sealed class ExportOrdersEndpoint : QueryEndpoint<ExportOrdersQuery, OrdersExport> { … }
+
+builder.Services.AddKotoApi(o => o.ConditionalGet = false);    // the whole service
+```
+
+A client on another origin that reads `ETag` or sets `If-None-Match` itself needs both allowed by CORS; a browser
+checking its own cache does not.
 
 ## Commands and queries without parameters
 
@@ -305,6 +372,14 @@ host, run the classes one after another:
 A unit test with FastEndpoints' `Factory.Create` in the same assembly takes services from the last mapped host: after
 that host is disposed it throws `ObjectDisposedException`. Keep a host alive for the test, or move such tests to an
 assembly that starts no host.
+
+## Upgrading from 0.5.0-preview.11
+
+- A query endpoint answers a GET with an `ETag` and `Cache-Control: private, no-cache`, and `304 Not Modified` without
+  a body to a request that names the tag in `If-None-Match` ([A GET is conditional](#a-get-is-conditional)). Nothing to
+  change in the code; a client that does not know the headers gets the same `200` as before. Turn it off with
+  `[NoConditionalGet]` or `AddKotoApi(o => o.ConditionalGet = false)`. Guide:
+  [From 0.5.0-preview.11 to preview.12](https://github.com/arigatory/Koto/blob/main/docs/migrations/0.4-to-0.5.md#from-050-preview11-to-preview12).
 
 ## Upgrading from 0.5.0-preview.9
 

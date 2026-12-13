@@ -1,5 +1,7 @@
 # Koto.Api.FastEndpoints — Plan
 
+> **Обновление v0.5.0-preview.12 (ADR-046, спека [17](17-read-models-conditional-get.md)):** GET-ответ `QueryEndpoint` и `MappedQueryEndpoint` условный: `ETag`, `Cache-Control: private, no-cache`, `304` на `If-None-Match`. Актуальное API — README пакета.
+
 > **Обновление v0.5.0-preview.1 (ADR-026, спека [16](16-error-model-envelope.md)):** эндпоинты отвечают `Envelope<TResult>` (void — `Envelope<object?>`), `UseKotoFastEndpoints()` переводит ошибки биндинга в конверт, `GlobalExceptionHandler` пишет конверт с 500; `SendCommandAsync`/`SendQueryAsync` удалены. Актуальное API — README пакета.
 
 **Phase:** 3 | **Status:** DONE (mapped endpoints + claims helper — v0.2.0-preview.1)

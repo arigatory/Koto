@@ -16,6 +16,11 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
 
+  <!-- The query endpoints of Koto.Api.FastEndpoints send their answer through the same conditional GET (ConditionalGet) as ToHttpResult. -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="Koto.Api.FastEndpoints" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\Koto.Domain\Koto.Domain.csproj" />
     <ProjectReference Include="..\Koto.Application\Koto.Application.csproj" />

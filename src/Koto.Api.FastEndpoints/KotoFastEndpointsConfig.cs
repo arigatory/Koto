@@ -237,6 +237,9 @@ public static partial class KotoFastEndpointsConfig
             definition.PreProcessors(Order.Before, new RequiredWithoutBody());
         if (!IsKotoEndpoint(definition.EndpointType))
             return;
+        // [NoConditionalGet] on the endpoint class reaches the request as metadata of its route (ADR-046).
+        if (definition.EndpointType.GetCustomAttributes(typeof(NoConditionalGetAttribute), inherit: true) is [NoConditionalGetAttribute off, ..])
+            definition.Description(builder => builder.WithMetadata(off));
         definition.Description(builder =>
         {
             builder.ClearDefaultProduces(StatusCodes.Status200OK, StatusCodes.Status204NoContent, StatusCodes.Status400BadRequest);

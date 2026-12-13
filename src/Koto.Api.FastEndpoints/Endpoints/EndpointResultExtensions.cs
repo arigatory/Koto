@@ -36,6 +36,19 @@ internal static class EndpointResultExtensions
     }
 
     /// <summary>
+    /// Answers a query: as <see cref="SendAppResultAsync{TResult}"/>, and a success with a body answered to a GET is
+    /// conditional (ADR-046): it carries an <c>ETag</c>, and a request that names it in <c>If-None-Match</c> gets 304
+    /// without a body. <see cref="KotoApiOptions.ConditionalGet"/> and <see cref="NoConditionalGetAttribute"/> turn it off.
+    /// </summary>
+    public static Task SendQueryResultAsync<TResult>(this IEndpoint endpoint, AppResult<TResult> result, CancellationToken ct)
+    {
+        var httpContext = endpoint.HttpContext;
+        return result.IsSuccess && result.Value is not (NoBody or Outcome) && ConditionalGet.AppliesTo(httpContext)
+            ? ConditionalGet.SendAsync(httpContext, () => endpoint.SendAppResultAsync(result, ct))
+            : endpoint.SendAppResultAsync(result, ct);
+    }
+
+    /// <summary>
     /// Runs the step after the command. The command has committed: an exception is logged as an error and the answer
     /// is sent all the same.
     /// </summary>

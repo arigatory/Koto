@@ -43,6 +43,14 @@ public sealed class KotoApiOptions
     /// <summary><see cref="EnrichmentGuard"/> mode; <c>null</c> means Throw in Development, Warn elsewhere.</summary>
     public EnrichmentGuardMode? EnrichmentGuard { get; set; }
 
+    /// <summary>
+    /// The conditional GET (ADR-046), on by default: a success with a body answered to a GET carries a weak
+    /// <c>ETag</c> computed from the body and <c>Cache-Control: private, no-cache</c>, and a request whose
+    /// <c>If-None-Match</c> names that tag is answered <c>304 Not Modified</c> without a body. <c>false</c> turns it off
+    /// for the service; <see cref="NoConditionalGetAttribute"/> turns it off for one endpoint.
+    /// </summary>
+    public bool ConditionalGet { get; set; } = true;
+
     /// <summary>Maps an exact error code (highest priority), e.g. <c>Map("payments.gateway.failed", 502)</c>.</summary>
     public KotoApiOptions Map(string exactCode, int statusCode)
     {
